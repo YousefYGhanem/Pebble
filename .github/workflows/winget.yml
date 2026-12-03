@@ -1,0 +1,27 @@
+# After each Release, a pull request to microsoft/winget-pkgs with the new version of YousefGhanem.Pebble (its first
+# version went in by hand: packaging/winget). Needs WINGET_TOKEN: a classic GitHub token with public_repo, from an
+# account with a fork of microsoft/winget-pkgs (docs/RELEASING.md). Without it, this does nothing.
+name: winget
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The version's tag (v0.5.3)
+        required: true
+jobs:
+  winget:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+    env:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - if: env.WINGET_TOKEN != ''
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: YousefGhanem.Pebble
+          release-tag: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+          installers-regex: 'Pebble-Setup-.*\.exe$'
+          token: ${{ secrets.WINGET_TOKEN }}

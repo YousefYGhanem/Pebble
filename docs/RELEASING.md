@@ -54,6 +54,15 @@ them within a few days, which also helps SmartScreen. Signing (above) is the las
 
 Write them in `docs/releases/v<version>.md` before tagging; the workflow uses that file (else GitHub's list of changes).
 
+## winget
+
+Pebble is `YousefGhanem.Pebble` in winget (`winget install YousefGhanem.Pebble`; "Pebble" alone is another app). The
+first version went in by hand: the manifests in `packaging/winget/manifests/` (checked with
+`winget validate --manifest <folder>`), sent as a pull request to https://github.com/microsoft/winget-pkgs. After that,
+the **winget** workflow sends each new release by itself, once a repository secret `WINGET_TOKEN` exists: a classic
+GitHub token with the `public_repo` scope, from your account, which also needs a fork of microsoft/winget-pkgs.
+Microsoft's checks then test-install it, and a maintainer merges it, usually within a day or two.
+
 ## Microsoft Store
 
 Pebble is on the Store as **Pebble Pet** (product ID `9PJNR7CT4ZN7`,
