@@ -22,6 +22,15 @@ type ClaudeSettings = { hooks?: Record<string, Group[]>; statusLine?: { type?: s
 
 export interface Install { port: number; token: string; nativeExe: string }
 
+/** The ids of background sessions in `claude agents --json` (each entry: sessionId, kind 'interactive' or another kind). */
+export function backgroundIds(json: string): string[] {
+  try {
+    const list: unknown = JSON.parse(json)
+    if (!Array.isArray(list)) return []
+    return list.filter(a => a && typeof a.sessionId === 'string' && /^[\w-]{8,64}$/.test(a.sessionId) && typeof a.kind === 'string' && a.kind !== 'interactive').map(a => a.sessionId as string)
+  } catch { return [] }
+}
+
 const hookUrl = (port: number) => `http://127.0.0.1:${port}/hook`
 const COMMANDS = /pebble-(reply|window)\.ps1|pebble-native(\.exe)?"? hook /
 const isOurs = (h: Hook) => (typeof h?.url === 'string' && /^http:\/\/127\.0\.0\.1:\d+\/hook$/.test(h.url) && !!h.headers?.['X-Pebble-Token'])

@@ -783,5 +783,9 @@
   "i.peek.connected.keyboard": "Keyboard connected",
   "i.peek.connected.headset": "Headphones connected",
   "i.peek.connected.controller": "Controller connected",
-  "i.peek.connected.device": "Connected"
+  "i.peek.connected.device": "Connected",
+  "i.agents.attach": "Open in a terminal",
+  "i.agents.background": "background",
+  "m.replyAttach": "Your reply is copied",
+  "m.replyAttachBody": "{project} runs in the background: it opens in a terminal. Paste your reply there and press Enter."
 }

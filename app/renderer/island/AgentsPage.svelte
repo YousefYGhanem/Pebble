@@ -172,9 +172,9 @@
         <span class="usage" title={t('i.agents.usageOf', { name: AGENT_NAMES[s?.agent ?? 'claude'] })}>{t('i.agents.tokens', { session: tokens(u.tokens.session), week: tokens(u.tokens.week) })}</span>
       {/if}
       {#if s?.context !== undefined}<span class="meta">{t('i.agents.context', { n: Math.round(s.context) })}</span>{/if}
-      {#if s}<span class="meta">{AGENT_NAMES[s.agent]}{s.provider ? ` · ${s.provider}` : ''}{s.model ? ` · ${s.model}` : ''}</span>{/if}
+      {#if s}<span class="meta">{AGENT_NAMES[s.agent]}{s.background ? ` · ${t('i.agents.background')}` : ''}{s.provider ? ` · ${s.provider}` : ''}{s.model ? ` · ${s.model}` : ''}</span>{/if}
       <span class="grow"></span>
-      {#if s?.windowPid}<button class="link" onclick={e => { e.stopPropagation(); onjump(s.id) }}><Icon name="jump" size={13} />{t('i.agents.jump')}</button>{/if}
+      {#if s?.windowPid || s?.background}<button class="link" onclick={e => { e.stopPropagation(); onjump(s.id) }}><Icon name="jump" size={13} />{t(s.background ? 'i.agents.attach' : 'i.agents.jump')}</button>{/if}
       {#if s && !s.ask}<button class="link" title={t('i.agents.hideHint')} onclick={e => { e.stopPropagation(); ondismiss(s.id) }}>{t('i.agents.hide')}</button>{/if}
     </footer>
   {/if}

@@ -164,6 +164,8 @@ export class Hub extends EventEmitter {
 
   /** A stopped agent waits for your reply (its Stop hook is still open). */
   waiting(id: string) { return this.waits.has(id) }
+  /** A Claude Code background session (it runs with no terminal). */
+  markBackground(id: string) { if (this.sessions.has(id) && !this.sessions.get(id)!.background) this.patch(id, { background: true }) }
 
   /** Wakes a stopped agent with your text (through its waiting Stop hook), or sends it in a chat app. typed: main
    *  already typed it into the agent's terminal, so the hook lets go with nothing (the agent hears it once, as you). */

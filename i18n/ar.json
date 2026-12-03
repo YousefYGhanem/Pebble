@@ -783,5 +783,9 @@
   "i.peek.connected.keyboard": "اتصلت لوحة المفاتيح",
   "i.peek.connected.headset": "اتصلت السماعات",
   "i.peek.connected.controller": "اتصلت وحدة التحكم",
-  "i.peek.connected.device": "متصل"
+  "i.peek.connected.device": "متصل",
+  "i.agents.attach": "افتحها في طرفية",
+  "i.agents.background": "في الخلفية",
+  "m.replyAttach": "نُسخ ردّك",
+  "m.replyAttachBody": "{project} تعمل في الخلفية: ستُفتح في طرفية. الصق ردّك هناك واضغط Enter."
 }

@@ -61,6 +61,8 @@ export interface Session {
   windowHandle?: number
   /** its program (Code, Cursor, WindowsTerminal…): VS Code and Cursor can also show the exact terminal tab */
   windowProcess?: string
+  /** a Claude Code background session (claude --bg, agent view): no terminal; `claude attach` opens it in one */
+  background?: boolean
   /** the agent's process and its parents (one of them is the terminal tab's shell) */
   pidChain?: number[]
   /** the model runs somewhere else than the agent's own company (Claude Code or OpenCode on DeepSeek) */
@@ -156,6 +158,16 @@ const addStep = (steps: Step[], step: Step) => [...steps, step].slice(-MAX_STEPS
  * Returns the new session, or null when the session ended.
  * findLine is passed to diffOf (the hub reads the file; tests pass nothing).
  */
+/** Claude Code's StopFailure codes, in words (other agents send words already) */
+const STOP_ERRORS: Record<string, string> = {
+  authentication_failed: 'Not signed in: run /login in Claude Code',
+  billing_error: 'A billing problem with your Claude account',
+  rate_limit: 'Usage limit reached',
+  invalid_request: 'Claude refused the request',
+  server_error: "Claude's servers had a problem",
+  max_output_tokens: 'The answer was too long',
+}
+
 export function apply(prev: Session | undefined, e: HookEvent, agent: Agent = 'claude', now = Date.now(), findLine?: (file: string, text: string) => number): Session | null {
   const s: Session = { id: e.session_id, agent, project: AGENT_NAMES[agent], status: 'ready', detail: '', steps: [], files: [], ...prev, at: now }
   if (e.cwd) { s.cwd = e.cwd; s.project = basename(e.cwd) || s.project }
@@ -197,7 +209,7 @@ export function apply(prev: Session | undefined, e: HookEvent, agent: Agent = 'c
       // a suggestion waiting for your answer is what the small island shows
       return { ...s, status: 'done', ask: undefined, message, detail: s.suggest ? s.suggest.ask : message ? message.split('\n')[0]!.slice(0, 140) : s.prompt ? `Done: ${s.prompt.slice(0, 100)}` : 'Done' }
     }
-    case 'StopFailure': return { ...s, status: 'error', ask: undefined, detail: e.error || 'Stopped with an error' }
+    case 'StopFailure': return { ...s, status: 'error', ask: undefined, detail: STOP_ERRORS[e.error ?? ''] ?? (e.error || 'Stopped with an error') }
     case 'SessionEnd': return null
     default: return s
   }

@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import path from 'node:path'
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, Notification, powerMonitor, safeStorage, screen, shell, utilityProcess } from 'electron'
 import { CH, type Answer, type IslandState, type Usage } from '../shared/ipc'
@@ -10,6 +10,7 @@ import { Store, writeJsonAtomic } from './store'
 import type { Settings } from '../shared/settings'
 import { Hub, loadToken } from './agents/hub'
 import { adapters, type Adapter } from './agents/registry'
+import { backgroundIds } from './agents/claude'
 import * as terminals from './agents/terminals'
 import { createIsland, islandDisplay, placeIsland } from './island'
 import { FullscreenWatch } from './fullscreen'
@@ -549,9 +550,40 @@ ipcMain.on(CH.reply, (e, id: unknown, text: unknown) => {
 /** Your reply from the island. Typed into the agent's own terminal when Pebble knows it, so the agent gets it as your
  *  message: a reply that arrives through its Stop hook, Claude Code marks as hook output, and Claude rightly does not
  *  take instructions from that. With no terminal (the Claude app), or if typing fails, the hook carries it as before. */
+// Claude Code's background sessions (claude --bg, agent view) run with no terminal. Which they are comes from
+// `claude agents --json`, asked once for each Claude session that has no window; `claude attach` opens one.
+const checkedBackground = new Set<string>()
+let backgroundTimer: NodeJS.Timeout | undefined
+function checkBackground() {
+  const todo = hub.list().filter(s => s.agent === 'claude' && !s.windowPid && !checkedBackground.has(s.id))
+  if (!todo.length || backgroundTimer) return
+  backgroundTimer = setTimeout(() => {
+    backgroundTimer = undefined
+    for (const s of todo) checkedBackground.add(s.id)
+    execFile('claude agents --json', { shell: true, windowsHide: true, timeout: 20_000 }, (err, out) => {
+      if (err) { log.warn('claude agents:', err.message); return }
+      for (const id of backgroundIds(out)) hub.markBackground(id)
+    })
+  }, 3000) // after its window hook has had its chance
+}
+/** A background session, opened in a new terminal (the default terminal app). */
+function attachBackground(id: string) {
+  if (!/^[\w-]{8,64}$/.test(id)) return
+  // attach takes the job id: the session id's first 8 characters (as `claude --bg` prints it); cmd /k keeps the window
+  // (Ctrl+Z drops back to it, and an error stays readable)
+  spawn('cmd.exe', ['/c', `start "Claude" cmd /k claude attach ${id.slice(0, 8)}`], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref()
+}
+
 async function reply(id: string, text: string) {
   const s = hub.sessions.get(id)
   const words = text.replace(/\s*\n\s*/g, ' ').trim() // one line: Enter sends it
+  // a background session has no terminal to type into: it opens in one, with your reply copied to paste and send
+  if (s?.background && words) {
+    clipboard.writeText(text.trim())
+    attachBackground(id)
+    toast(tr('m.replyAttach'), tr('m.replyAttachBody', { project: s.project }), undefined, undefined, { kind: 'asks' })
+    return
+  }
   // the Claude app: it does not show other programs which session is on screen (UI Automation sees almost nothing of
   // it), so Pebble cannot make sure a reply lands in the right one. Your reply is copied and the app comes to the front:
   // you paste it into that session and send it, as you. The Stop hook keeps waiting and lets go when you send it.
@@ -576,6 +608,7 @@ async function reply(id: string, text: string) {
 ipcMain.on(CH.jump, (e, id: unknown) => {
   if (!fromIsland(e) || typeof id !== 'string') return
   const s = hub.sessions.get(id)
+  if (s?.background) { attachBackground(id); return }
   if (!s?.windowPid) return
   native.request('window.focus', { pid: s.windowPid, hwnd: s.windowHandle ?? 0 }).catch(err => log.warn('jump:', err.message))
   void showEditorTab(s).catch(() => {})
@@ -810,6 +843,7 @@ app.whenReady().then(async () => {
   }
   hub.on('change', () => {
     push()
+    checkBackground()
     // the question that peeked into the game is answered: out of the way again
     if (peeking && !hub.list().some(s => s.ask)) { peeking = false; send(CH.peek, false); updateVisibility() }
   })

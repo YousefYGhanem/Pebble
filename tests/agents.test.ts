@@ -159,3 +159,10 @@ test('the OpenCode plugin turns OpenCode events into hook calls', async () => {
   expect(sent[2]).toMatchObject({ session_id: 's1', cwd: 'C:/code/api', last_assistant_message: 'Route added.', _model: 'deepseek/deepseek-chat' })
   expect(typeof sent[0]!._pid).toBe('number')
 })
+
+test("Claude's stop codes read as words, other agents' words stay", () => {
+  const base = { session_id: 's', cwd: 'C:\code\app', hook_event_name: 'StopFailure' }
+  expect(apply(undefined, { ...base, error: 'authentication_failed' })?.detail).toBe('Not signed in: run /login in Claude Code')
+  expect(apply(undefined, { ...base, error: 'Insufficient Balance' })?.detail).toBe('Insufficient Balance')
+  expect(apply(undefined, { ...base })?.detail).toBe('Stopped with an error')
+})

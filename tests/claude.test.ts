@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test, expect } from 'vitest'
-import { install, installed, remove, EVENTS } from '../app/main/agents/claude'
+import { backgroundIds, install, installed, remove, EVENTS } from '../app/main/agents/claude'
 
 const TOKEN = 'a'.repeat(48)
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-'))
@@ -62,4 +62,15 @@ test('a settings file that is not valid JSON is never overwritten', () => {
   fs.writeFileSync(file, '{ broken')
   expect(() => install(opts(dir), file)).toThrow(/Cannot read/)
   expect(fs.readFileSync(file, 'utf8')).toBe('{ broken')
+})
+
+test('background sessions from claude agents --json', () => {
+  const json = JSON.stringify([
+    { pid: 1, kind: 'interactive', sessionId: 'bd2c9421-bea8-45f6-b61e-c09f294b5216', status: 'busy' },
+    { pid: 2, kind: 'background', sessionId: '0f6c2a51-1111-4c2e-9d55-7b8a1e2f3a4b', status: 'idle' },
+    { pid: 3, kind: 'background', sessionId: 'bad id; rm -rf', status: 'idle' }
+  ])
+  expect(backgroundIds(json)).toEqual(['0f6c2a51-1111-4c2e-9d55-7b8a1e2f3a4b'])
+  expect(backgroundIds('not json')).toEqual([])
+  expect(backgroundIds('{}')).toEqual([])
 })
