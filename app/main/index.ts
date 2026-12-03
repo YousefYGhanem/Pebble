@@ -8,7 +8,7 @@ import { AGENT_NAMES, type Agent, type Session } from '../shared/state'
 import { initLog, logger } from './log'
 import { Store, writeJsonAtomic } from './store'
 import type { Settings } from '../shared/settings'
-import { Hub, loadToken } from './agents/hub'
+import { Hub, keyAnswer, loadToken } from './agents/hub'
 import { adapters, type Adapter } from './agents/registry'
 import { backgroundIds } from './agents/claude'
 import * as terminals from './agents/terminals'
@@ -368,6 +368,11 @@ function setTerminal(sh: terminals.Shell, on: boolean) {
 const shortcuts: Record<string, string> = {}
 /** shortcuts another app already holds (Settings says so next to them) */
 const takenShortcuts = new Set<string>()
+function answerByKey(yes: boolean) {
+  const k = keyAnswer(hub.list(), yes)
+  if (k) hub.answer(k.id, k.answer)
+}
+
 function bindShortcut(name: string, keys: string, fn: () => void) {
   if (shortcuts[name] === keys) return
   if (shortcuts[name]) globalShortcut.unregister(shortcuts[name]!)
@@ -390,6 +395,9 @@ function applySettings() {
   bindShortcut('strip', s.general.stripShortcut, () => store.update({ island: { gameStrip: !store.settings.island.gameStrip } })) // the game strip on or off
   bindShortcut('quick', s.general.quickShortcut, () => showPage('chat')) // Pip's page, ready to type
   bindShortcut('mic', s.general.micShortcut, toggleMic)
+  // answer an agent from anywhere, without the mouse
+  bindShortcut('allow', s.general.allowShortcut, () => answerByKey(true))
+  bindShortcut('deny', s.general.denyShortcut, () => answerByKey(false))
   chatApps.apply()
   updater.apply()
   if (island) placeIsland(island, s)

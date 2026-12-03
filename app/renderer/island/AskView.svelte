@@ -9,7 +9,9 @@
   /** text from an agent goes into the sentence as text, never as markup */
   const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
-  let { session, onanswer }: { session: Session; onanswer: (a: Answer) => void } = $props()
+  let { session, onanswer, keys }: { session: Session; onanswer: (a: Answer) => void; keys?: { allow: string; deny: string } } = $props()
+  // the shortcut on a button: "Control+Alt+Y" reads "Ctrl+Alt+Y"
+  const key = (k?: string) => (k ? k.replace('Control', 'Ctrl') : undefined)
   const ask = $derived(session.ask!)
 
   // questions: picked labels per question, plus your own words
@@ -43,9 +45,9 @@
       <pre class="command">{ask.summary}</pre>
     {/if}
     <div class="buttons">
-      <button class:likely={!risky(ask.tool)} onclick={() => onanswer({ kind: 'permission', choice: 'allow' })}>{t('i.ask.allow')}</button>
+      <button class:likely={!risky(ask.tool)} title={key(keys?.allow)} aria-keyshortcuts={keys?.allow} onclick={() => onanswer({ kind: 'permission', choice: 'allow' })}>{t('i.ask.allow')}</button>
       {#if ask.canAlways}<button onclick={() => onanswer({ kind: 'permission', choice: 'always' })}>{t('i.ask.always')}</button>{/if}
-      <button onclick={() => onanswer({ kind: 'permission', choice: 'deny' })}>{t('i.ask.deny')}</button>
+      <button title={key(keys?.deny)} aria-keyshortcuts={keys?.deny} onclick={() => onanswer({ kind: 'permission', choice: 'deny' })}>{t('i.ask.deny')}</button>
     </div>
   {:else if ask.kind === 'question'}
     {#each ask.questions as q (q.question)}
@@ -68,8 +70,8 @@
     <div class="plan">{@html markdown(ask.plan)}</div>
     <textarea rows="2" placeholder={t('i.ask.change')} bind:value={feedback}></textarea>
     <div class="buttons">
-      <button class="likely" onclick={() => onanswer({ kind: 'plan', approve: true })}>{t('i.ask.approve')}</button>
-      <button onclick={() => onanswer({ kind: 'plan', approve: false, feedback })}>{feedback.trim() ? t('i.ask.feedback') : t('i.ask.keepPlanning')}</button>
+      <button class="likely" title={key(keys?.allow)} aria-keyshortcuts={keys?.allow} onclick={() => onanswer({ kind: 'plan', approve: true })}>{t('i.ask.approve')}</button>
+      <button title={feedback.trim() ? undefined : key(keys?.deny)} aria-keyshortcuts={feedback.trim() ? undefined : keys?.deny} onclick={() => onanswer({ kind: 'plan', approve: false, feedback })}>{feedback.trim() ? t('i.ask.feedback') : t('i.ask.keepPlanning')}</button>
     </div>
   {/if}
 </div>

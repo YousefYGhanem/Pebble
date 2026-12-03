@@ -787,5 +787,7 @@
   "i.agents.attach": "Open in a terminal",
   "i.agents.background": "background",
   "m.replyAttach": "Your reply is copied",
-  "m.replyAttachBody": "{project} runs in the background: it opens in a terminal. Paste your reply there and press Enter."
+  "m.replyAttachBody": "{project} runs in the background: it opens in a terminal. Paste your reply there and press Enter.",
+  "general.allowShortcut": "Allow the agent's request (or approve its plan)",
+  "general.denyShortcut": "Deny the agent's request (or keep it planning)"
 }

@@ -12,7 +12,9 @@
   import DiffView from './DiffView.svelte'
   import Icon from './Icon.svelte'
 
-  let { sessions, usage, history, now, selected = $bindable(), onanswer, onreply, onjump, ondismiss, onseen }: {
+  let { sessions, usage, history, now, selected = $bindable(), keys, onanswer, onreply, onjump, ondismiss, onseen }: {
+    /** the allow / deny shortcuts, shown on the answer buttons */
+    keys?: { allow: string; deny: string }
     sessions: Session[]; usage: Partial<Record<Agent, Usage>>; history: HistoryItem[]; now: number; selected: string | undefined
     onanswer: (id: string, a: Answer) => void; onreply: (id: string, text: string) => void
     onjump: (id: string) => void; ondismiss: (id: string) => void; onseen: (ids: string[]) => void
@@ -116,7 +118,7 @@
   {:else if !s}
     <Empty icon="agents" text={t('i.agents.none')} />
   {:else if s.ask}
-    <AskView session={s} onanswer={a => onanswer(s.id, a)} />
+    <AskView session={s} {keys} onanswer={a => onanswer(s.id, a)} />
   {:else}
     {@const summary = stepsSummary(s.steps)}
     <div class="body">

@@ -1,5 +1,5 @@
 import { afterEach, test, expect } from 'vitest'
-import { Hub } from '../app/main/agents/hub'
+import { Hub, keyAnswer } from '../app/main/agents/hub'
 
 const TOKEN = 'c'.repeat(48)
 // a fresh port per test: fetch keeps sockets alive, and a POST on a socket the last server closed is not retried
@@ -131,4 +131,15 @@ test('the window that runs a session is remembered for "jump to terminal"', asyn
   expect(h.sessions.get('w')?.windowPid).toBe(4242)
   await post('/hook', { session_id: 'w', hook_event_name: 'UserPromptSubmit', prompt: 'hi', cwd: 'C:\\code\\app' })
   expect(h.sessions.get('w')).toMatchObject({ windowPid: 4242, project: 'app' })
+})
+
+test('Ctrl+Alt+Y / N answer the newest permission or plan, never a question with choices', () => {
+  const base = { agent: 'claude' as const, project: 'p', status: 'question' as const, detail: '', steps: [], files: [] }
+  const permission = { ...base, id: 'old', at: 1, ask: { kind: 'permission' as const, tool: 'Bash', summary: 'Bash: npm test', input: {}, canAlways: true } }
+  const plan = { ...base, id: 'new', at: 2, ask: { kind: 'plan' as const, input: {}, plan: 'x' } }
+  const question = { ...base, id: 'newest', at: 3, ask: { kind: 'question' as const, input: {}, questions: [] } }
+  expect(keyAnswer([permission, plan, question], true)).toEqual({ id: 'new', answer: { kind: 'plan', approve: true } })
+  expect(keyAnswer([permission, question], false)).toEqual({ id: 'old', answer: { kind: 'permission', choice: 'deny' } })
+  expect(keyAnswer([question], true)).toBeNull()
+  expect(keyAnswer([], true)).toBeNull()
 })

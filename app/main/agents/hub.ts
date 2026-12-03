@@ -56,6 +56,15 @@ interface Held { res: http.ServerResponse; agent: Agent; suggestions?: unknown[]
  *  - `pebble ask` from the CLI.
  * Emits 'change', 'question' (id), 'finished' (session), 'notify' ({title, body, id}), 'pid' (id, pid of the agent's process), 'usage' (agent, before, now).
  */
+/** What a key answers (Ctrl+Alt+Y / N): the newest waiting permission (allow / deny) or plan (approve / keep planning).
+ *  A question with choices needs you to pick one, so the keys leave it. */
+export function keyAnswer(sessions: Session[], yes: boolean): { id: string; answer: Answer } | null {
+  const s = sessions.filter(x => x.ask && x.ask.kind !== 'question').sort((a, b) => b.at - a.at)[0]
+  if (!s?.ask) return null
+  if (s.ask.kind === 'plan') return { id: s.id, answer: { kind: 'plan', approve: yes } }
+  return { id: s.id, answer: { kind: 'permission', choice: yes ? 'allow' : 'deny' } }
+}
+
 export class Hub extends EventEmitter {
   readonly sessions = new Map<string, Session>()
   /** each CLI's usage (see Usage); the status line fills Claude's, main the others */

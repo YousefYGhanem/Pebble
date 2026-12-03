@@ -787,5 +787,7 @@
   "i.agents.attach": "افتحها في طرفية",
   "i.agents.background": "في الخلفية",
   "m.replyAttach": "نُسخ ردّك",
-  "m.replyAttachBody": "{project} تعمل في الخلفية: ستُفتح في طرفية. الصق ردّك هناك واضغط Enter."
+  "m.replyAttachBody": "{project} تعمل في الخلفية: ستُفتح في طرفية. الصق ردّك هناك واضغط Enter.",
+  "general.allowShortcut": "السماح بطلب الوكيل (أو اعتماد خطته)",
+  "general.denyShortcut": "رفض طلب الوكيل (أو إبقاؤه يخطط)"
 }

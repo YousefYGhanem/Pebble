@@ -766,7 +766,7 @@
           {#key page}
             <div in:fly={{ x: reduced ? 0 : 24 * pageDir, duration: reduced ? 0 : 240, opacity: 0.15 }}>
               {#if page === 'agents'}
-                <AgentsPage sessions={shown} usage={view.usage} history={view.history} {now} bind:selected
+                <AgentsPage sessions={shown} usage={view.usage} history={view.history} {now} bind:selected keys={{ allow: view.settings.general.allowShortcut, deny: view.settings.general.denyShortcut }}
                   onanswer={answer} onreply={reply} onjump={jump} ondismiss={dismiss} onseen={seen} />
               {:else if page === 'home' && extras}<HomePage sessions={shown} {extras} {widgets} day={view.day} update={view.update} {now} {act} go={p => (page = p)} />
               {:else if page === 'music' && extras}<MusicPage {extras} {now} {act} {reduced} color={album} />
