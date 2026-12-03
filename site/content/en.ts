@@ -20,7 +20,7 @@ const en: Content = {
     small: 'Free · Open source (MIT) · Windows 10 and 11',
     worksWith: 'Follows',
     agents: ['Claude Code', 'Codex', 'Gemini CLI', 'Cursor', 'OpenCode', 'Aider', 'DeepSeek Harness', 'Any MCP agent'],
-    news: { badge: 'New in 0.5.2', text: "Your accessories' batteries", to: 'batteries' }
+    news: { badge: 'New in 0.5.3', text: 'Answer your agents from the keyboard', to: 'answer' }
   },
   demo: {
     label: 'A live demo of the Pebble island following an agent',
@@ -100,7 +100,7 @@ const en: Content = {
       kicker: 'Follow agents live',
       title: 'Every agent, one glance',
       text: 'Pebble connects the agents it finds on your PC and shows what each one does: the prompt, every step, the diff, the answer. Several sessions sit side by side as tabs.',
-      points: ['Claude Code, Codex, Gemini CLI, Cursor, OpenCode, Aider and DeepSeek Harness', 'Any agent that speaks MCP can message you and ask', 'Status is a shape as well as a colour', 'Jump to terminal brings the right window forward'],
+      points: ['Claude Code, Codex, Gemini CLI, Cursor, OpenCode, Aider and DeepSeek Harness', 'Any agent that speaks MCP can message you and ask', 'Status is a shape as well as a colour', 'Jump to terminal brings the right window forward', 'Claude Code background sessions too (claude --bg), opened in a terminal with one click'],
       shots: [{ src: 'open', alt: 'The open island on the Agents page: a session working, its steps and a diff of cart.js', h: 320 }],
       live: 'status',
       mood: 'focused'
@@ -110,8 +110,8 @@ const en: Content = {
       icon: 'answer',
       kicker: 'Answer from the island',
       title: 'Allow, answer, approve. Without switching windows.',
-      text: 'When Claude Code wants permission, asks a question or has a plan for you, the island grows into a card. Pick an answer, type your own, or send the plan back with feedback. After it stops, reply and it carries on.',
-      points: ['Allow, Always allow or Deny', 'Questions with options, or your own answer', 'Approve a plan, or send it back with feedback', 'Clicks are ignored for the first 0.6 s, so you never answer by accident'],
+      text: 'When Claude Code wants permission, asks a question or has a plan for you, the island grows into a card. Pick an answer, type your own, or send the plan back with feedback, or answer from the keyboard without leaving your app. After it stops, reply and it carries on.',
+      points: ['Allow, Always allow or Deny', 'Ctrl+Alt+Y allows and Ctrl+Alt+N denies, from any app', 'Questions with options, or your own answer', 'Approve a plan, or send it back with feedback', 'Clicks are ignored for the first 0.6 s, so you never answer by accident'],
       shots: [
         { src: 'question', alt: 'A question card on the island with four answer buttons', h: 150 },
         { src: 'plan', alt: 'A plan to review on the open island, with Approve and Send back', h: 456 }
@@ -377,6 +377,8 @@ const en: Content = {
       chips: [
         { id: 'open', label: 'Ctrl+Alt+P', sub: 'Open with the keyboard' },
         { id: 'answer', label: 'Tab · Enter', sub: 'Answer' },
+        { id: 'allow', label: 'Ctrl+Alt+Y', sub: 'Allow, from any app' },
+        { id: 'deny', label: 'Ctrl+Alt+N', sub: 'Deny, from any app' },
         { id: 'pages', label: '← →', sub: 'Between pages' },
         { id: 'close', label: 'Esc', sub: 'Back to your app' },
         { id: 'tuck', label: 'Ctrl+Alt+H', sub: 'Tuck away' }

@@ -38,7 +38,7 @@
       "game overlay",
       "desktop pet"
     ],
-    "releaseNotes": "Accessory batteries: your wireless mouse, keyboard, headphones and controllers on Home (Bluetooth, Xbox, Razer, Logitech), a peek when one connects and when one runs low. A clearer song line on the Music page, and help for the phone drop.",
+    "releaseNotes": "Answer your agents from the keyboard: Ctrl+Alt+Y allows, Ctrl+Alt+N denies, from any app. Claude Code background sessions (claude --bg) show on the island and open in a terminal with one click. Clearer messages when an agent stops with an error.",
     "screenshots": [
       "Your AI agents, at the top of your screen",
       "Answer them without switching windows",
@@ -79,7 +79,7 @@
       "شريط الألعاب",
       "رفيق سطح المكتب"
     ],
-    "releaseNotes": "بطاريات الملحقات: الفأرة ولوحة المفاتيح والسماعات ووحدات التحكم اللاسلكية في الرئيسية (بلوتوث وXbox وRazer وLogitech)، ولمحة حين تتصل إحداها وحين تنخفض بطاريتها. وخط أوضح للأغنية في صفحة الموسيقى، ومساعدة للإرسال من الهاتف.",
+    "releaseNotes": "أجب وكلاءك من لوحة المفاتيح: Ctrl+Alt+Y يسمح وCtrl+Alt+N يرفض، من أي تطبيق. وجلسات Claude Code في الخلفية (claude --bg) تظهر على الجزيرة وتُفتح في طرفية بنقرة. ورسائل أوضح حين يتوقف وكيل بخطأ.",
     "screenshots": [
       "وكلاؤك في أعلى شاشتك",
       "أجبهم دون تبديل النوافذ",
