@@ -25,15 +25,15 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Floating style: a pill a little below the top edge with a shadow | M0 | done | `island.style: floating`, gap `offsetTop` (default 8) |
 | Rim light and sheen on the outline | M0 | done | neutral light; the album's colour while music plays is a separate row |
 | Window is one fixed see-through area at the top; only the island's pixels catch the mouse, the rest clicks through | M1 | wip | per-pixel layered window; island.rs `render`; the tucked line is opaque, so it catches clicks |
-| Resting mode: Pip's eyes only, default 180×32 | M1 | wip | `restingWidth` 60–600, `restingHeight` 20–60 |
-| Medium mode: one line, the busiest session ("project · detail"), `+N` for more | M1 | wip | default 340×36 |
-| Ask mode: the card grows to 460 wide when something needs you | M1 | wip | `askWidth` 200–1200 |
-| Open mode: full page, 680 wide, at most 420 tall, radius 30 | M1 | wip | `openWidth` 300–1400 |
-| Tucked mode: a 120×4 line, coloured by status (muted when idle) | M1 | wip | clicks pass through |
+| Resting mode: Pip's eyes only, default 180×32 | M1 | done | `restingWidth` 60–600, `restingHeight` 20–60 |
+| Medium mode: one line, the busiest session ("project · detail"), `+N` for more | M1 | done | default 340×36 |
+| Ask mode: the card grows to 460 wide when something needs you | M1 | done | `askWidth` 200–1200 |
+| Open mode: full page, 680 wide, at most 420 tall, radius 30 | M1 | done | `openWidth` 300–1400 |
+| Tucked mode: a 120×4 line, coloured by status (muted when idle) | M1 | done | clicks pass through |
 | Tucked line is dashed when stopped, dotted when it needs you | M1 | todo | pattern says the state without colour; no dashed or dotted line yet |
 | Point at the tucked line for 0.5 s brings the island back | M1 | wip | click also works |
 | A waiting question or plan brings the island back even when tucked | M1 | wip | |
-| Right-click the island tucks and untucks it | M1 | wip | |
+| Right-click the island tucks and untucks it | M1 | wip | right-click tuck checked live; untuck by right-click not yet |
 | Ctrl+Alt+H tucks and brings it back (key can change) | M1 | wip | `tuckShortcut` |
 | Everything rests while tucked (services pause) | M4 | todo | see "Rest levels" in PC |
 | Busiest session wins: question, then error, then running, then done, then ready | M1 | wip | ties: newest first |
@@ -64,7 +64,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Multi-monitor and per-monitor DPI placement | M6 | todo | |
 | See-through slider 0–60 | M1 | wip | `island.seeThrough` |
 | Hello: a dot comes out of the top edge, springs open, the eyes grow from a line, a wobble | M1 | wip | about 1.1 s; island.rs `step` |
-| Goodbye: the eyes close, the island shrinks back into the edge, then the app ends | M1 | wip | also a test scene; no test scene yet |
+| Goodbye: the eyes close, the island shrinks back into the edge, then the app ends | M1 | done | also a test scene; no test scene yet |
 | Springs for size, position, split width, eyes and mouse look | M0 | done | ported from `spring.ts` |
 | Jelly kick: squash and stretch on events | M0 | done | about 1.2 s |
 | Frames are drawn only while something moves, at most 60 a second | M1 | wip | 0 fps at rest; island.rs `animating`; polls always run (no resting levels) |
@@ -139,8 +139,8 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Agent hub on 127.0.0.1:47911 with a token; wrong or missing token gets 403 | M1 | wip | own token and markers (`pebble-native`); hub lib.rs |
-| Hub routes: `/hook`, `/status`, `/window`, `/notify`, `/ask` | M1 | wip | hub lib.rs |
+| Agent hub on 127.0.0.1:47911 with a token; wrong or missing token gets 403 | M1 | done | own token and markers (`pebble-native`); hub lib.rs |
+| Hub routes: `/hook`, `/status`, `/window`, `/notify`, `/ask` | M1 | done | hub lib.rs |
 | One executable: `PebbleNative.exe hook ...`, `mcp`, and the `pebble` CLI | M1 | wip | replaces `pebble-native.exe` and the Node scripts; `PebbleNative.exe` is GUI-subsystem: notify/ask print nothing from a plain console (needs a console wrapper) |
 | On start, connects every agent found on this PC (Claude Code always) | M1 | wip | |
 | Switch an agent off in Settings: Pebble is taken out of it and stays off | M1 | wip | read from settings.json; no Settings window until M2 |
@@ -149,11 +149,11 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Removing Pebble takes its hooks out of every agent and shell | M1 | wip | also on uninstall; on switching off; not yet on uninstall |
 | Hooks check that Pebble is still there and quietly do nothing when it is gone | M1 | wip | |
 | Claude Code: HTTP hooks in `~/.claude/settings.json` | M1 | wip | |
-| Claude Code: `PermissionRequest` held open until you answer; the terminal prompt stays usable; first answer wins | M1 | wip | |
+| Claude Code: `PermissionRequest` held open until you answer; the terminal prompt stays usable; first answer wins | M1 | done | |
 | Claude Code: your own status line keeps working, wrapped inside Pebble's and restored on removal | M1 | wip | |
 | Claude Code: usage ring, context and model from the status line | M1 | wip | no ring when your own status line is in use |
-| Claude Code: reply after it stopped by an `asyncRewake` Stop hook (text wakes Claude) | M1 | wip | `hook reply` |
-| Claude Code: `hook window` for jump to terminal | M1 | wip | |
+| Claude Code: reply after it stopped by an `asyncRewake` Stop hook (text wakes Claude) | M1 | done | `hook reply` |
+| Claude Code: `hook window` for jump to terminal | M1 | done | |
 | Claude Code inside the Claude desktop app is followed too | M1 | wip | |
 | Option "Answer Claude Code's permission questions on the island" | M1 | wip | `agents.claude.answerPermissions` |
 | Codex: curl hooks in `~/.codex/hooks.json`; prompt, steps, done, usage from session files | M1 | wip | asks in its own UI |
@@ -170,7 +170,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Terminals: lines added to Windows PowerShell, PowerShell 7 and Git Bash between `# >>> pebble >>>` markers | M1 | wip | opens in new terminals; snippet and installer built; not wired into the app yet |
 | Commands that ran at least `terminals.minSeconds` (default 10) tell you when they end; red on failure | M1 | wip | same: not wired into the app yet |
 | VS Code / Cursor extension link shows the exact terminal tab | M1 | todo | `extensions/vscode`; editor extension not done |
-| Jump to terminal brings the agent's window forward | M1 | wip | |
+| Jump to terminal brings the agent's window forward | M1 | done | |
 | Windows notification when an agent needs you (only when the island is out of sight, or after 20 s unanswered) | M1 | wip | `notify.asks` |
 | Windows notification when an agent is done ("{agent} is done · {project}") | M1 | wip | "{n} agents are done" when several |
 | Windows notification "A plan is ready for you" | M1 | wip | |
@@ -181,31 +181,31 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| One tab per session with a status mark; empty state "No agent sessions yet" | M1 | wip | tabs that do not fit are dropped (no scrolling) |
+| One tab per session with a status mark; empty state "No agent sessions yet" | M1 | done | tabs that do not fit are dropped (no scrolling) |
 | Session left side: status, live timer, prompt, steps summary ("read 3, edited 2..."), last 6 steps | M1 | wip | current step pulses |
 | Session right side: the code diff (red out, green in) while running | M1 | wip | |
 | Session right side: the agent's answer once done, else the detail or "Waiting for the next step..." | M1 | wip | |
 | Suggested next step: buttons that answer with their words | M1 | wip | |
-| Reply box after it stopped: Enter sends, Shift+Enter makes a new line; the text is typed into the terminal | M1 | wip | |
+| Reply box after it stopped: Enter sends, Shift+Enter makes a new line; the text is typed into the terminal | M1 | done | |
 | Footer: usage ring with "session N% · week N%", or tokens for Codex and DeepSeek Harness | M1 | wip | |
 | Footer: context %, agent name, background, provider, model | M1 | wip | |
-| Footer: Jump to terminal and Hide from island | M1 | wip | |
+| Footer: Jump to terminal and Hide from island | M1 | done | |
 | "Done" and "stopped" count as seen once you look at them | M1 | wip | |
-| History tab: last 40 finished turns (project, agent, duration, files, age, prompt, first result line) | M1 | wip | `history.json`; Settings → Advanced → Clear history; stored 40; shows the newest 6 only |
+| History tab: last 40 finished turns (project, agent, duration, files, age, prompt, first result line) | M1 | done | `history.json`; Settings → Advanced → Clear history; stored 40; shows the newest 6 only |
 | Usage tab: every limit of every CLI (5-hour session, week, other weekly, spend limit, tokens) with a bar and the reset time | M1 | wip | a dot on the tab from 75% |
 | Usage tab: "sign-in expired" note when Claude's token cannot be renewed | M1 | wip | |
 | Claude plan usage: asks Anthropic every 5 minutes with Claude Code's sign-in (`~/.claude/.credentials.json`) | M1 | wip | `agents.claude.planUsage`, off by default |
 | Claude plan usage renews an expired sign-in and writes the new tokens back to the same file | M1 | n/a | tokens go only to Anthropic; Native on purpose does not renew an expired sign-in (usage.rs) |
 | Codex usage from its session files; DeepSeek Harness tokens from its logs | M1 | wip | |
 | Usage alerts at 75%, 90% and when reached: notification, peek and a worried Pip | M1 | wip | `features.usageAlerts`; session, week, spend |
-| Permission card: "{project} wants to use {tool}" with the summary of the change | M1 | wip | |
+| Permission card: "{project} wants to use {tool}" with the summary of the change | M1 | done | |
 | Permission buttons: Allow, Always allow (when offered), Deny | M1 | wip | risky tools are not highlighted as the likely choice |
 | Question card: pick options (single or multi-select) or type your own answer; Send answer | M1 | wip | answers go in `updatedInput.answers` |
 | Plan card: Markdown plan, Approve plan, Send feedback, Keep planning | M1 | wip | feedback text optional; plan text is plain, not Markdown (M3) |
-| Compact ask card answers a one-question, up to three options question in place, plus "Other..." | M1 | wip | recommended option highlighted |
+| Compact ask card answers a one-question, up to three options question in place, plus "Other..." | M1 | done | recommended option highlighted |
 | Tab and Enter answer from the keyboard; Esc leaves it waiting | M1 | wip | |
-| Ctrl+Alt+Y allows the newest waiting permission or approves a plan, from any app | M1 | wip | `allowShortcut`; shown on the button |
-| Ctrl+Alt+N denies it or keeps it planning, from any app | M1 | wip | `denyShortcut`; questions with choices still need a click |
+| Ctrl+Alt+Y allows the newest waiting permission or approves a plan, from any app | M1 | wip | `allowShortcut`; shown on the button; handler checked live (WM_HOTKEY); the physical key press not yet |
+| Ctrl+Alt+N denies it or keeps it planning, from any app | M1 | wip | `denyShortcut`; questions with choices still need a click; handler checked live (WM_HOTKEY); the physical key press not yet |
 | Pending question while a full-screen game runs: only the thin line shows; answer by pointing at it | M4 | todo | gone again after |
 | Today with your agents on Home: tasks done, time worked, files changed, share of each CLI's week used today | M2 | todo | `today.json`; yesterday's until today has something |
 | `pebble notify` shows a message on the island plus a Windows notification | M1 | wip | `--title`, `--kind error` |
@@ -678,7 +678,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Display added or removed re-places the island | M6 | todo | |
 | Foreground window, drag position and full-screen watchers | M4 | todo | |
 | Windows services (replace `native/*.cs`): audio and mixer, media, windows, capture, OCR, radios, power mode, sensors, accessory batteries, keyboard layout, Caps Lock, mic mute, speech, dictation, UI Automation, SendInput typing | M2 | todo | M2 to M4 as each feature lands |
-| Hook commands `PebbleNative.exe hook window`, `reply`, `status`, `relay` answer in milliseconds | M1 | wip | hub cli.rs |
+| Hook commands `PebbleNative.exe hook window`, `reply`, `status`, `relay` answer in milliseconds | M1 | done | hub cli.rs |
 | `pebble` CLI on PATH (`notify`, `ask`) | M1 | todo | `PebbleNative.exe notify`/`ask` work, but nothing puts `pebble` on PATH |
 | MCP server (`PebbleNative.exe mcp`) with `notify` and `ask_user` | M1 | wip | hub cli.rs `mcp` |
 | Browser and VS Code extension packages | M6 | todo | reused unchanged |
