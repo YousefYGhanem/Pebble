@@ -24,29 +24,29 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Notch style: outline hangs from the top edge with curved ears | M0 | done | `island.style: notch` |
 | Floating style: a pill a little below the top edge with a shadow | M0 | done | `island.style: floating`, gap `offsetTop` (default 8) |
 | Rim light and sheen on the outline | M0 | done | neutral light; the album's colour while music plays is a separate row |
-| Window is one fixed see-through area at the top; only the island's pixels catch the mouse, the rest clicks through | M1 | todo | per-pixel layered window |
-| Resting mode: Pip's eyes only, default 180×32 | M1 | todo | `restingWidth` 60–600, `restingHeight` 20–60 |
-| Medium mode: one line, the busiest session ("project · detail"), `+N` for more | M1 | todo | default 340×36 |
-| Ask mode: the card grows to 460 wide when something needs you | M1 | todo | `askWidth` 200–1200 |
-| Open mode: full page, 680 wide, at most 420 tall, radius 30 | M1 | todo | `openWidth` 300–1400 |
-| Tucked mode: a 120×4 line, coloured by status (muted when idle) | M1 | todo | clicks pass through |
-| Tucked line is dashed when stopped, dotted when it needs you | M1 | todo | pattern says the state without colour |
-| Point at the tucked line for 0.5 s brings the island back | M1 | todo | click also works |
-| A waiting question or plan brings the island back even when tucked | M1 | todo | |
-| Right-click the island tucks and untucks it | M1 | todo | |
-| Ctrl+Alt+H tucks and brings it back (key can change) | M1 | todo | `tuckShortcut` |
+| Window is one fixed see-through area at the top; only the island's pixels catch the mouse, the rest clicks through | M1 | wip | per-pixel layered window; island.rs `render`; the tucked line is opaque, so it catches clicks |
+| Resting mode: Pip's eyes only, default 180×32 | M1 | done | `restingWidth` 60–600, `restingHeight` 20–60 |
+| Medium mode: one line, the busiest session ("project · detail"), `+N` for more | M1 | done | default 340×36 |
+| Ask mode: the card grows to 460 wide when something needs you | M1 | done | `askWidth` 200–1200 |
+| Open mode: full page, 680 wide, at most 420 tall, radius 30 | M1 | done | `openWidth` 300–1400 |
+| Tucked mode: a 120×4 line, coloured by status (muted when idle) | M1 | done | clicks pass through |
+| Tucked line is dashed when stopped, dotted when it needs you | M1 | todo | pattern says the state without colour; no dashed or dotted line yet |
+| Point at the tucked line for 0.5 s brings the island back | M1 | wip | click also works |
+| A waiting question or plan brings the island back even when tucked | M1 | wip | |
+| Right-click the island tucks and untucks it | M1 | wip | right-click tuck checked live; untuck by right-click not yet |
+| Ctrl+Alt+H tucks and brings it back (key can change) | M1 | wip | `tuckShortcut` |
 | Everything rests while tucked (services pause) | M4 | todo | see "Rest levels" in PC |
-| Busiest session wins: question, then error, then running, then done, then ready | M1 | todo | ties: newest first |
-| "Done" stays until seen, then fades after `doneSeconds` (default 8, 1–600) | M1 | todo | |
-| A stop (error, limit) shows about 15 s by itself, then the island goes quiet | M1 | todo | Agents page and History keep it |
-| Hover opens the island only when the pointer slows down over it (about 350 ms, under 0.6 px/ms) | M1 | todo | not when passing to a tab or title bar |
-| `openOn: click` opens on click instead of hover | M1 | todo | |
-| Hover closes it after 0.7 s away, unless a question waits or you are typing | M1 | todo | |
-| Esc closes the island and gives the keyboard back to the app before it | M1 | todo | a question stays unanswered |
-| Ctrl+Alt+P opens or closes it with the keyboard inside (first button or tab takes focus) | M1 | todo | `toggleShortcut` |
-| Clicks in the first 0.6 s of an ask card are ignored | M1 | todo | it grows under the mouse |
-| Clicking right on Pip pokes him and never opens or closes the island | M1 | todo | |
-| Game strip, drop, reminder, peek, timer, music, agent, live activity, focus: the medium line shows one by priority | M1 | todo | order: strip, drop, reminder, peek, timer (when no agent busy), music, agent, activity, focus |
+| Busiest session wins: question, then error, then running, then done, then ready | M1 | wip | ties: newest first |
+| "Done" stays until seen, then fades after `doneSeconds` (default 8, 1–600) | M1 | wip | |
+| A stop (error, limit) shows about 15 s by itself, then the island goes quiet | M1 | wip | Agents page and History keep it |
+| Hover opens the island only when the pointer slows down over it (about 350 ms, under 0.6 px/ms) | M1 | wip | not when passing to a tab or title bar; hover opens after 0.35 s; no pointer-speed check yet |
+| `openOn: click` opens on click instead of hover | M1 | wip | |
+| Hover closes it after 0.7 s away, unless a question waits or you are typing | M1 | wip | |
+| Esc closes the island and gives the keyboard back to the app before it | M1 | wip | a question stays unanswered; island.rs `key` |
+| Ctrl+Alt+P opens or closes it with the keyboard inside (first button or tab takes focus) | M1 | wip | `toggleShortcut` |
+| Clicks in the first 0.6 s of an ask card are ignored | M1 | wip | it grows under the mouse |
+| Clicking right on Pip pokes him and never opens or closes the island | M1 | wip | |
+| Game strip, drop, reminder, peek, timer, music, agent, live activity, focus: the medium line shows one by priority | M1 | wip | order: strip, drop, reminder, peek, timer (when no agent busy), music, agent, activity, focus; only peek and agent so far; no strip, drop, reminder, timer, music, activity, focus |
 | Medium line: a file dragged over it says "Drop to keep it on the shelf" | M2 | todo | |
 | Medium line: a dragged file makes the island glow warm from the bottom | M2 | todo | |
 | Medium line: music shows the cover, the sung line (or title) and a sound wave | M2 | todo | rolls in with a short slide |
@@ -57,27 +57,27 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Medium line: a reminder (to-do or water or stand-up) with Done / In 10 min or Drank / Later | M2 | todo | stays up to 10 minutes; hovering leaves it in place |
 | Medium line: a peek shows an icon in a ring, a title, a short line and a value | M4 | todo | gone after 3 s; tones ok, warn, info |
 | Medium line is held in place while pointing at a reminder, a peek or a meeting's Join | M2 | todo | so its buttons are easy to hit |
-| Split pill: a small pill left of the island runs while an agent works and music plays | M1 | todo | 36 wide; running line, ticks when done |
+| Split pill: a small pill left of the island runs while an agent works and music plays | M1 | todo | 36 wide; running line, ticks when done; no split pill yet |
 | Minimal "compact" mode: only signs (a mark, the cover, Pip), no words, max 200 wide | M6 | todo | `island.compact` |
 | Position along the top: left, middle or right (as far as it still opens on screen) | M6 | todo | `island.position` |
 | Choose the screen (main or a display) | M6 | todo | `island.display`; follows display added or removed |
 | Multi-monitor and per-monitor DPI placement | M6 | todo | |
-| See-through slider 0–60 | M1 | todo | `island.seeThrough` |
-| Hello: a dot comes out of the top edge, springs open, the eyes grow from a line, a wobble | M1 | todo | about 1.1 s |
-| Goodbye: the eyes close, the island shrinks back into the edge, then the app ends | M1 | todo | also a test scene |
+| See-through slider 0–60 | M1 | wip | `island.seeThrough` |
+| Hello: a dot comes out of the top edge, springs open, the eyes grow from a line, a wobble | M1 | wip | about 1.1 s; island.rs `step` |
+| Goodbye: the eyes close, the island shrinks back into the edge, then the app ends | M1 | done | also a test scene; no test scene yet |
 | Springs for size, position, split width, eyes and mouse look | M0 | done | ported from `spring.ts` |
 | Jelly kick: squash and stretch on events | M0 | done | about 1.2 s |
-| Frames are drawn only while something moves, at most 60 a second | M1 | todo | 0 fps at rest |
-| Page content rides inside the island's changing outline (clipped to it) | M1 | todo | opacity fades in with the size |
-| Page row on top: Home, Agents, Pip, Music, Files, Clipboard, Notes, Focus, Widgets | M1 | todo | |
-| Page row: arrow keys move between pages | M1 | todo | |
-| Page row: a mark on Agents when something needs attention | M1 | todo | |
-| Page row: the current page shows its name | M1 | todo | |
-| New page slides in from the side it sits on in the row | M1 | todo | none with reduced motion |
-| On open, picks Agents when something needs you or runs, else the page of what the line shows (music, focus, activity), else Home | M1 | todo | decided once per open |
+| Frames are drawn only while something moves, at most 60 a second | M1 | wip | 0 fps at rest; island.rs `animating`; polls always run (no resting levels) |
+| Page content rides inside the island's changing outline (clipped to it) | M1 | wip | opacity fades in with the size |
+| Page row on top: Home, Agents, Pip, Music, Files, Clipboard, Notes, Focus, Widgets | M1 | todo | only the Agents page exists so far |
+| Page row: arrow keys move between pages | M1 | todo | only the Agents page exists so far |
+| Page row: a mark on Agents when something needs attention | M1 | todo | no page row yet |
+| Page row: the current page shows its name | M1 | todo | no page row yet |
+| New page slides in from the side it sits on in the row | M1 | todo | none with reduced motion; no page row yet |
+| On open, picks Agents when something needs you or runs, else the page of what the line shows (music, focus, activity), else Home | M1 | wip | decided once per open; always opens on Agents (the only page) |
 | Hide pages you don't use (Home and Agents always stay) | M5 | todo | `island.hiddenPages` |
-| Tip "answer from the keyboard" shows once on the first question | M1 | todo | `tipsSeen: ask`; "Got it" |
-| Tip "right-click to tuck" shows once on the first open island | M1 | todo | `tipsSeen: tuck` |
+| Tip "answer from the keyboard" shows once on the first question | M1 | todo | `tipsSeen: ask`; "Got it"; no tips yet |
+| Tip "right-click to tuck" shows once on the first open island | M1 | todo | `tipsSeen: tuck`; no tips yet |
 | Tip "drag a file out of the shelf" shows once with the first file | M2 | todo | `tipsSeen: drop` |
 | Undo bar after clearing the clipboard list, the shelf, a file, a note, a to-do | M2 | todo | actions run after a few seconds unless undone |
 | Resting chips: time, battery, CPU, RAM, next prayer left and right of Pip | M2 | todo | the island widens to fit |
@@ -90,11 +90,11 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Living skin: vines after 8+ hours since the first start today | M5 | todo | grow to full at 12 hours |
 | Skins draw only on the resting island and hold still when nothing moves | M5 | todo | |
 | Album colour on the island's rim while music plays | M2 | todo | from the cover |
-| Test scenes: resting, working, ask, question, plan, reply, done, error, open, split, tucked | M1 | todo | Settings → Advanced → Test mode and `--scene=` |
-| Test scenes: nine Pip moods (curious, focused, alert, happy, love, sleepy, dizzy, grumpy, dancing, sad) | M1 | todo | happy adds confetti, love adds hearts |
+| Test scenes: resting, working, ask, question, plan, reply, done, error, open, split, tucked | M1 | todo | Settings → Advanced → Test mode and `--scene=`; no `--scene=` yet; `--shots` makes pictures of 7 views |
+| Test scenes: nine Pip moods (curious, focused, alert, happy, love, sleepy, dizzy, grumpy, dancing, sad) | M1 | todo | happy adds confetti, love adds hearts; no moods test scenes yet |
 | Test scenes: music, music plus agent, focus, drop, strip, activity, hello, bye, jelly | M2 | todo | |
 | Test scenes: pages home, music, files, phone, clipboard, notes, focus, widgets, Pip's chat | M2 | todo | |
-| Reduced motion: all springs and particles are skipped, state changes snap | M1 | todo | `motion.mode` system, full, reduced |
+| Reduced motion: all springs and particles are skipped, state changes snap | M1 | wip | `motion.mode` system, full, reduced; Settings value only; the Windows setting is not read |
 | Motion speed 0.5×–2× | M5 | todo | `motion.speed` |
 
 ### Pip
@@ -104,24 +104,24 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Pip is drawn with all 11 moods: idle, curious, focused, alert, happy, love, sleepy, dizzy, grumpy, dancing, sad | M0 | done | |
 | The 7 built-in outfits are drawn: glasses, cap, headphones, crown, witch hat, Santa hat, party hat | M0 | done | |
 | Pip blinks every 2–6 s, sometimes a wink (about 1 in 6) | M0 | done | not while tucked |
-| Pip's eyes take the colour of what the agent does (ready, working, done, stopped, needs you) | M1 | todo | idle uses the muted visor colour |
-| Mood: focused while an agent works | M1 | todo | |
-| Mood: asks you (alert) when an agent needs you | M1 | todo | |
-| Mood: sad when a session stopped with an error | M1 | todo | |
-| Mood: worried (alert) for about 4 s when a CLI passes 80% or 95% | M1 | todo | |
-| Mood: happy plus confetti when a task finishes (confetti after tasks over 2 minutes) | M1 | todo | also after a focus round or when you return |
-| Mood: love plus hearts when you answer or reply from the island | M1 | todo | not for Deny |
-| Mood: curious, eyes follow the mouse, when you point at the island | M1 | todo | `pip.followMouse` |
+| Pip's eyes take the colour of what the agent does (ready, working, done, stopped, needs you) | M1 | wip | idle uses the muted visor colour |
+| Mood: focused while an agent works | M1 | wip | |
+| Mood: asks you (alert) when an agent needs you | M1 | wip | |
+| Mood: sad when a session stopped with an error | M1 | wip | |
+| Mood: worried (alert) for about 4 s when a CLI passes 80% or 95% | M1 | wip | island.rs `worry` |
+| Mood: happy plus confetti when a task finishes (confetti after tasks over 2 minutes) | M1 | wip | also after a focus round or when you return; no confetti yet |
+| Mood: love plus hearts when you answer or reply from the island | M1 | wip | not for Deny; no hearts flying yet, Pip's eyes turn to hearts |
+| Mood: curious, eyes follow the mouse, when you point at the island | M1 | wip | `pip.followMouse` |
 | Mood: dancing while music plays on the PC | M2 | todo | |
-| Mood: sleepy after no mouse or keyboard for `sleepAfterMinutes` (default 10, 1–240) | M1 | todo | he wakes happy when you return |
-| Mood: grumpy at 3 pokes within 3 s, dizzy at 6 | M1 | todo | |
-| Mood priority: pokes, love, happy, worried, then agent state, then music, hover, sleep | M1 | todo | same order as `moodFor` |
-| Eyes follow the mouse near the island | M1 | todo | clamped, smooth |
-| Pip sits in the top right when open, shifts per mode | M1 | todo | pages keep room for him |
-| Pip shrinks a little and sits lower when wearing a hat in a small island | M1 | todo | |
+| Mood: sleepy after no mouse or keyboard for `sleepAfterMinutes` (default 10, 1–240) | M1 | todo | he wakes happy when you return; mood is drawn but nothing sets it yet (no idle check) |
+| Mood: grumpy at 3 pokes within 3 s, dizzy at 6 | M1 | wip | |
+| Mood priority: pokes, love, happy, worried, then agent state, then music, hover, sleep | M1 | wip | same order as `moodFor`; no music or sleep yet |
+| Eyes follow the mouse near the island | M1 | wip | clamped, smooth |
+| Pip sits in the top right when open, shifts per mode | M1 | wip | pages keep room for him; modes set his place; no hat |
+| Pip shrinks a little and sits lower when wearing a hat in a small island | M1 | todo | Pip outfits are not drawn yet |
 | Pip squashes with the jelly kick | M0 | done | |
 | Focus timer ring around Pip that empties as time passes | M2 | todo | not drawn when open |
-| Chirps (no words): hello, bye, done, question, love, poke, grumpy, dizzy, achievement | M1 | todo | off with `features.sound` |
+| Chirps (no words): hello, bye, done, question, love, poke, grumpy, dizzy, achievement | M1 | todo | off with `features.sound`; no sounds yet |
 | Outfit unlocks: glasses 10, cap 25, headphones 50, crown 100 finished tasks | M5 | todo | |
 | Seasonal outfits worn by themselves (`outfit: auto`): witch Oct 24 to 31, Santa Dec 1 to 26, party Dec 31 to Jan 1 | M5 | todo | |
 | Your own outfits: an SVG in the outfits folder sits on his head | M5 | todo | |
@@ -139,77 +139,77 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Agent hub on 127.0.0.1:47911 with a token; wrong or missing token gets 403 | M1 | todo | own token and markers (`pebble-native`) |
-| Hub routes: `/hook`, `/status`, `/window`, `/notify`, `/ask` | M1 | todo | |
-| One executable: `PebbleNative.exe hook ...`, `mcp`, and the `pebble` CLI | M1 | todo | replaces `pebble-native.exe` and the Node scripts |
-| On start, connects every agent found on this PC (Claude Code always) | M1 | todo | |
-| Switch an agent off in Settings: Pebble is taken out of it and stays off | M1 | todo | |
-| Backup of each config file once (`*.pebble-backup`) | M1 | todo | |
-| Your own entries are never touched; a config that is not valid JSON is never written | M1 | todo | |
-| Removing Pebble takes its hooks out of every agent and shell | M1 | todo | also on uninstall |
-| Hooks check that Pebble is still there and quietly do nothing when it is gone | M1 | todo | |
-| Claude Code: HTTP hooks in `~/.claude/settings.json` | M1 | todo | |
-| Claude Code: `PermissionRequest` held open until you answer; the terminal prompt stays usable; first answer wins | M1 | todo | |
-| Claude Code: your own status line keeps working, wrapped inside Pebble's and restored on removal | M1 | todo | |
-| Claude Code: usage ring, context and model from the status line | M1 | todo | no ring when your own status line is in use |
-| Claude Code: reply after it stopped by an `asyncRewake` Stop hook (text wakes Claude) | M1 | todo | `hook reply` |
-| Claude Code: `hook window` for jump to terminal | M1 | todo | |
-| Claude Code inside the Claude desktop app is followed too | M1 | todo | |
-| Option "Answer Claude Code's permission questions on the island" | M1 | todo | `agents.claude.answerPermissions` |
-| Codex: curl hooks in `~/.codex/hooks.json`; prompt, steps, done, usage from session files | M1 | todo | asks in its own UI |
-| Gemini CLI: `hook relay` in `~/.gemini/settings.json`; prompt, steps, diff, answer, needs you | M1 | todo | |
-| Cursor (editor agent and `cursor-agent`): `hook relay` in `~/.cursor/hooks.json`; prompt, commands, edits, answer | M1 | todo | observing hooks only |
-| OpenCode: plugin file `~/.config/opencode/plugins/pebble.js`; prompt, steps, answer, model, needs you | M1 | todo | |
-| Aider: `notifications-command` in `~/.aider.conf.yml` ("Aider is waiting for you"); your own entry wins | M1 | todo | |
-| DeepSeek Harness: reads session logs in `~/.dsh/sessions`; nothing installed | M1 | todo | prompt, steps, answer, needs you, errors, tokens |
-| Any MCP agent: `PebbleNative.exe mcp` with tools `notify` and `ask_user` | M1 | todo | `claude mcp add pebble ...` |
-| Island names the model provider ("Claude Code · DeepSeek · deepseek-chat") from the model name | M1 | todo | |
-| Gemini, Cursor, OpenCode, Codex questions stay in their own UI; the island says they wait with Jump to terminal | M1 | todo | |
-| Background sessions (`claude agents --json`) listed, marked "background", with "Open in a terminal" | M1 | todo | reply is copied and a notification explains |
-| Session model: steps (read, edit, run, search, web, task), files, diff, answer message, prompt, model, context | M1 | todo | reducer ported with its tests |
-| Terminals: lines added to Windows PowerShell, PowerShell 7 and Git Bash between `# >>> pebble >>>` markers | M1 | todo | opens in new terminals |
-| Commands that ran at least `terminals.minSeconds` (default 10) tell you when they end; red on failure | M1 | todo | |
-| VS Code / Cursor extension link shows the exact terminal tab | M1 | todo | `extensions/vscode` |
-| Jump to terminal brings the agent's window forward | M1 | todo | |
-| Windows notification when an agent needs you (only when the island is out of sight, or after 20 s unanswered) | M1 | todo | `notify.asks` |
-| Windows notification when an agent is done ("{agent} is done · {project}") | M1 | todo | "{n} agents are done" when several |
-| Windows notification "A plan is ready for you" | M1 | todo | |
-| Hub queues several waiting questions: "1 of N waiting" | M1 | todo | |
-| Hidden sessions: "Hide from island" only hides, the agent keeps running | M1 | todo | |
+| Agent hub on 127.0.0.1:47911 with a token; wrong or missing token gets 403 | M1 | done | own token and markers (`pebble-native`); hub lib.rs |
+| Hub routes: `/hook`, `/status`, `/window`, `/notify`, `/ask` | M1 | done | hub lib.rs |
+| One executable: `PebbleNative.exe hook ...`, `mcp`, and the `pebble` CLI | M1 | wip | replaces `pebble-native.exe` and the Node scripts; `PebbleNative.exe` is GUI-subsystem: notify/ask print nothing from a plain console (needs a console wrapper) |
+| On start, connects every agent found on this PC (Claude Code always) | M1 | wip | |
+| Switch an agent off in Settings: Pebble is taken out of it and stays off | M1 | wip | read from settings.json; no Settings window until M2 |
+| Backup of each config file once (`*.pebble-backup`) | M1 | wip | backup is `settings.json.pebble-native-backup` |
+| Your own entries are never touched; a config that is not valid JSON is never written | M1 | wip | |
+| Removing Pebble takes its hooks out of every agent and shell | M1 | wip | also on uninstall; on switching off; not yet on uninstall |
+| Hooks check that Pebble is still there and quietly do nothing when it is gone | M1 | wip | |
+| Claude Code: HTTP hooks in `~/.claude/settings.json` | M1 | wip | |
+| Claude Code: `PermissionRequest` held open until you answer; the terminal prompt stays usable; first answer wins | M1 | done | |
+| Claude Code: your own status line keeps working, wrapped inside Pebble's and restored on removal | M1 | wip | |
+| Claude Code: usage ring, context and model from the status line | M1 | wip | no ring when your own status line is in use |
+| Claude Code: reply after it stopped by an `asyncRewake` Stop hook (text wakes Claude) | M1 | done | `hook reply` |
+| Claude Code: `hook window` for jump to terminal | M1 | done | |
+| Claude Code inside the Claude desktop app is followed too | M1 | wip | |
+| Option "Answer Claude Code's permission questions on the island" | M1 | wip | `agents.claude.answerPermissions` |
+| Codex: curl hooks in `~/.codex/hooks.json`; prompt, steps, done, usage from session files | M1 | wip | asks in its own UI |
+| Gemini CLI: `hook relay` in `~/.gemini/settings.json`; prompt, steps, diff, answer, needs you | M1 | wip | |
+| Cursor (editor agent and `cursor-agent`): `hook relay` in `~/.cursor/hooks.json`; prompt, commands, edits, answer | M1 | wip | observing hooks only |
+| OpenCode: plugin file `~/.config/opencode/plugins/pebble.js`; prompt, steps, answer, model, needs you | M1 | wip | |
+| Aider: `notifications-command` in `~/.aider.conf.yml` ("Aider is waiting for you"); your own entry wins | M1 | wip | |
+| DeepSeek Harness: reads session logs in `~/.dsh/sessions`; nothing installed | M1 | wip | prompt, steps, answer, needs you, errors, tokens |
+| Any MCP agent: `PebbleNative.exe mcp` with tools `notify` and `ask_user` | M1 | wip | `claude mcp add pebble ...`; added by hand; not registered by Native |
+| Island names the model provider ("Claude Code · DeepSeek · deepseek-chat") from the model name | M1 | wip | |
+| Gemini, Cursor, OpenCode, Codex questions stay in their own UI; the island says they wait with Jump to terminal | M1 | wip | |
+| Background sessions (`claude agents --json`) listed, marked "background", with "Open in a terminal" | M1 | wip | reply is copied and a notification explains; claude agents --json has no time limit yet |
+| Session model: steps (read, edit, run, search, web, task), files, diff, answer message, prompt, model, context | M1 | wip | reducer ported with its tests |
+| Terminals: lines added to Windows PowerShell, PowerShell 7 and Git Bash between `# >>> pebble >>>` markers | M1 | wip | opens in new terminals; snippet and installer built; not wired into the app yet |
+| Commands that ran at least `terminals.minSeconds` (default 10) tell you when they end; red on failure | M1 | wip | same: not wired into the app yet |
+| VS Code / Cursor extension link shows the exact terminal tab | M1 | todo | `extensions/vscode`; editor extension not done |
+| Jump to terminal brings the agent's window forward | M1 | done | |
+| Windows notification when an agent needs you (only when the island is out of sight, or after 20 s unanswered) | M1 | wip | `notify.asks` |
+| Windows notification when an agent is done ("{agent} is done · {project}") | M1 | wip | "{n} agents are done" when several |
+| Windows notification "A plan is ready for you" | M1 | wip | |
+| Hub queues several waiting questions: "1 of N waiting" | M1 | wip | card shows "1 of N" for the newest |
+| Hidden sessions: "Hide from island" only hides, the agent keeps running | M1 | wip | |
 
 ### Agents page and answering
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| One tab per session with a status mark; empty state "No agent sessions yet" | M1 | todo | |
-| Session left side: status, live timer, prompt, steps summary ("read 3, edited 2..."), last 6 steps | M1 | todo | current step pulses |
-| Session right side: the code diff (red out, green in) while running | M1 | todo | |
-| Session right side: the agent's answer once done, else the detail or "Waiting for the next step..." | M1 | todo | |
-| Suggested next step: buttons that answer with their words | M1 | todo | |
-| Reply box after it stopped: Enter sends, Shift+Enter makes a new line; the text is typed into the terminal | M1 | todo | |
-| Footer: usage ring with "session N% · week N%", or tokens for Codex and DeepSeek Harness | M1 | todo | |
-| Footer: context %, agent name, background, provider, model | M1 | todo | |
-| Footer: Jump to terminal and Hide from island | M1 | todo | |
-| "Done" and "stopped" count as seen once you look at them | M1 | todo | |
-| History tab: last 40 finished turns (project, agent, duration, files, age, prompt, first result line) | M1 | todo | `history.json`; Settings → Advanced → Clear history |
-| Usage tab: every limit of every CLI (5-hour session, week, other weekly, spend limit, tokens) with a bar and the reset time | M1 | todo | a dot on the tab from 75% |
-| Usage tab: "sign-in expired" note when Claude's token cannot be renewed | M1 | todo | |
-| Claude plan usage: asks Anthropic every 5 minutes with Claude Code's sign-in (`~/.claude/.credentials.json`) | M1 | todo | `agents.claude.planUsage`, off by default |
-| Claude plan usage renews an expired sign-in and writes the new tokens back to the same file | M1 | todo | tokens go only to Anthropic |
-| Codex usage from its session files; DeepSeek Harness tokens from its logs | M1 | todo | |
-| Usage alerts at 75%, 90% and when reached: notification, peek and a worried Pip | M1 | todo | `features.usageAlerts`; session, week, spend |
-| Permission card: "{project} wants to use {tool}" with the summary of the change | M1 | todo | |
-| Permission buttons: Allow, Always allow (when offered), Deny | M1 | todo | risky tools are not highlighted as the likely choice |
-| Question card: pick options (single or multi-select) or type your own answer; Send answer | M1 | todo | answers go in `updatedInput.answers` |
-| Plan card: Markdown plan, Approve plan, Send feedback, Keep planning | M1 | todo | feedback text optional |
-| Compact ask card answers a one-question, up to three options question in place, plus "Other..." | M1 | todo | recommended option highlighted |
-| Tab and Enter answer from the keyboard; Esc leaves it waiting | M1 | todo | |
-| Ctrl+Alt+Y allows the newest waiting permission or approves a plan, from any app | M1 | todo | `allowShortcut`; shown on the button |
-| Ctrl+Alt+N denies it or keeps it planning, from any app | M1 | todo | `denyShortcut`; questions with choices still need a click |
+| One tab per session with a status mark; empty state "No agent sessions yet" | M1 | done | tabs that do not fit are dropped (no scrolling) |
+| Session left side: status, live timer, prompt, steps summary ("read 3, edited 2..."), last 6 steps | M1 | wip | current step pulses |
+| Session right side: the code diff (red out, green in) while running | M1 | wip | |
+| Session right side: the agent's answer once done, else the detail or "Waiting for the next step..." | M1 | wip | |
+| Suggested next step: buttons that answer with their words | M1 | wip | |
+| Reply box after it stopped: Enter sends, Shift+Enter makes a new line; the text is typed into the terminal | M1 | done | |
+| Footer: usage ring with "session N% · week N%", or tokens for Codex and DeepSeek Harness | M1 | wip | |
+| Footer: context %, agent name, background, provider, model | M1 | wip | |
+| Footer: Jump to terminal and Hide from island | M1 | done | |
+| "Done" and "stopped" count as seen once you look at them | M1 | wip | |
+| History tab: last 40 finished turns (project, agent, duration, files, age, prompt, first result line) | M1 | done | `history.json`; Settings → Advanced → Clear history; stored 40; shows the newest 6 only |
+| Usage tab: every limit of every CLI (5-hour session, week, other weekly, spend limit, tokens) with a bar and the reset time | M1 | wip | a dot on the tab from 75% |
+| Usage tab: "sign-in expired" note when Claude's token cannot be renewed | M1 | wip | |
+| Claude plan usage: asks Anthropic every 5 minutes with Claude Code's sign-in (`~/.claude/.credentials.json`) | M1 | wip | `agents.claude.planUsage`, off by default |
+| Claude plan usage renews an expired sign-in and writes the new tokens back to the same file | M1 | n/a | tokens go only to Anthropic; Native on purpose does not renew an expired sign-in (usage.rs) |
+| Codex usage from its session files; DeepSeek Harness tokens from its logs | M1 | wip | |
+| Usage alerts at 75%, 90% and when reached: notification, peek and a worried Pip | M1 | wip | `features.usageAlerts`; session, week, spend |
+| Permission card: "{project} wants to use {tool}" with the summary of the change | M1 | done | |
+| Permission buttons: Allow, Always allow (when offered), Deny | M1 | wip | risky tools are not highlighted as the likely choice |
+| Question card: pick options (single or multi-select) or type your own answer; Send answer | M1 | wip | answers go in `updatedInput.answers` |
+| Plan card: Markdown plan, Approve plan, Send feedback, Keep planning | M1 | wip | feedback text optional; plan text is plain, not Markdown (M3) |
+| Compact ask card answers a one-question, up to three options question in place, plus "Other..." | M1 | done | recommended option highlighted |
+| Tab and Enter answer from the keyboard; Esc leaves it waiting | M1 | wip | |
+| Ctrl+Alt+Y allows the newest waiting permission or approves a plan, from any app | M1 | wip | `allowShortcut`; shown on the button; handler checked live (WM_HOTKEY); the physical key press not yet |
+| Ctrl+Alt+N denies it or keeps it planning, from any app | M1 | wip | `denyShortcut`; questions with choices still need a click; handler checked live (WM_HOTKEY); the physical key press not yet |
 | Pending question while a full-screen game runs: only the thin line shows; answer by pointing at it | M4 | todo | gone again after |
 | Today with your agents on Home: tasks done, time worked, files changed, share of each CLI's week used today | M2 | todo | `today.json`; yesterday's until today has something |
-| `pebble notify` shows a message on the island plus a Windows notification | M1 | todo | `--title`, `--kind error` |
-| `pebble ask` waits for your answer and prints it; exit 1 unanswered, 2 when Pebble is off | M1 | todo | `--options Yes,No` |
+| `pebble notify` shows a message on the island plus a Windows notification | M1 | wip | `--title`, `--kind error` |
+| `pebble ask` waits for your answer and prints it; exit 1 unanswered, 2 when Pebble is off | M1 | wip | `--options Yes,No` |
 
 ---
 
@@ -485,7 +485,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Peek: microphone muted or on (every app) | M4 | todo | |
 | Peek: network offline and back online | M4 | todo | |
 | Peek: update ready | M6 | todo | "Restart from Home to update" |
-| Peek: usage warning ("{agent}: N% used", "limit reached") | M1 | todo | |
+| Peek: usage warning ("{agent}: N% used", "limit reached") | M1 | wip | island.rs `show_peek` |
 | Peek: prayer time, timer done, disk almost full | M4 | todo | |
 | Peeks switch (Settings → General → Notifications) | M4 | todo | `features.peeks` |
 | Peeks are skipped in test scenes | M4 | todo | |
@@ -592,7 +592,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Tour: Pip drawn in the window, mood changes per step | M5 | todo | |
 | Focus guard window | M2 | todo | see "Focus and timers" |
 | Pip gallery window | M5 | todo | |
-| "Phone drop" and other Windows notifications use Pebble Native's app id and a Start menu shortcut | M1 | todo | needed for toasts |
+| "Phone drop" and other Windows notifications use Pebble Native's app id and a Start menu shortcut | M1 | wip | needed for toasts |
 
 ---
 
@@ -650,14 +650,14 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Second start opens the island | M0 | todo | |
 | Tray icon | M0 | done | |
 | Tray menu: Open, Report a problem, Quit | M0 | done | |
-| Tray click toggles the island | M1 | todo | |
-| Tray menu: Tucked away (checked), Notifications and Sounds switches | M1 | todo | |
+| Tray click toggles the island | M1 | wip | |
+| Tray menu: Tucked away (checked), Notifications and Sounds switches | M1 | todo | no tray switches yet |
 | Tray menu: Settings... | M5 | todo | |
 | Tray menu: "Restart to update to {version}" on top when ready | M6 | todo | |
-| Tray tooltip says what goes on ("N working", "N needs you", "tucked away") | M1 | todo | |
+| Tray tooltip says what goes on ("N working", "N needs you", "tucked away") | M1 | todo | tray tooltip is fixed text |
 | Tray icon follows the chosen app icon | M5 | todo | |
-| Global shortcuts registered, re-registered on change, with taken-by-another-app detection | M1 | todo | nine shortcuts: toggle, tuck, buddy, voice, quick, strip, allow, deny, mic |
-| Command line: `--settings`, `--welcome`, `--quit`, `--scene=name` and `--scene=off` | M1 | todo | |
+| Global shortcuts registered, re-registered on change, with taken-by-another-app detection | M1 | wip | nine shortcuts: toggle, tuck, buddy, voice, quick, strip, allow, deny, mic; only 4 registered: toggle, tuck, allow, deny |
+| Command line: `--settings`, `--welcome`, `--quit`, `--scene=name` and `--scene=off` | M1 | wip | only `--quit`, `--version`, `--shots` so far; no `--settings`, `--welcome`, `--scene` |
 | Command line: `--shots` renders every view to PNG | M0 | todo | replaces `--capture` |
 | Start with Windows | M5 | todo | |
 | Installer: per-user NSIS, no admin; uninstall removes hooks from every agent and shell | M0 | todo | |
@@ -672,15 +672,15 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Log at `logs/pebble.log` with tokens and keys masked | M0 | done | |
 | Open log, Report a problem links | M0 | done | tray |
 | Strings from `i18n/en.json` with the same keys and placeholders; missing words fall back to English | M0 | done | |
-| Windows toasts with Native's app id; the island makes its own sound | M1 | todo | |
-| Notifications per source honoured (asks, done, connectors, extras); problems with Pebble itself always show | M1 | todo | |
-| Sleep detection from system idle time; wake on resume | M1 | todo | |
+| Windows toasts with Native's app id; the island makes its own sound | M1 | wip | no sounds yet |
+| Notifications per source honoured (asks, done, connectors, extras); problems with Pebble itself always show | M1 | wip | asks, done, extras; no connectors yet |
+| Sleep detection from system idle time; wake on resume | M1 | todo | no idle or resume check yet |
 | Display added or removed re-places the island | M6 | todo | |
 | Foreground window, drag position and full-screen watchers | M4 | todo | |
 | Windows services (replace `native/*.cs`): audio and mixer, media, windows, capture, OCR, radios, power mode, sensors, accessory batteries, keyboard layout, Caps Lock, mic mute, speech, dictation, UI Automation, SendInput typing | M2 | todo | M2 to M4 as each feature lands |
-| Hook commands `PebbleNative.exe hook window`, `reply`, `status`, `relay` answer in milliseconds | M1 | todo | |
-| `pebble` CLI on PATH (`notify`, `ask`) | M1 | todo | |
-| MCP server (`PebbleNative.exe mcp`) with `notify` and `ask_user` | M1 | todo | |
+| Hook commands `PebbleNative.exe hook window`, `reply`, `status`, `relay` answer in milliseconds | M1 | done | hub cli.rs |
+| `pebble` CLI on PATH (`notify`, `ask`) | M1 | todo | `PebbleNative.exe notify`/`ask` work, but nothing puts `pebble` on PATH |
+| MCP server (`PebbleNative.exe mcp`) with `notify` and `ask_user` | M1 | wip | hub cli.rs `mcp` |
 | Browser and VS Code extension packages | M6 | todo | reused unchanged |
 | History file (`history.json`), today's summary (`today.json`), notes, screen time, key and secrets files | M2 | todo | |
 | Electron dev tooling (`npm run dev`, `npm run app`, electron-builder, `app-update.yml`) | Later | n/a | replaced by cargo and the Native installer |
@@ -701,7 +701,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Sliders (volume, song position) have names and values | M7 | todo | |
 | Welcome tour headings take focus on each step; dots have a "Step n of N" label | M7 | todo | |
 | Page row shows a "needs attention" label | M7 | todo | |
-| Reduced motion respected everywhere (Windows setting or Settings) | M1 | todo | |
+| Reduced motion respected everywhere (Windows setting or Settings) | M1 | wip | |
 | High contrast themes follow Windows | M7 | todo | |
 | Narrator pass on island and Settings | M7 | todo | |
 
@@ -716,7 +716,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Memory under 150 MB with Settings open | M7 | todo | |
 | CPU at rest: none (frames only when something moves) | M7 | todo | |
 | First frame under 150 ms | M7 | todo | prototype: 84 ms |
-| Frame rate capped at 60 | M1 | todo | |
+| Frame rate capped at 60 | M1 | wip | 16 ms timer |
 | Island uses the software Direct2D target | M0 | todo | avoids the 200 ms device start |
 | Startup and size budgets enforced in CI | M7 | todo | |
 | A week of daily use without leaks or high CPU | M7 | todo | |

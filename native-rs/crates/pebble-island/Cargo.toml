@@ -9,6 +9,8 @@ license.workspace = true
 pebble-core.workspace = true
 pebble-ui.workspace = true
 windows.workspace = true
+pebble-state = { path = "../pebble-state" }
+serde_json.workspace = true
 
 [lints]
 workspace = true

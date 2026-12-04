@@ -7,6 +7,7 @@ pub mod gfx;
 pub mod layered;
 pub mod layout;
 pub mod spring;
+pub mod svg;
 
 pub use gfx::{Canvas, Font, Gfx, Path, Surface, Text};
 pub use pebble_core::theme::Color;

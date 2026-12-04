@@ -1,0 +1,702 @@
+// The island (app/renderer/island/App.svelte): its modes and springs, Pip and his moods, the one-line island, the ask
+// card and the open page, drawn in a window that never resizes. The app feeds it the hub's sessions and the mouse and
+// keyboard, steps it every frame while something moves, and carries out what it asks for (Effect).
+use crate::agents::{self, Page};
+use crate::modes::{self, Mode};
+use crate::pip::{self, Mood, PipLook};
+use crate::shape::{self, Box};
+use crate::ui::{Action, FieldId, Hit, Pal, Style, Ui};
+use crate::words;
+use pebble_core::settings::Settings;
+use pebble_core::t;
+use pebble_core::theme::Theme;
+use pebble_state::{Agent, Answer, Ask, Choice, HistoryItem, Session, Status, Usage};
+use pebble_ui::a11y::{Item, Role};
+use pebble_ui::field::Field;
+use pebble_ui::gfx::Canvas;
+use pebble_ui::layout::Frame;
+use pebble_ui::spring::{Rect, RectSpring, Spring, content_opacity, jelly};
+use pebble_ui::Color;
+use std::collections::{BTreeMap, HashMap};
+use windows::core::Result;
+
+/// Room around the biggest island: the shadow and jelly overshoot.
+const MARGIN: f32 = 72.0;
+pub const WINDOW_HEIGHT: f32 = 480.0;
+pub fn window_width(s: &Settings) -> f32 { (s.island.open_width.max(s.island.ask_width).max(s.island.width)) as f32 + 2.0 * MARGIN }
+
+pub const A11Y_ROOT: u64 = 1;
+pub const A11Y_ISLAND: u64 = 2;
+const A11Y_PIP: u64 = 3;
+const A11Y_LINE: u64 = 4;
+/// controls get ids from here up, in drawing order
+const A11Y_CONTROLS: u64 = 100;
+
+const DOT: Rect = Rect { w: 14.0, h: 0.0, r: 7.0 };
+
+/// What the island asks the app to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect {
+    Answer(String, Answer),
+    Reply(String, String),
+    Jump(String),
+    Dismiss(String),
+    Seen(Vec<String>),
+    /// the island wants the keyboard (a field was clicked)
+    TakeKeyboard,
+    /// give the keyboard back to the app that had it (Esc, closing)
+    Release,
+    /// the goodbye finished (quitting)
+    Gone,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Phase { Hello, Normal, Bye, Gone }
+
+/// A peek: an icon in a ring, a title over a short line, a value on the right (a usage limit near…).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Peek { pub icon: &'static str, pub title: String, pub sub: String, pub value: String, pub ring: f32, pub warn: bool }
+
+pub struct Island {
+    pub settings: Settings,
+    pub theme: Theme,
+    pal: Pal,
+    pub sessions: Vec<Session>,
+    pub usage: Vec<(Agent, Usage)>,
+    pub history: Vec<HistoryItem>,
+    pub open: bool,
+    pub tucked: bool,
+    pub phase: Phase,
+    pub page: Page,
+    stopped_since: HashMap<String, i64>,
+    last_status: HashMap<String, Status>,
+    // motion
+    rect: RectSpring,
+    top: Spring,
+    eyes: Spring,
+    eye_dx: Spring,
+    eye_y: Spring,
+    look_x: Spring,
+    look_y: Spring,
+    kick_at: Option<f32>,
+    kicked_hello: bool,
+    pub blink_at: f32,
+    pub wink: bool,
+    // Pip's moods (seconds on the island's clock)
+    pokes: Vec<f32>,
+    loved_at: f32,
+    happy_at: f32,
+    worried_at: f32,
+    poked_at: f32,
+    // the mouse and keyboard
+    mouse: Option<(f32, f32)>,
+    hover_since: Option<f32>,
+    left_at: Option<f32>,
+    focus: Option<Action>,
+    fields: HashMap<FieldId, Field>,
+    picked: BTreeMap<(String, usize), Vec<usize>>,
+    ask_shown: Option<(String, f32)>,
+    peek: Option<(Peek, f32)>,
+    /// measured last frame: the ask card's or the page's height
+    content_h: f32,
+    hits: Vec<Hit>,
+    effects: Vec<Effect>,
+    window_w: f32,
+    now_ms: i64,
+    t: f32,
+}
+
+impl Island {
+    pub fn new(settings: Settings, theme: Theme, window_w: f32) -> Island {
+        let pal = Pal::new(&theme);
+        let mut i = Island {
+            settings, theme, pal, sessions: vec![], usage: vec![], history: vec![], open: false, tucked: false, phase: Phase::Hello,
+            page: Page::default(), stopped_since: HashMap::new(), last_status: HashMap::new(),
+            rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
+            look_x: Spring::new(0.0), look_y: Spring::new(0.0), kick_at: None, kicked_hello: false, blink_at: -10.0, wink: false,
+            pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
+            mouse: None, hover_since: None, left_at: None, focus: None, fields: HashMap::new(), picked: BTreeMap::new(), ask_shown: None, peek: None,
+            content_h: 0.0, hits: vec![], effects: vec![], window_w, now_ms: pebble_core::time::now_ms(), t: 0.0,
+        };
+        i.retarget();
+        i
+    }
+
+    /// Without the hello, every spring at rest (a picture: `--shots`).
+    pub fn settle(&mut self) {
+        self.phase = Phase::Normal;
+        self.retarget();
+        for _ in 0..3 {
+            // the content's height is measured while drawing: settle, let it draw, settle again
+            self.rect.snap(self.target());
+            self.eyes = Spring::new(100.0);
+            for sp in [&mut self.top, &mut self.eye_dx, &mut self.eye_y] { *sp = Spring::new(sp.target); }
+        }
+    }
+
+    pub fn set_theme(&mut self, settings: Settings, theme: Theme) {
+        self.pal = Pal::new(&theme);
+        self.settings = settings;
+        self.theme = theme;
+        self.retarget();
+    }
+
+    fn reduced(&self) -> bool { self.settings.motion.mode == "reduced" }
+
+    /// The sessions as the island shows them: stops get their time, then busiest first.
+    pub fn shown(&self) -> Vec<Session> {
+        let list: Vec<Session> = self.sessions.iter().map(|s| {
+            if s.status != Status::Error { return s.clone() }
+            Session { stopped_at: self.stopped_since.get(&s.id).copied(), ..s.clone() }
+        }).collect();
+        modes::rank(&list, self.settings.features.done_seconds, self.now_ms)
+    }
+
+    pub fn mode(&self) -> Mode {
+        if self.phase != Phase::Normal { return Mode::Resting }
+        modes::mode_for(self.tucked, self.open, &self.shown(), self.peek.is_some())
+    }
+
+    fn target(&self) -> Rect {
+        let mode = self.mode();
+        let t = modes::size_for(mode, &self.settings.island, self.content_h);
+        if mode == Mode::Medium && self.peek.is_some() { return Rect { w: t.w.max(340.0), h: t.h.max(52.0), r: 26.0 } }
+        if mode == Mode::Medium && self.settings.island.compact == "minimal" { return Rect { w: t.w.min(200.0), ..t } }
+        t
+    }
+
+    /// The springs follow the state (the $effect in App.svelte).
+    fn retarget(&mut self) {
+        let mode = self.mode();
+        let t = self.target();
+        if matches!(self.phase, Phase::Hello | Phase::Normal) { self.rect.set_target(t); }
+        let s = &self.settings.island;
+        self.top.target = if s.style == "floating" && mode != Mode::Tucked { s.offset_top as f32 } else { 0.0 };
+        self.eye_dx.target = match mode { Mode::Medium => t.w / 2.0 - 26.0, Mode::Ask => t.w / 2.0 - 30.0, Mode::Open => t.w / 2.0 - 50.0, _ => 0.0 };
+        self.eye_y.target = match mode { Mode::Ask => 20.0, Mode::Open => 22.0, _ => t.h / 2.0 };
+        if self.reduced() {
+            for sp in [&mut self.top, &mut self.eye_dx, &mut self.eye_y] { sp.value = sp.target; sp.velocity = 0.0; }
+            if self.phase == Phase::Normal { self.rect.snap(t); }
+        }
+    }
+
+    // ---------- what happens ----------
+
+    /// New sessions, usage and history from the hub. Pip reacts to what changed.
+    pub fn set_state(&mut self, sessions: Vec<Session>, usage: Vec<(Agent, Usage)>, history: Vec<HistoryItem>, now_ms: i64) {
+        self.now_ms = now_ms;
+        self.stopped_since.retain(|id, _| sessions.iter().any(|s| &s.id == id));
+        for s in &sessions {
+            if s.status == Status::Error { self.stopped_since.entry(s.id.clone()).or_insert(now_ms); } else { self.stopped_since.remove(&s.id); }
+            let before = self.last_status.get(&s.id).copied();
+            if s.status == Status::Done && before.is_some_and(|b| b != Status::Done) { self.cheer(); }
+            if s.ask.is_some() && before != Some(Status::Question) { self.kick(); }
+        }
+        self.last_status = sessions.iter().map(|s| (s.id.clone(), s.status)).collect();
+        // a question answered elsewhere: its picks go
+        self.picked.retain(|(id, _), _| sessions.iter().any(|s| &s.id == id && matches!(s.ask, Some(Ask::Question { .. }))));
+        self.sessions = sessions;
+        self.usage = usage;
+        self.history = history;
+        let asking = self.shown().into_iter().find(|s| s.ask.is_some()).map(|s| s.id);
+        if asking.as_deref() != self.ask_shown.as_ref().map(|a| a.0.as_str()) { self.ask_shown = asking.map(|id| (id, self.t)); }
+        self.retarget();
+    }
+
+    pub fn toggle(&mut self) {
+        if self.tucked { self.tucked = false; self.open = true } else { self.open = !self.open }
+        if !self.open { self.focus_field(None); self.effects.push(Effect::Release); }
+        self.retarget();
+    }
+
+    pub fn tuck(&mut self) { self.tucked = !self.tucked; self.open = false; self.retarget(); }
+
+    /// Opens on a session (a toast was clicked).
+    pub fn expand(&mut self, session: Option<&str>) {
+        self.tucked = false;
+        self.open = true;
+        if let Some(id) = session { self.page.select(id); }
+        self.retarget();
+    }
+
+    /// A usage limit is near: Pip looks worried for a moment.
+    pub fn worry(&mut self) { self.worried_at = self.t; self.kick(); }
+
+    /// A short line for a moment (3 s).
+    pub fn show_peek(&mut self, p: Peek) {
+        if !self.settings.features.peeks { return }
+        self.peek = Some((p, self.t));
+        self.retarget();
+    }
+
+    /// Quitting: the eyes close, the island shrinks into the edge, then Effect::Gone.
+    pub fn bye(&mut self) {
+        if self.reduced() { self.phase = Phase::Gone; self.effects.push(Effect::Gone); return }
+        self.phase = Phase::Bye;
+        self.open = false;
+    }
+
+    fn kick(&mut self) { if !self.reduced() { self.kick_at = Some(self.t); } }
+    fn cheer(&mut self) { self.happy_at = self.t; self.kick(); }
+    fn love(&mut self) { self.loved_at = self.t; }
+
+    pub fn take_effects(&mut self) -> Vec<Effect> { std::mem::take(&mut self.effects) }
+
+    // ---------- motion ----------
+
+    /// t: the app's clock in seconds.
+    pub fn step(&mut self, dt: f32, t: f32, now_ms: i64) {
+        self.t = t;
+        self.now_ms = now_ms;
+        if self.phase == Phase::Hello {
+            if !self.kicked_hello && t > 0.48 { self.kicked_hello = true; self.kick(); }
+            if t > if self.reduced() { 0.0 } else { 1.1 } { self.phase = Phase::Normal; self.retarget(); }
+        }
+        if let Some((_, at)) = &self.peek && t - at > 3.0 { self.peek = None; self.retarget(); }
+        self.eyes.target = match self.phase { Phase::Bye | Phase::Gone => 0.0, Phase::Hello => if self.rect.progress() > 0.85 { 100.0 } else { 0.0 }, Phase::Normal => 100.0 };
+        if self.phase == Phase::Bye {
+            if self.eyes.value < 5.0 { self.rect.set_target(DOT); }
+            if self.rect.target().h == 0.0 && self.rect.value().h < 0.6 { self.phase = Phase::Gone; self.rect.snap(DOT); self.effects.push(Effect::Gone); }
+        }
+        let speed = self.settings.motion.speed as f32;
+        self.rect.step(dt, speed);
+        for (sp, response) in [(&mut self.top, 0.38), (&mut self.eyes, 0.2), (&mut self.eye_dx, 0.38), (&mut self.eye_y, 0.38), (&mut self.look_x, 0.25), (&mut self.look_y, 0.25)] {
+            sp.step(dt, response / speed, 1.0);
+        }
+        if self.kick_at.is_some_and(|k| t - k > 1.2) { self.kick_at = None; }
+        self.tick(t);
+    }
+
+    /// Hover intent and leaving: what waits for a moment.
+    fn tick(&mut self, t: f32) {
+        let mode = self.mode();
+        if let Some(since) = self.hover_since {
+            if mode == Mode::Tucked && t - since > 0.5 { self.tucked = false; self.hover_since = None; self.retarget(); }
+            else if self.settings.island.open_on == "hover" && matches!(mode, Mode::Resting | Mode::Medium) && self.peek.is_none() && t - since > 0.35 {
+                self.open = true; self.hover_since = None; self.retarget();
+            } else if !matches!(mode, Mode::Tucked | Mode::Resting | Mode::Medium) || t - since > 0.6 { self.hover_since = None; }
+        }
+        if let Some(left) = self.left_at && t - left > 0.7 {
+            self.left_at = None;
+            let typing = matches!(self.focus, Some(Action::Field(_)));
+            if self.open && !self.sessions.iter().any(|s| s.ask.is_some()) && !typing { self.open = false; self.effects.push(Effect::Release); self.retarget(); }
+        }
+    }
+
+    /// Something still moves or waits (frames are drawn only then).
+    pub fn animating(&self, t: f32) -> bool {
+        let springs = [&self.top, &self.eyes, &self.eye_dx, &self.eye_y, &self.look_x, &self.look_y];
+        !self.rect.settled() || springs.iter().any(|s| !s.settled()) || t - self.blink_at < 0.16 || self.kick_at.is_some()
+            || matches!(self.phase, Phase::Hello | Phase::Bye) || self.hover_since.is_some() || self.left_at.is_some() || self.peek.is_some()
+            || (!self.reduced() && self.mood() == Mood::Dizzy)
+    }
+
+    /// Something shows a clock that moves each second (a turn's timer).
+    pub fn ticking(&self) -> bool {
+        matches!(self.mode(), Mode::Open | Mode::Medium) && self.sessions.iter().any(|s| s.status == Status::Running)
+    }
+
+    // ---------- Pip ----------
+
+    fn top_status(&self) -> Status { self.shown().first().map_or(Status::Ready, |s| s.status) }
+
+    fn mood(&self) -> Mood {
+        let t = self.t;
+        let pokes = self.pokes.iter().filter(|p| t - **p < 3.0).count();
+        if pokes >= 6 { return Mood::Dizzy }
+        if pokes >= 3 { return Mood::Grumpy }
+        if t - self.loved_at < 2.5 { return Mood::Love }
+        if t - self.happy_at < 3.0 { return Mood::Happy }
+        if t - self.worried_at < 4.0 { return Mood::Alert }
+        match self.top_status() {
+            Status::Error => Mood::Sad,
+            Status::Question => Mood::Alert,
+            Status::Running => Mood::Focused,
+            _ if self.mouse.is_some() => Mood::Curious,
+            _ => Mood::Idle,
+        }
+    }
+
+    /// Where Pip is drawn now (x, y, radius), for poking.
+    fn pip_at(&self) -> (f32, f32, f32) {
+        let b = self.bounds();
+        let size = (b.h * 0.62).clamp(10.0, 24.0);
+        let x = self.window_w / 2.0 + self.eye_dx.value * (b.w / self.rect.target().w.max(1.0));
+        let y = b.y + self.eye_y.value.min(b.h / 2.0);
+        (x, y, size * 0.75)
+    }
+
+    // ---------- geometry ----------
+
+    /// The island's box in window app px, with the jelly's squash.
+    pub fn bounds(&self) -> Box {
+        let v = self.rect.value();
+        let k = self.kick_at.map_or(0.0, |at| jelly(self.t - at, 1.0));
+        let (w, h) = (v.w * (1.0 + k), (v.h * (1.0 - k * 0.6)).max(0.0));
+        Box { x: self.window_w / 2.0 - w / 2.0, y: self.top.value, w, h, r: v.r }
+    }
+
+    /// The point is on the island.
+    pub fn inside(&self, x: f32, y: f32) -> bool {
+        let b = self.bounds();
+        if self.mode() == Mode::Tucked { return (x - self.window_w / 2.0).abs() < 90.0 && y < 12.0 }
+        x >= b.x - 6.0 && x <= b.x + b.w + 6.0 && y <= b.y + b.h + 6.0
+    }
+
+    // ---------- mouse and keyboard ----------
+
+    /// The mouse moved to (x, y) app px over the window (None: it left).
+    pub fn mouse_move(&mut self, at: Option<(f32, f32)>) {
+        let was = self.mouse.is_some();
+        self.mouse = at.filter(|(x, y)| self.inside(*x, *y));
+        let on = self.mouse.is_some();
+        if on && !was { self.hover_since = Some(self.t); self.left_at = None; }
+        if !on && was { self.hover_since = None; if self.open { self.left_at = Some(self.t); } }
+        let (lx, ly) = match (self.settings.pip.follow_mouse, at) {
+            (true, Some((x, y))) => { let (px, py, _) = self.pip_at(); (((x - px) / 1.5).clamp(-100.0, 100.0), ((y - py) / 0.8).clamp(-100.0, 100.0)) }
+            _ => (0.0, 0.0),
+        };
+        self.look_x.target = lx;
+        self.look_y.target = ly;
+    }
+
+    /// The ask card grows under the mouse at the top edge: clicks in its first 0.6 s were aimed at something else.
+    fn armed(&self) -> bool { self.ask_shown.as_ref().is_none_or(|(_, at)| self.t - at > 0.6) }
+
+    /// A left click at (x, y); right: tuck.
+    pub fn click(&mut self, gfx: &pebble_ui::Gfx, x: f32, y: f32, right: bool, shift: bool) {
+        if right { self.tuck(); return }
+        let (px, py, pr) = self.pip_at();
+        if self.mode() != Mode::Tucked && (x - px).hypot(y - py) < pr {
+            self.pokes.retain(|p| self.t - p < 3.0);
+            self.pokes.push(self.t);
+            self.poked_at = self.t;
+            self.kick();
+            return;
+        }
+        if let Some(hit) = self.hits.iter().rev().find(|h| h.contains(x, y)).cloned() {
+            if let Action::Field(id) = &hit.action && let Some(f) = self.fields.get_mut(id) {
+                f.click(gfx, x, shift);
+                self.focus_field(Some(id.clone()));
+                self.effects.push(Effect::TakeKeyboard);
+                return;
+            }
+            self.focus_field(None);
+            self.run(hit.action);
+            return;
+        }
+        if self.t - self.poked_at < 0.4 { return }
+        match self.mode() {
+            Mode::Tucked => { self.tucked = false; self.retarget(); }
+            Mode::Resting | Mode::Medium => { self.open = true; self.retarget(); }
+            _ => {}
+        }
+    }
+
+    fn focus_field(&mut self, id: Option<FieldId>) {
+        for (k, f) in self.fields.iter_mut() { f.focused = Some(k) == id.as_ref(); }
+        self.focus = id.map(Action::Field);
+    }
+
+    /// A screen reader pressed a control (by its id in the a11y tree).
+    pub fn press(&mut self, id: u64) {
+        if id == A11Y_ISLAND { self.toggle(); return }
+        if let Some(hit) = self.hits.get(id.wrapping_sub(A11Y_CONTROLS) as usize).cloned() { self.run(hit.action); }
+    }
+
+    /// Tab / Shift+Tab move the keyboard between controls; Enter or Space presses one; Esc closes. true: used.
+    pub fn key(&mut self, vk: u16, shift: bool) -> bool {
+        const TAB: u16 = 0x09; const ENTER: u16 = 0x0D; const SPACE: u16 = 0x20; const ESC: u16 = 0x1B;
+        match vk {
+            TAB if !self.hits.is_empty() => {
+                let n = self.hits.len();
+                let i = self.focus.as_ref().and_then(|f| self.hits.iter().position(|h| &h.action == f));
+                let j = match i { None => if shift { n - 1 } else { 0 }, Some(i) => if shift { (i + n - 1) % n } else { (i + 1) % n } };
+                let a = self.hits[j].action.clone();
+                if let Action::Field(id) = a { self.focus_field(Some(id)); } else { self.focus_field(None); self.focus = Some(a); }
+                true
+            }
+            ENTER | SPACE if !matches!(self.focus, Some(Action::Field(_))) => {
+                let Some(a) = self.focus.clone() else { return false };
+                self.run(a);
+                true
+            }
+            ESC => { self.open = false; self.focus_field(None); self.effects.push(Effect::Release); self.retarget(); true }
+            _ => false,
+        }
+    }
+
+    /// The toggle shortcut gave the island the keyboard: start on the question if there is one.
+    pub fn focus_first(&mut self) {
+        if self.focus.is_none() && let Some(h) = self.hits.first() { self.focus = Some(h.action.clone()); }
+    }
+
+    /// The text field with the keyboard, if any (the app passes it the keyboard and IME messages).
+    pub fn focused_field(&mut self) -> Option<&mut Field> {
+        let Some(Action::Field(id)) = &self.focus else { return None };
+        self.fields.get_mut(id)
+    }
+
+    /// The focused field was submitted (Enter).
+    pub fn field_submit(&mut self) {
+        match self.focus.clone() {
+            Some(Action::Field(FieldId::Reply)) => if let Some(id) = self.page.current(&self.shown()) { self.run(Action::SendReply(id)) },
+            Some(Action::Field(FieldId::Own(_))) => if let Some(s) = self.shown().into_iter().find(|s| matches!(s.ask, Some(Ask::Question { .. }))) { self.run(Action::SendAnswers(s.id)) },
+            _ => {}
+        }
+    }
+
+    /// Esc in a field: the field lets go of the keyboard; a second Esc closes.
+    pub fn field_cancel(&mut self) { self.focus_field(None); }
+
+    fn answer(&mut self, id: String, a: Answer) {
+        if !matches!(a, Answer::Permission { choice: Choice::Deny }) { self.love(); }
+        self.effects.push(Effect::Answer(id, a));
+    }
+
+    fn field_text(&self, id: &FieldId) -> String { self.fields.get(id).map(|f| f.edit.text.clone()).unwrap_or_default() }
+    fn clear_field(&mut self, id: &FieldId) { if let Some(f) = self.fields.get_mut(id) { f.edit = Default::default(); } }
+
+    fn run(&mut self, a: Action) {
+        let armed = self.armed() || self.mode() == Mode::Open;
+        match a {
+            Action::Open => self.open = true,
+            Action::Allow(id) if armed => self.answer(id, Answer::Permission { choice: Choice::Allow }),
+            Action::Always(id) if armed => self.answer(id, Answer::Permission { choice: Choice::Always }),
+            Action::Deny(id) if armed => self.answer(id, Answer::Permission { choice: Choice::Deny }),
+            Action::Pick(id, q, o) => {
+                let ask = self.sessions.iter().find(|s| s.id == id).and_then(|s| s.ask.clone());
+                let Some(Ask::Question { questions, .. }) = ask else { return };
+                let Some(question) = questions.get(q) else { return };
+                if self.mode() == Mode::Ask {
+                    // the compact card: one question, one click answers it
+                    if !armed { return }
+                    let label = question.options.get(o).map(|x| x.label.clone()).unwrap_or_default();
+                    self.answer(id, Answer::Question { answers: BTreeMap::from([(question.question.clone(), label)]) });
+                    return;
+                }
+                let multi = question.multi_select;
+                let list = self.picked.entry((id, q)).or_default();
+                if multi { if let Some(i) = list.iter().position(|x| *x == o) { list.remove(i); } else { list.push(o); } } else { *list = vec![o]; }
+                self.clear_field(&FieldId::Own(q));
+            }
+            Action::SendAnswers(id) => {
+                let Some(Ask::Question { questions, .. }) = self.sessions.iter().find(|s| s.id == id).and_then(|s| s.ask.clone()) else { return };
+                let mut answers = BTreeMap::new();
+                for (i, q) in questions.iter().enumerate() {
+                    let own = self.field_text(&FieldId::Own(i)).trim().to_string();
+                    let picked = self.picked.get(&(id.clone(), i)).map(|l| l.iter().filter_map(|o| q.options.get(*o).map(|x| x.label.clone())).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+                    let a = if own.is_empty() { picked } else { own };
+                    if a.is_empty() { return } // every question needs an answer
+                    answers.insert(q.question.clone(), a);
+                }
+                for i in 0..questions.len() { self.clear_field(&FieldId::Own(i)); }
+                self.focus_field(None);
+                self.answer(id, Answer::Question { answers });
+            }
+            Action::Approve(id) if armed => self.answer(id, Answer::Plan { approve: true, feedback: None }),
+            Action::KeepPlanning(id) if armed => {
+                let f = self.field_text(&FieldId::Feedback).trim().to_string();
+                self.clear_field(&FieldId::Feedback);
+                self.answer(id, Answer::Plan { approve: false, feedback: (!f.is_empty()).then_some(f) });
+            }
+            Action::OpenOn(id) => { self.page.select(&id); self.open = true; }
+            Action::Tab(id) => self.page.select(&id),
+            Action::History => self.page.toggle_history(),
+            Action::Usage => self.page.toggle_usage(),
+            Action::SendReply(id) => {
+                let text = self.field_text(&FieldId::Reply);
+                if text.trim().is_empty() { return }
+                self.clear_field(&FieldId::Reply);
+                self.love();
+                self.effects.push(Effect::Reply(id, text));
+            }
+            Action::Suggest(id, i) => {
+                let Some(text) = self.sessions.iter().find(|s| s.id == id).and_then(|s| s.suggest.as_ref()).and_then(|x| x.options.get(i).cloned()) else { return };
+                self.love();
+                self.effects.push(Effect::Reply(id, text));
+            }
+            Action::Jump(id) => self.effects.push(Effect::Jump(id)),
+            Action::Hide(id) => self.effects.push(Effect::Dismiss(id)),
+            Action::Field(id) => { self.focus_field(Some(id)); self.effects.push(Effect::TakeKeyboard); }
+            _ => {}
+        }
+        self.retarget();
+    }
+
+    // ---------- accessibility ----------
+
+    /// What the island shows, for screen readers: the island (a button that opens and closes it), Pip, the line,
+    /// and the controls drawn last frame.
+    pub fn a11y(&self) -> Item {
+        let b = self.bounds();
+        let frame = Frame { x: b.x, y: b.y, w: b.w, h: b.h };
+        let mut island = Item::button(A11Y_ISLAND, &t("i.island.name", &[]), frame);
+        let mut kids = vec![Item::new(A11Y_PIP, Role::Image, &self.settings.pip.name, frame)];
+        if self.mode() == Mode::Medium && let Some(top) = self.shown().first().filter(|s| s.status != Status::Ready) {
+            kids.push(Item::new(A11Y_LINE, Role::Label, &format!("{} · {}", top.project, words::detail_text(&top.detail)), frame));
+        }
+        for (i, h) in self.hits.iter().enumerate() {
+            let mut item = Item::new(A11Y_CONTROLS + i as u64, h.role, &h.label, h.frame);
+            item.clickable = !matches!(h.action, Action::Field(_));
+            kids.push(item);
+        }
+        island.children = kids;
+        Item::new(A11Y_ROOT, Role::Window, "Pebble Native", Frame { x: 0.0, y: 0.0, w: self.window_w, h: WINDOW_HEIGHT }).with(vec![island])
+    }
+
+    /// The a11y id of the control with the keyboard (else the island).
+    pub fn a11y_focus(&self) -> u64 {
+        self.focus.as_ref().and_then(|f| self.hits.iter().position(|h| &h.action == f)).map_or(A11Y_ISLAND, |i| A11Y_CONTROLS + i as u64)
+    }
+
+    // ---------- drawing ----------
+
+    pub fn render(&mut self, c: &mut Canvas) -> Result<()> {
+        let window_w = self.window_w;
+        let pal = self.pal.clone();
+        let mode = self.mode();
+        let b = self.bounds();
+        let shown = self.shown();
+        let status = shown.first().map_or(Status::Ready, |s| s.status);
+        let notch = self.settings.island.style == "notch";
+        let thin = b.h < 8.0 && mode == Mode::Tucked;
+        let line = if status == Status::Ready { pal.muted } else { pal.status(status) };
+        shape::draw(c, b, &shape::Look {
+            notch, fill: if thin { line } else { pal.bg }, alpha: if thin { 1.0 } else { 1.0 - self.settings.island.see_through as f32 / 100.0 },
+            shadow: self.settings.island.style == "floating" && !thin, edge: (!thin).then_some(Color::rgb(255, 255, 255)),
+        })?;
+        if b.h < 1.0 { self.hits.clear(); return Ok(()) }
+        let path = shape::path(c.gfx, b, notch)?;
+        let target = self.rect.target();
+        let opacity = if self.phase == Phase::Normal { content_opacity(self.rect.progress(), if mode == Mode::Open { 0.7 } else { 0.9 }) } else { 0.0 };
+        let mood = self.mood();
+        // the content rides along inside the island's current outline, laid out at the target width
+        let (ox, oy) = (window_w / 2.0 - target.w / 2.0, b.y);
+        let mut content_h = self.content_h;
+        let mut hits = vec![];
+        let focus = self.focus.clone();
+        let mouse = self.mouse;
+        let tok = &self.theme.tokens;
+        let (body, visor) = (tok.color(&tok.pip_body), tok.color(&tok.pip_visor));
+        let openness = self.eyes.value / 100.0;
+        let size = (b.h * 0.62).clamp(10.0, 24.0);
+        let (px, py) = (window_w / 2.0 + self.eye_dx.value * (b.w / target.w.max(1.0)), b.y + self.eye_y.value.min(b.h / 2.0));
+        let bt = (self.t - self.blink_at) / 0.14;
+        let blink = (0.0..1.0).contains(&bt) && matches!(mood, Mood::Idle | Mood::Curious | Mood::Focused);
+        let squash = self.kick_at.map_or(0.0, |at| jelly(self.t - at, 1.0)) * 1.6;
+        let pip_t = if self.reduced() { 0.0 } else { self.t };
+        let (look_x, look_y, wink) = (self.look_x.value / 100.0, self.look_y.value / 100.0, self.wink);
+        c.layer(&path, 1.0, |c| -> Result<()> {
+            if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked {
+                pip::draw(c, &PipLook {
+                    x: px, y: py, size, mood, t: pip_t, squash,
+                    color: if status == Status::Ready { crate::pip::resting_eyes(pal.text, visor) } else { pal.status(status) }, body, visor,
+                    open: openness * if blink && !wink { (1.0 - 2.0 * bt).abs() } else { 1.0 }, wink: blink && wink,
+                    look_x, look_y, outfit: None,
+                })?;
+            }
+            Ok(())
+        })??;
+        if opacity > 0.0 {
+            c.layer(&path, opacity, |c| -> Result<()> {
+                let mut ui = Ui { c, pal: &pal, hits: &mut hits, mouse, focus: focus.as_ref() };
+                content_h = match mode {
+                    Mode::Medium => { self.medium(&mut ui, ox, oy, target.w, &shown)?; content_h }
+                    Mode::Ask => self.ask_card(&mut ui, ox, oy, target.w, &shown)?,
+                    Mode::Open => agents::page(&mut ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked },
+                        ox, oy, target.w, &shown, &self.usage, &self.history, self.now_ms, &self.settings)?,
+                    _ => content_h,
+                };
+                Ok(())
+            })??;
+        }
+        // done and stopped sessions count as seen once you look at them on the Agents page
+        if mode == Mode::Open && !self.page.history && !self.page.usage
+            && let Some(s) = self.page.current(&shown).and_then(|id| shown.iter().find(|s| s.id == id))
+            && matches!(s.status, Status::Done | Status::Error) && s.seen_at.is_none()
+            && !self.effects.iter().any(|e| matches!(e, Effect::Seen(_))) {
+            self.effects.push(Effect::Seen(vec![s.id.clone()]));
+        }
+        self.hits = hits;
+        if (content_h - self.content_h).abs() > 0.5 { self.content_h = content_h; self.retarget(); }
+        Ok(())
+    }
+
+    /// The one-line island: a peek, or what the busiest session does.
+    fn medium(&self, ui: &mut Ui, x: f32, y: f32, w: f32, shown: &[Session]) -> Result<()> {
+        let h = self.target().h;
+        let pal = ui.pal;
+        if let Some((p, _)) = &self.peek {
+            let tone = if p.warn { pal.question } else { pal.done };
+            let (cx, cy) = (x + 31.0, y + h / 2.0);
+            ui.c.circle(cx, cy, 15.0, pal.s3);
+            let a0 = -std::f32::consts::FRAC_PI_2;
+            let ring = ui.c.gfx.path().and_then(|mut b| { b.arc(cx, cy, 13.5, 13.5, a0, a0 + std::f32::consts::TAU * p.ring.clamp(0.001, 1.0)); b.finish() })?;
+            ui.c.stroke(&ring, tone, 3.0);
+            ui.c.circle(cx, cy, 12.0, pal.bg);
+            crate::icons::draw(ui.c, p.icon, cx - 6.5, cy - 6.5, 13.0, tone)?;
+            let value = (!p.value.is_empty()).then(|| ui.layout(&p.value, &pal.font(1.15).bold(), 200.0)).transpose()?;
+            let tw = w - 56.0 - 56.0 - value.as_ref().map_or(0.0, |v| v.width + 8.0);
+            ui.text(&p.title, &pal.font(1.0).semibold(), x + 56.0, cy - 17.0, tw, pal.text)?;
+            ui.text(&p.sub, &pal.font(0.82), x + 56.0, cy + 1.0, tw, pal.muted)?;
+            if let Some(v) = value { ui.c.text(&v, x + w - 56.0 - v.width, y + (h - v.height) / 2.0, pal.text); }
+            return Ok(())
+        }
+        let Some(top) = shown.first() else { return Ok(()) };
+        crate::ui::status_mark(ui.c, top.status, x + 16.0, y + h / 2.0 - 5.0, 10.0, pal)?;
+        if self.settings.island.compact == "minimal" { return Ok(()) } // the small island keeps its signs only
+        let count = if shown.len() > 1 { format!("+{}", shown.len() - 1) } else { String::new() };
+        let count_t = (!count.is_empty()).then(|| ui.layout(&count, &pal.font(0.85), 80.0)).transpose()?;
+        let detail = if top.detail.is_empty() { words::status(top.status) } else { words::detail_text(&top.detail) };
+        let t = ui.layout(&format!("{} · {}", top.project, detail), &pal.font(1.0), w - 36.0 - 56.0 - count_t.as_ref().map_or(0.0, |c| c.width + 10.0))?;
+        ui.c.text(&t, x + 36.0, y + (h - t.height) / 2.0, pal.text);
+        if let Some(ct) = count_t { ui.c.text(&ct, x + w - 56.0 - ct.width, y + (h - ct.height) / 2.0, pal.muted); }
+        Ok(())
+    }
+
+    /// The ask card: what the waiting session wants, answerable right here when it is small enough.
+    fn ask_card(&self, ui: &mut Ui, x: f32, y: f32, w: f32, shown: &[Session]) -> Result<f32> {
+        let Some(s) = shown.iter().find(|s| s.ask.is_some()) else { return Ok(self.content_h) };
+        let pal = ui.pal;
+        let (x0, inner) = (x + 16.0, w - 32.0);
+        let text_w = inner - 52.0;
+        let mut cy = y + 12.0;
+        let waiting = shown.iter().filter(|x| x.ask.is_some()).count();
+        let who = if waiting > 1 { format!("{} · {}", s.agent.name(), t("i.ask.queue", &[("n", "1"), ("total", &waiting.to_string())])) } else { s.agent.name().into() };
+        cy += ui.text(&who, &pal.font(0.78), x0, cy, text_w, pal.muted)? + 2.0;
+        let wrapped = |n| pal.font(1.0).lines(n);
+        let buttons: Vec<(String, Style, Action)> = match s.ask.as_ref().unwrap() {
+            Ask::Permission { tool, summary, .. } => {
+                cy += ui.text(&t("i.ask.wantsToUse", &[("project", &s.project), ("tool", tool)]), &wrapped(2), x0, cy, text_w, pal.text)?;
+                cy += ui.text(summary, &wrapped(3), x0, cy, text_w, pal.muted)?;
+                vec![
+                    (t("i.ask.allow", &[]), if pebble_state::risky(tool) { Style::Normal } else { Style::Likely }, Action::Allow(s.id.clone())),
+                    (t("i.ask.deny", &[]), Style::Normal, Action::Deny(s.id.clone())),
+                ]
+            }
+            Ask::Question { questions, .. } if questions.len() == 1 && !questions[0].multi_select && questions[0].options.len() <= 3 => {
+                let q = &questions[0];
+                cy += ui.text(&t("i.ask.asks", &[("project", &s.project)]), &wrapped(2), x0, cy, text_w, pal.text)?;
+                cy += ui.text(&q.question, &wrapped(3), x0, cy, text_w, pal.text)?;
+                let mut b: Vec<(String, Style, Action)> = q.options.iter().enumerate()
+                    .map(|(i, o)| (o.label.clone(), if pebble_state::recommended(&o.label) { Style::Likely } else { Style::Normal }, Action::Pick(s.id.clone(), 0, i))).collect();
+                b.push((t("i.ask.other", &[]), Style::Normal, Action::OpenOn(s.id.clone())));
+                b
+            }
+            ask => {
+                let plan = matches!(ask, Ask::Plan { .. });
+                cy += ui.text(&t(if plan { "i.ask.planFor" } else { "i.ask.questionsFor" }, &[("project", &s.project)]), &wrapped(2), x0, cy, text_w, pal.text)?;
+                cy += ui.text(s.prompt.as_deref().unwrap_or(""), &wrapped(3), x0, cy, text_w, pal.muted)?;
+                vec![(t(if plan { "i.ask.reviewPlan" } else { "i.ask.answer" }, &[]), Style::Likely, Action::OpenOn(s.id.clone()))]
+            }
+        };
+        cy += 10.0;
+        let n = buttons.len() as f32;
+        let bw = (inner - 8.0 * (n - 1.0)) / n;
+        for (i, (label, style, action)) in buttons.into_iter().enumerate() {
+            ui.button(&label, None, x0 + i as f32 * (bw + 8.0), cy, bw, style, action)?;
+        }
+        Ok(cy + 30.0 + 14.0 - y)
+    }
+}

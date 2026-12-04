@@ -468,6 +468,17 @@ const en: Content = {
       { q: 'Is there a Microsoft Store version?', a: 'Yes, as Pebble Pet. The Store installs it and keeps it up to date; the download from GitHub updates itself. Both get each new version.' }
     ]
   },
+  native: {
+    kicker: 'Pebble Native',
+    title: 'Pebble, rebuilt in native Rust',
+    text: 'An experimental rebuild of Pebble without Electron: one 4 MB program that starts in about 0.1 s. The island, Pip and your agents already work: the Agents page, answering from the keyboard, replies typed into the terminal and plan usage. It installs next to Pebble, but run one at a time.',
+    badge: 'Experimental',
+    button: 'Download the pre-release',
+    missingTitle: 'Not there yet',
+    missing: ['Settings window (edit settings.json for now)', 'Sounds, music, notes, to-dos and the clipboard', 'Pip’s outfits and the game strip', 'Arabic and other languages'],
+    note: 'Pebble stays the app to use every day. Native gets a new pre-release as each part lands.',
+    alt: 'Pebble Native’s Agents page: a session working, with its steps, the code it changes and plan usage'
+  },
   cta: { title: 'Give your agents a home', lead: 'Free, open source and light. Pip is waiting.' },
   footer: {
     tagline: 'A notch-style island for Windows that follows your AI coding agents.',

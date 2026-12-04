@@ -1,0 +1,18 @@
+[package]
+name = "pebble-win"
+description = "Pebble Native: Windows services (processes and windows, focus and typing, toasts…)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+windows = { workspace = true, features = [
+  "Win32_Foundation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_WindowsAndMessaging",
+  "Win32_System_Console", "Win32_Graphics_Dwm", "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell",
+  "Win32_UI_Shell_PropertiesSystem", "Win32_Storage_EnhancedStorage", "Win32_Storage_FileSystem",
+  "Foundation", "UI_Notifications", "Data_Xml_Dom",
+] }
+
+[lints]
+workspace = true

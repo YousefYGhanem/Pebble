@@ -11,6 +11,10 @@ license = "MIT"
 pebble-core = { path = "crates/pebble-core" }
 pebble-ui = { path = "crates/pebble-ui" }
 pebble-island = { path = "crates/pebble-island" }
+pebble-state = { path = "crates/pebble-state" }
+pebble-hub = { path = "crates/pebble-hub" }
+pebble-agents = { path = "crates/pebble-agents" }
+pebble-win = { path = "crates/pebble-win" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"

@@ -1,0 +1,17 @@
+[package]
+name = "pebble-hub"
+description = "Pebble Native: the agents' hub (HTTP on 127.0.0.1 with a token), the hook commands, the CLI and the MCP server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pebble-core.workspace = true
+pebble-state = { path = "../pebble-state" }
+pebble-win = { path = "../pebble-win" }
+serde.workspace = true
+serde_json.workspace = true
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[lints]
+workspace = true

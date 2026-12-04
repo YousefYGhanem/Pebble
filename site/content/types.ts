@@ -124,6 +124,8 @@ export interface Content {
   more: { kicker: string; title: string; lead: string; items: Small[] }
   how: { kicker: string; title: string; steps: { title: string; text: string }[] }
   faq: { kicker: string; title: string; items: { q: string; a: string }[] }
+  /** Pebble Native, the experimental native rebuild: its own pre-releases (tags native-v*) */
+  native: { kicker: string; title: string; text: string; badge: string; button: string; missingTitle: string; missing: string[]; note: string; alt: string }
   cta: { title: string; lead: string }
   footer: { tagline: string; links: Link[]; license: string; notAffiliated: string; pip: string
     /** who made Pebble: a button to their page */
