@@ -25,6 +25,44 @@ pub fn now_ms() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, 
 
 pub fn iso_now() -> String { iso(now_ms()) }
 
+fn system_time(ms: i64) -> windows::Win32::Foundation::SYSTEMTIME {
+    use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    let ticks = (ms.max(0) as u64 + 11_644_473_600_000) * 10_000; // 100 ns since 1601
+    let ft = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    unsafe {
+        let _ = FileTimeToSystemTime(&ft, &mut utc);
+        if SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).is_err() { return utc }
+    }
+    local
+}
+
+/// The local wall time of ms: (hour, minute, weekday 0 = Sunday).
+pub fn local(ms: i64) -> (u32, u32, u32) {
+    let t = system_time(ms);
+    (t.wHour as u32, t.wMinute as u32, t.wDayOfWeek as u32)
+}
+
+/// "14:05" or "2:05 PM": the time of day in the user's own Windows format, without seconds.
+pub fn clock_time(ms: i64) -> String {
+    use windows::Win32::Globalization::{GetTimeFormatEx, TIME_NOSECONDS};
+    let t = system_time(ms);
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetTimeFormatEx(None, TIME_NOSECONDS, Some(&t), None, Some(&mut buf)) };
+    if n > 1 { String::from_utf16_lossy(&buf[..n as usize - 1]) } else { format!("{:02}:{:02}", t.wHour, t.wMinute) }
+}
+
+/// "Mon 14:05": a day and time within the week, in the user's format.
+pub fn day_time(ms: i64) -> String {
+    use windows::Win32::Globalization::GetDateFormatEx;
+    let t = system_time(ms);
+    let mut buf = [0u16; 32];
+    let n = unsafe { GetDateFormatEx(None, Default::default(), Some(&t), windows::core::w!("ddd"), Some(&mut buf), None) };
+    let day = if n > 1 { String::from_utf16_lossy(&buf[..n as usize - 1]) } else { String::new() };
+    format!("{day} {}", clock_time(ms))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

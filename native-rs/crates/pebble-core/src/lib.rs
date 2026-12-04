@@ -8,4 +8,4 @@ pub mod theme;
 pub mod time;
 mod watch;
 
-pub use i18n::t;
+pub use i18n::{t, t_or};

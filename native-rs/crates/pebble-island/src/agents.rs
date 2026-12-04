@@ -1,0 +1,444 @@
+// The Agents page (AgentsPage.svelte, AskView.svelte, DiffView.svelte), like a Live Activity: one tab per session.
+// Left: what it does now, a live timer and the steps of this turn. Right: the code it changes, or its answer, with a
+// reply box once it stopped. Questions, plans and permissions take the full width. Bottom: plan usage and context,
+// and "jump to terminal". History and Usage are tabs of their own.
+use crate::icons;
+use crate::ui::{Action, FieldId, Pal, Style, Ui, status_mark};
+use crate::words;
+use pebble_core::settings::Settings;
+use pebble_core::t;
+use pebble_state::{Agent, Ask, Diff, HistoryItem, Session, Status, Usage};
+use pebble_ui::a11y::Role;
+use pebble_ui::field::Field;
+use pebble_ui::gfx::Font;
+use pebble_ui::layout::Frame;
+use pebble_ui::Color;
+use std::collections::{BTreeMap, HashMap};
+use windows::core::Result;
+
+/// Which tab the page shows.
+#[derive(Clone, Debug, Default)]
+pub struct Page {
+    pub selected: Option<String>,
+    pub history: bool,
+    pub usage: bool,
+    /// how far the long card (an answer, a plan) is scrolled
+    pub scroll: f32,
+    scroll_max: f32,
+}
+
+impl Page {
+    pub fn select(&mut self, id: &str) {
+        if self.selected.as_deref() != Some(id) { self.scroll = 0.0; }
+        self.selected = Some(id.into());
+        self.history = false;
+        self.usage = false;
+    }
+    pub fn toggle_history(&mut self) { self.history = !self.history; self.usage = false; }
+    pub fn toggle_usage(&mut self) { self.usage = !self.usage; self.history = false; }
+    /// The session shown: the one picked, else the busiest.
+    pub fn current(&self, shown: &[Session]) -> Option<String> {
+        self.selected.as_ref().filter(|id| shown.iter().any(|s| &s.id == *id)).cloned().or_else(|| shown.first().map(|s| s.id.clone()))
+    }
+    /// The mouse wheel over the page (app px; down is positive).
+    pub fn wheel(&mut self, dy: f32) { self.scroll = (self.scroll + dy).clamp(0.0, self.scroll_max); }
+}
+
+pub struct State<'a> {
+    pub page: &'a mut Page,
+    pub fields: &'a mut HashMap<FieldId, Field>,
+    pub picked: &'a BTreeMap<(String, usize), Vec<usize>>,
+}
+
+const PAD: f32 = 18.0;
+
+/// Draws the page at (x, y), w wide; returns its height.
+pub fn page(ui: &mut Ui, st: &mut State, x: f32, y: f32, w: f32, shown: &[Session], usage: &[(Agent, Usage)], history: &[HistoryItem], now: i64, settings: &Settings) -> Result<f32> {
+    let pal = ui.pal;
+    let (x0, inner) = (x + PAD, w - 2.0 * PAD);
+    let current = st.page.current(shown);
+    let s = current.as_ref().and_then(|id| shown.iter().find(|s| &s.id == id));
+    // header: one tab per session, History, Usage; the time; room for Pip
+    let mut tx = x0;
+    let tab_y = y + 10.0;
+    let session_tab = !st.page.history && !st.page.usage;
+    for x_ in shown {
+        let on = session_tab && Some(&x_.id) == current.as_ref();
+        let label_w = ui.layout(&x_.project, &pal.font(0.93), 160.0)?.width;
+        let bw = label_w + 16.0 + 15.0;
+        if tx + bw > x0 + inner - 200.0 { break } // shortcut: tabs that don't fit are left out (no scrolling tab row yet)
+        if on { ui.rect(tx, tab_y, bw, 24.0, 12.0, pal.s2)?; }
+        status_mark(ui.c, x_.status, tx + 8.0, tab_y + 7.5, 9.0, pal)?;
+        let t_ = ui.layout(&x_.project, &pal.font(0.93), 160.0)?;
+        ui.c.text(&t_, tx + 23.0, tab_y + (24.0 - t_.height) / 2.0, if on { pal.text } else { pal.muted });
+        ui.hit(Frame { x: tx, y: tab_y, w: bw, h: 24.0 }, Action::Tab(x_.id.clone()), &format!("{} · {}", x_.project, words::status(x_.status)), Role::Tab)?;
+        tx += bw + 4.0;
+    }
+    tx += ui.button(&t("i.agents.history", &[]), Some("history"), tx, tab_y, 0.0, if st.page.history { Style::On } else { Style::Tab }, Action::History)? + 4.0;
+    let nearest = usage.iter().flat_map(|(_, u)| limits(u).into_iter().map(|l| l.used)).fold(0.0, f64::max);
+    let uw = ui.button(&t("i.usage.tab", &[]), Some("focus"), tx, tab_y, 0.0, if st.page.usage { Style::On } else { Style::Tab }, Action::Usage)?;
+    if nearest >= 75.0 { ui.c.circle(tx + uw - 6.0, tab_y + 6.0, 3.0, tone(pal, nearest)); }
+    let time = pebble_core::time::clock_time(now);
+    let tt = ui.layout(&time, &pal.font(1.0), 100.0)?;
+    ui.c.text(&tt, x0 + inner - 52.0 - 12.0 - tt.width, tab_y + (24.0 - tt.height) / 2.0, pal.muted);
+    let mut cy = y + 44.0 + 6.0;
+
+    if st.page.usage {
+        cy = usage_tab(ui, x0, cy, inner, usage, now)?;
+        return Ok(cy - y + 12.0);
+    }
+    if st.page.history {
+        cy = history_tab(ui, x0, cy, inner, history, now)?;
+        return Ok(cy - y + 12.0);
+    }
+    let Some(s) = s else {
+        cy += ui.text(&t("i.agents.none", &[]), &pal.font(1.0).lines(3), x0, cy, inner, pal.muted)? + 12.0;
+        return Ok(cy - y);
+    };
+    cy = if s.ask.is_some() { ask_view(ui, st, s, x0, cy, inner, settings)? } else { session_view(ui, st, s, x0, cy, inner, now)? };
+    cy = footer(ui, s, x0, cy + 10.0, inner, usage)?;
+    Ok(cy - y + 12.0)
+}
+
+fn tone(pal: &Pal, used: f64) -> Color { if used >= 90.0 { pal.error } else if used >= 75.0 { pal.question } else { pal.text } }
+
+struct Limit { key: &'static str, used: f64, resets_at: i64, name: Option<String>, extra: Option<String> }
+
+fn limits(u: &Usage) -> Vec<Limit> {
+    let mut out = vec![];
+    if let Some(w) = u.five_hour { out.push(Limit { key: "fiveHour", used: w.used, resets_at: w.resets_at, name: None, extra: None }); }
+    if let Some(w) = u.seven_day { out.push(Limit { key: "sevenDay", used: w.used, resets_at: w.resets_at, name: None, extra: None }); }
+    if let Some(s) = u.spend {
+        let extra = s.usd.zip(s.limit_usd).filter(|(_, l)| *l > 0.0).map(|(a, l)| format!("${a:.0} / ${l:.0}"));
+        out.push(Limit { key: "spend", used: s.used, resets_at: s.resets_at, name: None, extra });
+    }
+    for e in &u.extra { out.push(Limit { key: "sevenDay", used: e.used, resets_at: e.resets_at, name: Some(e.name.clone()), extra: None }); }
+    out
+}
+
+fn tokens(n: u64) -> String {
+    if n >= 1_000_000 { format!("{:.1}M", n as f64 / 1e6) } else if n >= 1000 { format!("{}k", (n as f64 / 1e3).round()) } else { n.to_string() }
+}
+
+fn reset_text(at: i64, now: i64) -> String {
+    if at - now < 20 * 3_600_000 { pebble_core::time::clock_time(at) } else { pebble_core::time::day_time(at) }
+}
+
+/// Every plan limit of every CLI that reported one: how much is used, and when it starts over.
+fn usage_tab(ui: &mut Ui, x: f32, mut y: f32, w: f32, usage: &[(Agent, Usage)], now: i64) -> Result<f32> {
+    let pal = ui.pal;
+    if usage.is_empty() { return Ok(y + ui.text(&t("i.usage.none", &[]), &pal.font(1.0).lines(2), x, y, w, pal.muted)? + 4.0) }
+    let f = pal.font(0.9);
+    for (agent, u) in usage {
+        let ls = limits(u);
+        if u.note.as_deref() == Some("expired") && ls.is_empty() { y += ui.text(&t("i.usage.expired", &[]), &f.clone().lines(2), x, y, w, pal.muted)? + 10.0; }
+        for l in ls {
+            let name = format!("{} · {}{}", agent.name(), t(&format!("i.usage.{}", l.key), &[]), l.name.as_ref().map_or(String::new(), |n| format!(" ({n})")));
+            let c = tone(pal, l.used);
+            ui.text(&name, &f, x, y, 180.0, pal.muted)?;
+            let (bx, bw) = (x + 192.0, (w - 192.0 - 260.0).max(60.0));
+            ui.rect(bx, y + 6.0, bw, 6.0, 3.0, pal.s3)?;
+            ui.rect(bx, y + 6.0, bw * (l.used.min(100.0) as f32 / 100.0), 6.0, 3.0, c)?;
+            let val = format!("{}%{}", l.used.round(), l.extra.map_or(String::new(), |e| format!(" · {e}")));
+            ui.text(&val, &f.clone().semibold(), bx + bw + 12.0, y, 110.0, c)?;
+            if l.resets_at > 0 {
+                let r = ui.layout(&t("i.usage.resets", &[("when", &reset_text(l.resets_at, now))]), &f, 130.0)?;
+                ui.c.text(&r, x + w - r.width, y, pal.muted);
+            }
+            y += 22.0;
+        }
+        if let Some(tk) = u.tokens {
+            ui.text(&format!("{} · {}", agent.name(), t("i.usage.tokens", &[])), &f, x, y, 180.0, pal.muted)?;
+            ui.text(&t("i.agents.tokens", &[("session", &tokens(tk.session)), ("week", &tokens(tk.week))]), &f, x + 192.0, y, w - 192.0, pal.text)?;
+            y += 22.0;
+        }
+    }
+    Ok(y)
+}
+
+fn history_tab(ui: &mut Ui, x: f32, mut y: f32, w: f32, history: &[HistoryItem], now: i64) -> Result<f32> {
+    let pal = ui.pal;
+    if history.is_empty() { return Ok(y + ui.text(&t("i.agents.historyEmpty", &[]), &pal.font(1.0), x, y, w, pal.muted)? + 4.0) }
+    for h in history.iter().take(6) { // shortcut: the newest six (no scrolling list yet)
+        ui.rect(x, y, w, 1.0, 0.0, pal.stroke)?;
+        y += 7.0;
+        let files = match h.files { 0 => String::new(), 1 => format!(" · {}", t("i.agents.file", &[])), n => format!(" · {}", t("i.agents.files", &[("n", &n.to_string())])) };
+        let meta = format!("{} · {}{} · {}", h.agent.name(), words::turn_clock(h.seconds as i64 * 1000), files, words::ago(h.at, now));
+        let pw = ui.layout(&h.project, &pal.font(1.0).semibold(), 220.0)?;
+        ui.c.text(&pw, x, y, pal.text);
+        ui.text(&meta, &pal.font(0.85), x + pw.width + 10.0, y + 2.0, w - pw.width - 10.0, pal.muted)?;
+        y += pw.height;
+        y += ui.text(&h.prompt, &pal.font(1.0), x, y, w, pal.text)?;
+        if let Some(first) = h.result.lines().next().filter(|l| !l.is_empty()) { y += ui.text(first, &pal.font(0.9), x, y, w, pal.muted)?; }
+        y += 7.0;
+    }
+    Ok(y)
+}
+
+/// A text field at a place; made on first use, kept between frames.
+fn field(ui: &mut Ui, fields: &mut HashMap<FieldId, Field>, id: FieldId, placeholder: &str, x: f32, y: f32, w: f32, h: f32) -> Result<()> {
+    let pal = ui.pal;
+    let f = fields.entry(id.clone()).or_insert_with(|| Field::new(pal.font(1.0), placeholder, x, y, w, h));
+    (f.x, f.y, f.w, f.h) = (x, y, w, h);
+    f.placeholder = placeholder.into();
+    f.draw(ui.c, pal.s1, pal.text, pal.muted, pal.accent, true)?;
+    let label = placeholder.to_string();
+    ui.hits.push(crate::ui::Hit { frame: Frame { x, y, w, h }, action: Action::Field(id), label, role: Role::TextInput });
+    Ok(())
+}
+
+/// A card of text that may be long: clipped, scrolled with the wheel. Returns its height.
+fn long_card(ui: &mut Ui, page: &mut Page, text: &str, x: f32, y: f32, w: f32, max_h: f32, color: Color) -> Result<f32> {
+    let pal = ui.pal;
+    let body = ui.layout(text, &pal.font(1.0).wrapped(), w - 24.0)?;
+    let h = (body.height + 20.0).min(max_h);
+    page.scroll_max = (body.height + 20.0 - h).max(0.0);
+    page.scroll = page.scroll.min(page.scroll_max);
+    ui.rect(x, y, w, h, 12.0, pal.s1)?;
+    let clip = ui.c.gfx.rrect(x, y + 4.0, w, h - 8.0, 8.0, 8.0)?;
+    let scroll = page.scroll;
+    ui.c.layer(&clip, 1.0, |c| c.text(&body, x + 12.0, y + 10.0 - scroll, color))?;
+    if page.scroll_max > 0.0 {
+        // a thin bar says there is more
+        let bar = h * h / (body.height + 20.0);
+        ui.rect(x + w - 5.0, y + 4.0 + (h - 8.0 - bar) * (scroll / page.scroll_max), 3.0, bar, 1.5, pal.s3)?;
+    }
+    Ok(h)
+}
+
+/// The lines an agent changes, like an editor: red out, green in, with line numbers.
+fn diff_view(ui: &mut Ui, d: &Diff, x: f32, y: f32, w: f32, max_h: f32) -> Result<f32> {
+    let pal = ui.pal;
+    let mono = Font::new("Cascadia Mono", 11.5);
+    let row = 17.0;
+    let rows = d.removed.len() + d.added.len();
+    let h = (24.0 + rows as f32 * row).min(max_h);
+    let shape = ui.c.gfx.rrect(x, y, w, h, 10.0, 10.0)?;
+    ui.c.fill(&shape, Color::rgb(0x0b, 0x0b, 0x0e));
+    ui.c.layer(&shape, 1.0, |c| -> Result<()> {
+        let head = c.gfx.rrect(x, y, w, 24.0, 0.0, 0.0)?;
+        c.fill(&head, pal.s1);
+        let name = format!("{}:{}", pebble_state::basename(&d.file), d.line);
+        let t_ = c.gfx.text(&name, &pal.font(0.86), w - 20.0)?;
+        c.text(&t_, x + 10.0, y + (24.0 - t_.height) / 2.0, pal.muted);
+        let lines = d.removed.iter().map(|l| (false, l)).chain(d.added.iter().map(|l| (true, l)));
+        let (mut ry, mut n_out, mut n_in) = (y + 24.0, d.line, d.line);
+        for (added, l) in lines {
+            if ry > y + h { break }
+            let (bg, fg) = if added { (Color::rgb(0x30, 0xd1, 0x58).alpha(0.11), Color::rgb(0xa9, 0xf0, 0xbb)) } else { (Color::rgb(0xff, 0x45, 0x3a).alpha(0.12), Color::rgb(0xff, 0xb4, 0xae)) };
+            c.fill(&c.gfx.rrect(x, ry, w, row, 0.0, 0.0)?, bg);
+            let n = if added { n_in += 1; n_in - 1 } else { n_out += 1; n_out - 1 };
+            let num = c.gfx.text(&n.to_string(), &mono, 30.0)?;
+            c.text(&num, x + 30.0 - num.width, ry + 1.0, pal.muted);
+            c.line(if added { "+" } else { "-" }, &mono, x + 38.0, ry + 13.0, fg)?;
+            let body = c.gfx.text(&l.replace('\t', "    "), &mono, w - 60.0)?;
+            c.text(&body, x + 52.0, ry + 1.0, fg);
+            ry += row;
+        }
+        Ok(())
+    })??;
+    Ok(h)
+}
+
+fn session_view(ui: &mut Ui, st: &mut State, s: &Session, x: f32, y: f32, w: f32, now: i64) -> Result<f32> {
+    let pal = ui.pal;
+    let left_w = 250.0;
+    let (rx, rw) = (x + left_w + 16.0, w - left_w - 16.0);
+    // left: the status, the prompt, this turn's steps
+    let mut ly = y;
+    let status = words::status(s.status);
+    let st_t = ui.layout(&status, &pal.font(1.35).bold(), left_w)?;
+    ui.c.text(&st_t, x, ly, pal.status(s.status).mix(pal.text, if s.status == Status::Ready { 1.0 } else { 0.0 }));
+    if s.status == Status::Running && let Some(start) = s.started_at {
+        ui.text(&words::turn_clock(now - start), &pal.font(0.95), x + st_t.width + 8.0, ly + st_t.baseline - pal.size * 0.95 * 0.95, 90.0, pal.muted)?;
+    }
+    ly += st_t.height + 6.0;
+    if let Some(p) = &s.prompt { ly += ui.text(p, &pal.font(1.0).lines(2), x, ly, left_w, pal.muted)? + 6.0; }
+    let summary = words::steps_summary(&s.steps);
+    if !summary.is_empty() { ly += ui.text(&summary, &pal.font(0.85), x, ly, left_w, pal.muted)? + 6.0; }
+    let last = s.steps.len().saturating_sub(6);
+    for (i, step) in s.steps[last..].iter().enumerate() {
+        let current = s.status == Status::Running && i == s.steps.len() - last - 1;
+        let c = if step.failed { pal.error } else if current { pal.text } else { pal.muted };
+        let kind = serde_json::to_value(step.kind).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+        icons::draw(ui.c, &kind, x, ly + 2.0, 13.0, if current { pal.running } else { c })?;
+        ly += ui.text(&step.text, &pal.font(0.88), x + 20.0, ly, left_w - 20.0, c)? + 3.0;
+    }
+    // right: the change, the answer, or what it waits for; then the suggested next step and the reply box
+    let mut ry = y;
+    if s.status == Status::Running && let Some(d) = &s.diff {
+        ry += diff_view(ui, d, rx, ry, rw, 174.0)? + 8.0;
+    } else if let Some(m) = &s.message {
+        ry += long_card(ui, st.page, m, rx, ry, rw, 170.0, pal.text)? + 8.0;
+    } else {
+        let d = words::detail_text(&s.detail);
+        let text = if d.is_empty() { t("i.detail.waiting", &[]) } else { d };
+        let body = ui.layout(&text, &pal.font(1.0).lines(4), rw - 24.0)?;
+        ui.rect(rx, ry, rw, body.height + 20.0, 12.0, pal.s1)?;
+        ui.c.text(&body, rx + 12.0, ry + 10.0, pal.muted);
+        ry += body.height + 20.0 + 8.0;
+    }
+    if s.replyable && let Some(sg) = &s.suggest {
+        ry += ui.text(&sg.ask, &pal.font(0.92).semibold().lines(2), rx, ry, rw, pal.text)? + 6.0;
+        let mut bx = rx;
+        for (i, o) in sg.options.iter().enumerate() {
+            let bw = ui.layout(o, &pal.font(0.93), rw)?.width + 28.0;
+            if bx + bw > rx + rw && bx > rx { bx = rx; ry += 36.0; }
+            ui.button(o, None, bx, ry, 0.0, if i == 0 { Style::Likely } else { Style::Normal }, Action::Suggest(s.id.clone(), i))?;
+            bx += bw + 8.0;
+        }
+        ry += 38.0;
+    }
+    if s.replyable {
+        let send = t("i.agents.send", &[]);
+        let sw = ui.layout(&send, &pal.font(0.93).semibold(), 200.0)?.width + 28.0;
+        field(ui, st.fields, FieldId::Reply, &t("i.agents.replyTo", &[("name", s.agent.name())]), rx, ry, rw - sw - 8.0, 32.0)?;
+        ui.button(&send, None, rx + rw - sw, ry + 1.0, sw, Style::Likely, Action::SendReply(s.id.clone()))?;
+        ry += 32.0 + 4.0;
+    }
+    Ok(ly.max(ry))
+}
+
+/// What a session asks, in full: a permission (with the change it makes), the agent's questions, or a plan.
+fn ask_view(ui: &mut Ui, st: &mut State, s: &Session, x: f32, mut y: f32, w: f32, settings: &Settings) -> Result<f32> {
+    let pal = ui.pal;
+    let keys = (words::keys(&settings.general.allow_shortcut), words::keys(&settings.general.deny_shortcut));
+    let hint = |label: String, k: &str| if k.is_empty() { label } else { format!("{label}  {k}") };
+    match s.ask.as_ref().unwrap() {
+        Ask::Permission { tool, summary, input, can_always } => {
+            y += ui.text(&t("i.ask.wantsTo", &[("project", &s.project), ("tool", tool)]), &pal.font(1.0).semibold().lines(2), x, y, w, pal.text)? + 8.0;
+            if let Some(d) = pebble_state::diff_of(tool, input, &|_, _| 1) { y += diff_view(ui, &d, x, y, w, 200.0)?; }
+            else {
+                let body = ui.layout(summary, &Font::new("Cascadia Mono", 12.0).lines(8), w - 24.0)?;
+                ui.rect(x, y, w, body.height + 16.0, 10.0, pal.s1)?;
+                ui.c.text(&body, x + 12.0, y + 8.0, pal.text);
+                y += body.height + 16.0;
+            }
+            y += 10.0;
+            let mut bx = x;
+            let allow_style = if pebble_state::risky(tool) { Style::Normal } else { Style::Likely };
+            bx += ui.button(&hint(t("i.ask.allow", &[]), &keys.0), None, bx, y, 0.0, allow_style, Action::Allow(s.id.clone()))? + 8.0;
+            if *can_always { bx += ui.button(&t("i.ask.always", &[]), None, bx, y, 0.0, Style::Normal, Action::Always(s.id.clone()))? + 8.0; }
+            ui.button(&hint(t("i.ask.deny", &[]), &keys.1), None, bx, y, 0.0, Style::Normal, Action::Deny(s.id.clone()))?;
+            y += 30.0;
+        }
+        Ask::Question { questions, .. } => {
+            for (qi, q) in questions.iter().enumerate() {
+                if let Some(hd) = &q.header {
+                    let ht = ui.layout(hd, &pal.font(0.78).semibold(), 200.0)?;
+                    ui.rect(x, y, ht.width + 16.0, ht.height + 4.0, (ht.height + 4.0) / 2.0, pal.s2)?;
+                    ui.c.text(&ht, x + 8.0, y + 2.0, pal.muted);
+                    y += ht.height + 8.0;
+                }
+                y += ui.text(&q.question, &pal.font(1.0).semibold().lines(3), x, y, w, pal.text)? + 6.0;
+                let picked = st.picked.get(&(s.id.clone(), qi));
+                let mut bx = x;
+                for (oi, o) in q.options.iter().enumerate() {
+                    let on = picked.is_some_and(|p| p.contains(&oi));
+                    let bw = ui.layout(&o.label, &pal.font(0.93), w)?.width + 28.0;
+                    if bx + bw > x + w && bx > x { bx = x; y += 36.0; }
+                    let label = match &o.description { Some(d) => format!("{} — {d}", o.label), None => o.label.clone() };
+                    let used = ui.button(&o.label, None, bx, y, 0.0, if on { Style::Likely } else { Style::Normal }, Action::Pick(s.id.clone(), qi, oi))?;
+                    if let Some(h) = ui.hits.last_mut() { h.label = label; }
+                    bx += used + 8.0;
+                }
+                y += 38.0;
+                field(ui, st.fields, FieldId::Own(qi), &t("i.ask.own", &[]), x, y, w, 32.0)?;
+                y += 32.0 + 10.0;
+            }
+            ui.button(&t("i.ask.sendAnswer", &[]), None, x, y, 0.0, Style::Likely, Action::SendAnswers(s.id.clone()))?;
+            y += 30.0;
+        }
+        Ask::Plan { plan, .. } => {
+            y += ui.text(&t("i.ask.hasPlan", &[("project", &s.project)]), &pal.font(1.0).semibold().lines(2), x, y, w, pal.text)? + 8.0;
+            y += long_card(ui, st.page, &plain(plan), x, y, w, 190.0, pal.text)? + 8.0;
+            field(ui, st.fields, FieldId::Feedback, &t("i.ask.change", &[]), x, y, w, 32.0)?;
+            y += 32.0 + 10.0;
+            let feedback = st.fields.get(&FieldId::Feedback).is_some_and(|f| !f.edit.text.trim().is_empty());
+            let bx = x + ui.button(&hint(t("i.ask.approve", &[]), &keys.0), None, x, y, 0.0, Style::Likely, Action::Approve(s.id.clone()))? + 8.0;
+            let back = if feedback { t("i.ask.feedback", &[]) } else { hint(t("i.ask.keepPlanning", &[]), &keys.1) };
+            ui.button(&back, None, bx, y, 0.0, Style::Normal, Action::KeepPlanning(s.id.clone()))?;
+            y += 30.0;
+        }
+    }
+    Ok(y)
+}
+
+/// A plan's Markdown as plain text. shortcut: headings, bullets and emphasis only; a real Markdown view comes with
+/// pulldown-cmark in M3.
+fn plain(md: &str) -> String {
+    md.lines().map(|l| {
+        let t = l.trim_start();
+        let t = t.trim_start_matches('#').trim_start();
+        let t = if let Some(r) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) { format!("•  {r}") } else { t.to_string() };
+        t.replace("**", "").replace('`', "")
+    }).collect::<Vec<_>>().join("\n")
+}
+
+fn footer(ui: &mut Ui, s: &Session, x: f32, y: f32, w: f32, usage: &[(Agent, Usage)]) -> Result<f32> {
+    let pal = ui.pal;
+    let f = pal.font(0.85);
+    let h = 24.0;
+    let mut fx = x;
+    let u = usage.iter().find(|(a, _)| *a == s.agent).map(|(_, u)| u.clone()).unwrap_or_default();
+    if let Some(five) = u.five_hour {
+        let (cx, cy) = (fx + 10.0, y + h / 2.0);
+        let track = ui.c.gfx.path().and_then(|mut p| { p.arc(cx, cy, 8.0, 8.0, 0.0, std::f32::consts::TAU); p.close(); p.finish() })?;
+        ui.c.stroke(&track, pal.s3, 2.6);
+        let a0 = -std::f32::consts::FRAC_PI_2;
+        let arc = ui.c.gfx.path().and_then(|mut p| { p.arc(cx, cy, 8.0, 8.0, a0, a0 + std::f32::consts::TAU * (five.used.min(100.0) as f32 / 100.0).max(0.001)); p.finish() })?;
+        ui.c.stroke_round(&arc, tone(pal, five.used), 2.6)?;
+        let mut text = t("i.agents.session", &[("n", &five.used.round().to_string())]);
+        if let Some(week) = u.seven_day { text += &format!(" · {}", t("i.agents.week", &[("n", &week.used.round().to_string())])); }
+        let tt = ui.layout(&text, &f, 260.0)?;
+        ui.c.text(&tt, fx + 26.0, y + (h - tt.height) / 2.0, pal.muted);
+        fx += 26.0 + tt.width + 12.0;
+    } else if let Some(tk) = u.tokens {
+        let tt = ui.layout(&t("i.agents.tokens", &[("session", &tokens(tk.session)), ("week", &tokens(tk.week))]), &f, 260.0)?;
+        ui.c.text(&tt, fx, y + (h - tt.height) / 2.0, pal.muted);
+        fx += tt.width + 12.0;
+    }
+    if let Some(ctx) = s.context {
+        let tt = ui.layout(&t("i.agents.context", &[("n", &ctx.round().to_string())]), &f, 160.0)?;
+        ui.c.text(&tt, fx, y + (h - tt.height) / 2.0, pal.muted);
+        fx += tt.width + 12.0;
+    }
+    let mut meta = s.agent.name().to_string();
+    if s.background { meta += &format!(" · {}", t("i.agents.background", &[])); }
+    if let Some(p) = &s.provider { meta += &format!(" · {p}"); }
+    if let Some(m) = &s.model { meta += &format!(" · {m}"); }
+    // the links on the right
+    let hide = t("i.agents.hide", &[]);
+    let hide_w = ui.layout(&hide, &pal.font(0.93), 200.0)?.width + 16.0;
+    let mut rx = x + w;
+    if s.ask.is_none() { rx -= hide_w; ui.button(&hide, None, rx, y, hide_w, Style::Ghost, Action::Hide(s.id.clone()))?; }
+    if s.window_pid.is_some() || s.background {
+        let jump = t(if s.background { "i.agents.attach" } else { "i.agents.jump" }, &[]);
+        let jw = ui.layout(&jump, &pal.font(0.93), 200.0)?.width + 16.0 + 18.0;
+        rx -= jw + 4.0;
+        ui.button(&jump, Some("jump"), rx, y, jw, Style::Ghost, Action::Jump(s.id.clone()))?;
+    }
+    let mt = ui.layout(&meta, &f, (rx - fx - 12.0).max(40.0))?;
+    ui.c.text(&mt, fx, y + (h - mt.height) / 2.0, pal.muted);
+    Ok(y + h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plans_read_as_plain_text() {
+        assert_eq!(plain("# Plan\n- **one** step\n* `two`"), "Plan\n•  one step\n•  two");
+    }
+
+    #[test]
+    fn the_page_shows_the_picked_session_or_the_busiest() {
+        let s = |id: &str| Session { id: id.into(), ..Default::default() };
+        let mut p = Page::default();
+        assert_eq!(p.current(&[s("a"), s("b")]).as_deref(), Some("a"));
+        p.select("b");
+        assert_eq!(p.current(&[s("a"), s("b")]).as_deref(), Some("b"));
+        assert_eq!(p.current(&[s("a")]).as_deref(), Some("a")); // b ended
+    }
+}

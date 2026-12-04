@@ -1,0 +1,77 @@
+// Times and phrases the pages show (app/renderer/island/pages.ts), in the app's language.
+use pebble_core::{t, t_or};
+
+use pebble_state::{Step, StepKind};
+
+/// "3:07" / "1:02:07"
+pub fn clock(ms: i64) -> String {
+    let t = (ms.max(0) as f64 / 1000.0).round() as i64;
+    let (h, m, s) = (t / 3600, (t % 3600) / 60, t % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
+}
+
+/// The Agents page's turn timer: "4:05", or "1h 2m" past an hour.
+pub fn turn_clock(ms: i64) -> String {
+    let t = (ms.max(0) as f64 / 1000.0).round() as i64;
+    let (m, s) = (t / 60, t % 60);
+    if m >= 60 { format!("{}h {}m", m / 60, m % 60) } else { format!("{m}:{s:02}") }
+}
+
+/// "just now", "4 min ago", "2 h ago", or the day.
+pub fn ago(at: i64, now: i64) -> String {
+    let m = ((now - at) as f64 / 60_000.0).round() as i64;
+    if m < 1 { t("i.time.justNow", &[]) }
+    else if m < 60 { t("i.time.minAgo", &[("n", &m.to_string())]) }
+    else if m < 1440 { t("i.time.hAgo", &[("n", &((m as f64 / 60.0).round() as i64).to_string())]) }
+    else { pebble_core::time::day_time(at) }
+}
+
+/// "read 3 · edited 2 · ran 1" for this turn.
+pub fn steps_summary(steps: &[Step]) -> String {
+    [(StepKind::Read, "read"), (StepKind::Edit, "edit"), (StepKind::Run, "run"), (StepKind::Search, "search")].iter()
+        .map(|(k, name)| (name, steps.iter().filter(|s| s.kind == *k).count()))
+        .filter(|(_, n)| *n > 0)
+        .map(|(name, n)| t(&format!("i.steps.{name}"), &[("n", &n.to_string())]))
+        .collect::<Vec<_>>().join(" · ")
+}
+
+/// A session's detail line: the fixed phrases the reducer writes (in English), in the app's language.
+pub fn detail_text(d: &str) -> String {
+    match d {
+        "Session started" => return t("i.detail.started", &[]),
+        "Done" => return t("i.detail.done", &[]),
+        "Stopped with an error" => return t("i.detail.error", &[]),
+        "Working" => return t("i.detail.working", &[]),
+        "Answering…" => return t("i.detail.answering", &[]),
+        _ => {}
+    }
+    if let Some(rest) = d.strip_prefix("Done: ") { return t("i.detail.doneWith", &[("text", rest)]) }
+    if let Some(rest) = d.strip_prefix("Sent: ") { return t("i.detail.sent", &[("text", rest)]) }
+    if let Some(tool) = d.strip_suffix(" failed").filter(|x| !x.contains(char::is_whitespace)) { return t("i.detail.failed", &[("tool", tool)]) }
+    d.into()
+}
+
+/// "Control+Alt+Y" reads "Ctrl+Alt+Y" on a button.
+pub fn keys(accel: &str) -> String { accel.replace("Control", "Ctrl").replace("CommandOrControl", "Ctrl") }
+
+/// A status in words ("Working").
+pub fn status(s: pebble_state::Status) -> String {
+    let id = serde_json::to_value(s).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+    t_or(&format!("i.status.{id}")).map_or(id, String::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clocks_and_phrases() {
+        assert_eq!(clock(187_000), "3:07");
+        assert_eq!(clock(3_727_000), "1:02:07");
+        assert_eq!(turn_clock(3_720_000), "1h 2m");
+        assert_eq!(detail_text("Bash failed"), "Bash failed");
+        assert_eq!(detail_text("Done"), "Done");
+        assert_eq!(detail_text("a b failed"), "a b failed");
+        assert_eq!(keys("Control+Alt+Y"), "Ctrl+Alt+Y");
+    }
+}

@@ -7,13 +7,18 @@
 //   PebbleNative.exe --field-test    a window with one text field (typing, emoji, IMEs)
 //   PebbleNative.exe --version
 #![windows_subsystem = "windows"]
+mod agents;
+mod clipboard;
 mod devtools;
+mod hotkeys;
 mod instance;
 mod tray;
 
 use pebble_core::store::{self, Store};
 use pebble_core::{info, warn};
-use pebble_island::view::{self, Island};
+use agents::Agents;
+use pebble_island::island::{self as view, Effect, Island};
+use pebble_ui::field::Outcome;
 use pebble_ui::a11y::A11y;
 use pebble_ui::gfx::Gfx;
 use pebble_ui::layered::Layered;
@@ -32,6 +37,12 @@ use windows::core::{Result, w};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const T_ANIM: usize = 1;
 const T_BLINK: usize = 2;
+/// a turn's timer shows seconds: a frame each second
+const T_TICK: usize = 3;
+/// toasts and checks that wait a moment (agents.rs)
+const T_LATER: usize = 4;
+/// the goodbye finished: the window goes
+const WM_GONE: u32 = WM_APP + 7;
 /// a second launch asks the running one to open its island
 const WM_SHOW: u32 = WM_APP + 2;
 /// settings.json or a theme changed on disk
@@ -48,7 +59,7 @@ static UPDATE: std::sync::Mutex<Option<(String, std::path::PathBuf)>> = std::syn
 
 /// An installed copy (the installer puts it in %LOCALAPPDATA%\Programs\Pebble Native) updates itself; a build run
 /// from the source tree doesn't.
-fn installed() -> bool {
+pub fn installed() -> bool {
     let exe = std::env::current_exe().unwrap_or_default();
     std::env::var_os("LOCALAPPDATA").is_some_and(|l| exe.starts_with(std::path::Path::new(&l).join("Programs").join("Pebble Native")))
 }
@@ -86,6 +97,10 @@ struct App {
     last: f32,
     anim: bool,
     seed: u32,
+    agents: Agents,
+    /// the app that had the keyboard before a field in the island took it
+    prev_fg: Option<HWND>,
+    tracking: bool,
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -94,11 +109,53 @@ impl App {
     fn now(&self) -> f32 { self.t0.elapsed().as_secs_f32() }
 
     fn present(&mut self) {
-        let now = self.now();
-        let (island, scale, gfx) = (&self.island, self.scale, &self.gfx);
-        let w = self.win.surface.width as f32 / scale;
-        if let Err(e) = self.win.surface.draw(gfx, scale, |c| island.render(c, w, now)) { warn!("island", "a frame failed: {e}"); }
+        let (island, scale, gfx) = (&mut self.island, self.scale, &self.gfx);
+        if let Err(e) = self.win.surface.draw(gfx, scale, |c| island.render(c)) { warn!("island", "a frame failed: {e}"); }
         if self.win.present() { log_first_frame(); }
+    }
+
+    /// What the island asked for since the last look.
+    fn effects(&mut self) {
+        for e in self.island.take_effects() {
+            match e {
+                Effect::TakeKeyboard => self.take_keyboard(),
+                Effect::Release => self.release_keyboard(),
+                Effect::Gone => unsafe { let _ = PostMessageW(Some(self.win.hwnd), WM_GONE, WPARAM(0), LPARAM(0)); },
+                e => self.agent_effect(e),
+            }
+        }
+    }
+
+    /// After anything that changes the island: its effects, motion, the screen reader's view, the seconds timer.
+    fn changed(&mut self) {
+        self.effects();
+        self.kick();
+        self.a11y.update(&self.island.a11y(), self.island.a11y_focus(), self.scale);
+        unsafe {
+            if self.island.ticking() { SetTimer(Some(self.win.hwnd), T_TICK, 1000, None); } else { let _ = KillTimer(Some(self.win.hwnd), T_TICK); }
+        }
+    }
+
+    /// A field in the island was clicked: the island takes the keyboard from the app in front, until Esc or closing.
+    fn take_keyboard(&mut self) {
+        unsafe {
+            let fg = GetForegroundWindow();
+            if fg == self.win.hwnd { return }
+            if !fg.is_invalid() { self.prev_fg = Some(fg); }
+            let _ = SetForegroundWindow(self.win.hwnd);
+        }
+    }
+
+    fn release_keyboard(&mut self) {
+        let Some(prev) = self.prev_fg.take() else { return };
+        unsafe { if GetForegroundWindow() == self.win.hwnd && IsWindow(Some(prev)).as_bool() { let _ = SetForegroundWindow(prev); } }
+    }
+
+    fn bind_shortcuts(&self) {
+        let g = &self.store.settings.general;
+        for (id, keys) in [(hotkeys::TOGGLE, &g.toggle_shortcut), (hotkeys::TUCK, &g.tuck_shortcut), (hotkeys::ALLOW, &g.allow_shortcut), (hotkeys::DENY, &g.deny_shortcut)] {
+            if !hotkeys::bind(self.win.hwnd, id, keys) { warn!("shortcuts", "{keys} is taken by another app (or not a shortcut Windows can register)"); }
+        }
     }
 
     /// Frames at 60 Hz while something moves; none otherwise.
@@ -112,9 +169,7 @@ impl App {
 
     fn toggle(&mut self) {
         self.island.toggle();
-        self.kick();
-        let w = self.win.surface.width as f32 / self.scale;
-        self.a11y.update(&self.island.a11y(w), view::A11Y_ISLAND, self.scale);
+        self.changed();
     }
 
     fn random(&mut self) -> u32 {
@@ -132,9 +187,21 @@ impl App {
 
     fn reload(&mut self) {
         self.store.load();
-        self.island.settings = self.store.settings.clone();
-        self.island.theme = self.store.theme.clone();
-        self.kick();
+        // shortcut: a new island width (Settings → Island) needs a restart; the window keeps its first size
+        self.island.set_theme(self.store.settings.clone(), self.store.theme.clone());
+        self.agents.apply(&self.store.settings);
+        self.bind_shortcuts();
+        self.changed();
+    }
+
+    fn quit(&mut self) {
+        self.island.bye();
+        self.changed();
+    }
+
+    /// The mouse position in app px.
+    fn point(&self, lp: LPARAM) -> (f32, f32) {
+        ((lp.0 & 0xffff) as i16 as f32 / self.scale, ((lp.0 >> 16) & 0xffff) as i16 as f32 / self.scale)
     }
 }
 
@@ -168,7 +235,7 @@ fn log_first_frame() {
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize), // clicks never take focus from your app
-        WM_CLOSE => { unsafe { let _ = DestroyWindow(hwnd); } return LRESULT(0) }
+        WM_GONE => { unsafe { let _ = DestroyWindow(hwnd); } return LRESULT(0) }
         WM_DESTROY => { tray::remove(hwnd); unsafe { PostQuitMessage(0) }; return LRESULT(0) }
         _ => {}
     }
@@ -180,18 +247,56 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_TIMER if wp.0 == T_ANIM => {
                 let dt = (now - app.last).min(0.05);
                 app.last = now;
-                app.island.step(dt);
+                app.island.step(dt, now, pebble_core::time::now_ms());
+                app.effects();
                 app.present();
-                if !app.island.animating(now) { app.anim = false; unsafe { let _ = KillTimer(Some(hwnd), T_ANIM); } }
+                if !app.island.animating(now) {
+                    app.anim = false;
+                    unsafe { let _ = KillTimer(Some(hwnd), T_ANIM); }
+                    app.a11y.update(&app.island.a11y(), app.island.a11y_focus(), app.scale); // where things came to rest
+                }
             }
+            WM_TIMER if wp.0 == T_TICK => { app.island.step(0.0, now, pebble_core::time::now_ms()); app.present(); }
+            WM_TIMER if wp.0 == T_LATER => { app.run_later(); app.changed(); }
             WM_TIMER if wp.0 == T_BLINK => {
                 app.island.blink_at = now;
                 app.island.wink = app.random() % 6 == 0;
                 app.kick();
                 app.schedule_blink();
             }
-            WM_LBUTTONUP | WM_SHOW => app.toggle(),
-            WM_A11Y if wp.0 as u64 == view::A11Y_ISLAND => app.toggle(),
+            WM_SHOW => app.toggle(),
+            WM_CLOSE => app.quit(),
+            agents::WM_MSG => app.drain(),
+            WM_HOTKEY => match wp.0 as i32 {
+                hotkeys::TOGGLE => { app.toggle(); if app.island.open { app.take_keyboard(); } }
+                hotkeys::TUCK => { app.island.tuck(); app.changed(); }
+                hotkeys::ALLOW => app.answer_by_key(true),
+                hotkeys::DENY => app.answer_by_key(false),
+                _ => {}
+            },
+            WM_A11Y => { app.island.press(wp.0 as u64); app.changed(); }
+            WM_MOUSEMOVE => {
+                if !app.tracking {
+                    let mut tme = windows::Win32::UI::Input::KeyboardAndMouse::TRACKMOUSEEVENT {
+                        cbSize: size_of::<windows::Win32::UI::Input::KeyboardAndMouse::TRACKMOUSEEVENT>() as u32,
+                        dwFlags: windows::Win32::UI::Input::KeyboardAndMouse::TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0,
+                    };
+                    app.tracking = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::TrackMouseEvent(&mut tme) }.is_ok();
+                }
+                let p = app.point(lp);
+                app.island.mouse_move(Some(p));
+                app.kick();
+            }
+            0x02A3 /* WM_MOUSELEAVE */ => { app.tracking = false; app.island.mouse_move(None); app.kick(); }
+            WM_LBUTTONDOWN | WM_RBUTTONUP => {
+                let (x, y) = app.point(lp);
+                let shift = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) } < 0;
+                app.island.click(&app.gfx, x, y, msg == WM_RBUTTONUP, shift);
+                app.changed();
+            }
+            WM_MOUSEWHEEL => { app.island.page.wheel(-((wp.0 >> 16) as i16 as f32) / 120.0 * 48.0); app.kick(); }
+            // clicked elsewhere: the field lets go of the keyboard
+            WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => { app.prev_fg = None; app.island.field_cancel(); app.changed(); }
             WM_SETTINGS => app.reload(),
             WM_UPDATE => if let Some((v, _)) = UPDATE.lock().unwrap().as_ref() {
                 tray::notice(hwnd, "Pebble Native", &pebble_core::t("m.tray.update", &[("version", v)]));
@@ -206,11 +311,11 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 tray::ISSUE => unsafe {
                     ShellExecuteW(None, w!("open"), w!("https://github.com/YousefYGhanem/Pebble/issues/new?labels=native"), None, None, SW_SHOWNORMAL);
                 },
-                tray::QUIT => unsafe { let _ = DestroyWindow(hwnd); },
+                tray::QUIT => app.quit(),
                 tray::UPDATE => {
                     if let Some((_, installer)) = UPDATE.lock().unwrap().take() {
                         match pebble_update::install_on_quit(&installer) {
-                            Ok(()) => unsafe { let _ = DestroyWindow(hwnd); },
+                            Ok(()) => app.quit(),
                             Err(e) => warn!("update", "could not start the installer: {e}"),
                         }
                     }
@@ -223,25 +328,81 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 if let Err(e) = app.win.resize(&app.gfx, pos, w, h) { warn!("island", "could not resize: {e}"); }
                 app.present();
             }
-            _ => return false,
+            // the keyboard, while a field in the island has it (typing, emoji, IMEs), else Tab / Enter / Esc
+            _ => {
+                let (gfx, scale) = (&app.gfx, app.scale);
+                match app.island.focused_field().map(|f| f.message(gfx, hwnd, msg, wp, lp, scale)) {
+                    Some(Outcome::Submit(_)) => app.island.field_submit(),
+                    Some(Outcome::Cancel) => app.island.field_cancel(),
+                    Some(Outcome::Redraw) => {}
+                    Some(Outcome::Ignored) | None => {
+                        let shift = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) } < 0;
+                        if msg != WM_KEYDOWN || !app.island.key(wp.0 as u16, shift) { return false }
+                    }
+                }
+                app.changed();
+            }
         }
         true
     });
     if handled { LRESULT(0) } else { unsafe { DefWindowProcW(hwnd, msg, wp, lp) } }
 }
 
-/// Every view as a PNG at 2x, for each built-in theme: `<dir>/<theme>-<view>.png`.
+/// Every view as a PNG at 2x, for each built-in theme: `<dir>/<theme>-<view>.png`. The scenes are made up and fixed
+/// (the clock in the header shows this PC's local time of a fixed moment).
 fn shots(dir: &std::path::Path) -> Result<()> {
+    use pebble_state::{Agent, Ask, Diff, QOption, Question, Session, Status, Step, StepKind, Usage, Window};
     let _ = std::fs::create_dir_all(dir);
     let gfx = Gfx::new()?;
     let settings = pebble_core::settings::Settings::default();
     let w = view::window_width(&settings);
-    let mut surface = pebble_ui::Surface::new(&gfx, (w * 2.0) as u32, 400)?;
+    let now = 1_796_385_600_000; // 2026-12-04 12:00 UTC
+    let step = |kind, text: &str| Step { at: now - 20_000, kind, text: text.into(), failed: false };
+    let running = Session {
+        id: "a1b2c3d4-run".into(), agent: Agent::Claude, project: "pebble".into(), cwd: Some(r"C:\Projects\pebble".into()), status: Status::Running,
+        detail: "Editing island.rs".into(), prompt: Some("Make the island spring open faster and keep Pip's blink".into()),
+        at: now, started_at: Some(now - 94_000), context: Some(38.0), model: Some("Opus 5.5".into()), window_pid: Some(1),
+        steps: vec![step(StepKind::Read, "island.rs"), step(StepKind::Search, "spring response"), step(StepKind::Run, "cargo test -p pebble-island"), step(StepKind::Edit, "island.rs")],
+        diff: Some(Diff { file: "src/island.rs".into(), line: 263, removed: vec!["    sp.step(dt, response / speed, 1.0);".into()], added: vec!["    sp.step(dt, response * 0.8 / speed, 1.0);".into(), "    // a touch quicker, as Pebble 0.5.3 feels".into()] }),
+        ..Default::default()
+    };
+    let permission = Session {
+        id: "e5f6a7b8-ask".into(), agent: Agent::Codex, project: "site".into(), status: Status::Question, detail: "Run npm run build".into(), at: now,
+        ask: Some(Ask::Permission { tool: "Bash".into(), summary: "npm run build".into(), input: serde_json::from_str(r#"{"command":"npm run build"}"#).unwrap(), can_always: true }),
+        ..Default::default()
+    };
+    let question = Session {
+        id: "c9d0e1f2-q".into(), agent: Agent::Claude, project: "videos".into(), status: Status::Question, detail: "Asks you".into(), at: now,
+        prompt: Some("Cut the launch film".into()),
+        ask: Some(Ask::Question { input: Default::default(), questions: vec![Question {
+            question: "Which length should the launch film be?".into(), header: Some("Length".into()), multi_select: false,
+            options: vec![QOption { label: "30 seconds (Recommended)".into(), description: None }, QOption { label: "60 seconds".into(), description: None }, QOption { label: "90 seconds".into(), description: None }],
+        }] }),
+        ..Default::default()
+    };
+    let usage = vec![(Agent::Claude, Usage { five_hour: Some(Window { used: 62.0, resets_at: now + 2 * 3_600_000 }), seven_day: Some(Window { used: 81.0, resets_at: now + 3 * 86_400_000 }), ..Default::default() })];
+    // (name, sessions, open, tab)
+    let views: [(&str, Vec<Session>, bool, &str); 7] = [
+        ("resting", vec![], false, ""),
+        ("medium", vec![running.clone()], false, ""),
+        ("ask", vec![permission.clone(), running.clone()], false, ""),
+        ("open", vec![running.clone()], true, ""),
+        ("open-permission", vec![permission], true, ""),
+        ("open-question", vec![question], true, ""),
+        ("open-usage", vec![running], true, "usage"),
+    ];
+    let mut surface = pebble_ui::Surface::new(&gfx, (w * 2.0) as u32, (view::WINDOW_HEIGHT * 2.0) as u32)?;
     for (id, _) in pebble_core::theme::BUILT_IN {
-        let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap());
-        for name in ["resting", "open"] {
-            if name == "open" { island.toggle(); for _ in 0..240 { island.step(1.0 / 60.0); } }
-            surface.draw(&gfx, 2.0, |c| island.render(c, w, 10.0))?;
+        for (name, sessions, open, tab) in &views {
+            let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
+            island.set_state(sessions.clone(), usage.clone(), vec![], now);
+            island.open = *open;
+            if *tab == "usage" { island.page.toggle_usage(); }
+            island.step(0.0, 10.0, now);
+            // the content's height is measured while drawing: settle, draw, settle again
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; }
+            island.settle();
+            surface.draw(&gfx, 2.0, |c| island.render(c))?;
             surface.save_png(&dir.join(format!("{id}-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
     }
@@ -250,6 +411,8 @@ fn shots(dir: &std::path::Path) -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // hooks, the CLI and the MCP server: the same exe, run by agents and scripts
+    if let Some(code) = pebble_hub::cli::run(&args) { std::process::exit(code) }
     match args.first().map(String::as_str) {
         Some("--version") => { println!("{VERSION}"); return Ok(()) }
         Some("--shots") => return shots(std::path::Path::new(args.get(1).map_or("shots", String::as_str))),
@@ -269,7 +432,7 @@ fn main() -> Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         // Windows groups the taskbar and toasts by this id; the Start-menu shortcut carries the same one (M1)
-        let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(w!("dev.pebble.native"));
+        let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&windows::core::HSTRING::from(agents::app_id()));
         let instance = GetModuleHandleW(None)?;
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(wndproc), hInstance: instance.into(), lpszClassName: instance::CLASS,
@@ -288,15 +451,19 @@ fn main() -> Result<()> {
     if store.settings.general.updates && installed() { watch_updates(hwnd_bits); }
     store.watch(move || unsafe { let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_SETTINGS, WPARAM(0), LPARAM(0)); });
 
-    let island = Island::new(store.settings.clone(), store.theme.clone());
-    let a11y = A11y::new(hwnd, &island.a11y(w as f32 / scale), scale, move |id| unsafe {
+    let island = Island::new(store.settings.clone(), store.theme.clone(), w as f32 / scale);
+    let agents = Agents::start(&dir, &store.settings, hwnd);
+    let a11y = A11y::new(hwnd, &island.a11y(), scale, move |id| unsafe {
         let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_A11Y, WPARAM(id as usize), LPARAM(0));
     });
     let seed = (Instant::now().elapsed().as_nanos() as u32) ^ std::process::id().wrapping_mul(2_654_435_761) | 1;
     APP.with(|cell| {
-        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed };
+        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false };
         app.present();
         app.schedule_blink();
+        app.bind_shortcuts();
+        app.push_state();
+        app.kick();
         *cell.borrow_mut() = Some(app);
     });
 
@@ -307,6 +474,7 @@ fn main() -> Result<()> {
             DispatchMessageW(&msg);
         }
     }
+    APP.with(|cell| if let Some(mut app) = cell.borrow_mut().take() { app.agents.close(); });
     info!("app", "quit");
     Ok(())
 }

@@ -63,19 +63,22 @@ impl Gfx {
             let weight = DWRITE_FONT_WEIGHT(font.weight as i32);
             let format = self.dwrite.CreateTextFormat(&HSTRING::from(font.family.as_str()), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, font.size, w!("en-us"))?;
             format.SetWordWrapping(if font.wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP })?;
-            if !font.wrap && max_w.is_finite() {
+            if (!font.wrap || font.max_lines > 0) && max_w.is_finite() {
                 // one line that doesn't fit ends in "…"
                 let sign = self.dwrite.CreateEllipsisTrimmingSign(&format)?;
                 format.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() }, &sign)?;
             }
             let wide: Vec<u16> = s.encode_utf16().collect();
-            let layout = self.dwrite.CreateTextLayout(&wide, &format, if max_w.is_finite() { max_w } else { 100_000.0 }, 100_000.0)?;
+            // shortcut: the line height is estimated (Segoe UI's is about 1.33 em), fine for the island's fonts
+            let max_h = if font.max_lines > 0 { font.max_lines as f32 * font.size * 1.33 + 1.0 } else { 100_000.0 };
+            let layout = self.dwrite.CreateTextLayout(&wide, &format, if max_w.is_finite() { max_w } else { 100_000.0 }, max_h)?;
             let mut m = DWRITE_TEXT_METRICS::default();
             layout.GetMetrics(&mut m)?;
             let mut lines = [DWRITE_LINE_METRICS::default(); 1];
             let mut count = 0;
             let _ = layout.GetLineMetrics(Some(&mut lines), &mut count); // fails with "buffer too small" past one line: the first is enough
-            Ok(Text { layout, width: if font.wrap { m.width } else { m.widthIncludingTrailingWhitespace.min(max_w) }, height: m.height, baseline: lines[0].baseline, lines: m.lineCount })
+            let height = if font.max_lines > 0 { m.height.min(max_h - 1.0) } else { m.height };
+            Ok(Text { layout, width: if font.wrap { m.width } else { m.widthIncludingTrailingWhitespace.min(max_w) }, height, baseline: lines[0].baseline, lines: m.lineCount.min(if font.max_lines > 0 { font.max_lines } else { u32::MAX }) })
         }
     }
 }
@@ -87,10 +90,14 @@ pub struct Font {
     /// 400 regular, 600 semibold, 700 bold
     pub weight: u16,
     pub wrap: bool,
+    /// wrapped text: at most this many lines, the last ending in "…" (0: no limit)
+    pub max_lines: u32,
 }
 
 impl Font {
-    pub fn new(family: &str, size: f32) -> Font { Font { family: family.into(), size, weight: 400, wrap: false } }
+    pub fn new(family: &str, size: f32) -> Font { Font { family: family.into(), size, weight: 400, wrap: false, max_lines: 0 } }
+    pub fn bold(self) -> Font { Font { weight: 700, ..self } }
+    pub fn lines(self, n: u32) -> Font { Font { wrap: true, max_lines: n, ..self } }
     pub fn semibold(self) -> Font { Font { weight: 600, ..self } }
     pub fn wrapped(self) -> Font { Font { wrap: true, ..self } }
 }
@@ -143,6 +150,16 @@ impl PathBuilder {
         unsafe { self.sink.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v(x1, y1), point2: v(x2, y2), point3: v(x, y) }) }
     }
     pub fn close(&mut self) { self.end(true) }
+    /// SVG's elliptical arc to (x, y): radii, x-axis rotation (degrees), the large-arc and sweep flags.
+    pub fn arc_to(&mut self, rx: f32, ry: f32, rotation: f32, large: bool, sweep: bool, x: f32, y: f32) {
+        unsafe {
+            self.sink.AddArc(&D2D1_ARC_SEGMENT {
+                point: v(x, y), size: D2D_SIZE_F { width: rx, height: ry }, rotationAngle: rotation,
+                sweepDirection: if sweep { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE },
+                arcSize: if large { D2D1_ARC_SIZE_LARGE } else { D2D1_ARC_SIZE_SMALL },
+            })
+        }
+    }
     /// An elliptical arc around (cx, cy) from angle a0 to a1 (radians, clockwise on screen), joined to the current
     /// point by a line (or starting a figure); cubic pieces of at most 90°.
     pub fn arc(&mut self, cx: f32, cy: f32, rx: f32, ry: f32, a0: f32, a1: f32) {

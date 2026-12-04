@@ -1,0 +1,14 @@
+[package]
+name = "pebble-state"
+description = "Pebble Native: agent sessions (the hook event reducer), asks and answers, usage, history: pure and tested"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+
+[lints]
+workspace = true
