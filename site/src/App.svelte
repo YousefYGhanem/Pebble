@@ -9,6 +9,7 @@
   import More from './components/More.svelte'
   import Steps from './components/Steps.svelte'
   import Faq from './components/Faq.svelte'
+  import Native from './components/Native.svelte'
   import Cta from './components/Cta.svelte'
   import Footer from './components/Footer.svelte'
   import Buddy from './components/Buddy.svelte'
@@ -37,6 +38,7 @@
   </section>
   <More />
   <Steps />
+  <Native />
   <Faq />
   <Cta />
 </main>

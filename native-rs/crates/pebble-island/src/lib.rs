@@ -6,5 +6,4 @@ pub mod modes;
 pub mod pip;
 pub mod shape;
 pub mod ui;
-pub mod view;
 pub mod words;

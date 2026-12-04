@@ -244,3 +244,29 @@ fn outfit(c: &mut Canvas, id: &str, s: f32, w: f32, h: f32) -> Result<()> {
     }
     Ok(())
 }
+
+fn luminance(c: Color) -> f32 {
+    let lin = |v: f32| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+}
+
+/// Pip's eyes at rest: the theme's text colour, unless it is too close to the visor (shared/pip.ts restingEyes).
+pub fn resting_eyes(text: Color, visor: Color) -> Color {
+    let (a, b) = (luminance(text), luminance(visor));
+    if (a.max(b) + 0.05) / (a.min(b) + 0.05) >= 3.0 { return text }
+    if b < 0.4 { Color::rgb(0xf3, 0xf3, 0xf6) } else { Color::rgb(0x15, 0x15, 0x1c) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resting_eyes_stay_readable() {
+        let dark = Color::rgb(0x15, 0x15, 0x1c);
+        assert_eq!(resting_eyes(Color::rgb(0xf3, 0xf3, 0xf6), dark), Color::rgb(0xf3, 0xf3, 0xf6));
+        assert_eq!(resting_eyes(Color::rgb(0x1d, 0x18, 0x30), dark), Color::rgb(0xf3, 0xf3, 0xf6)); // Mist's text on a dark visor
+        assert_eq!(resting_eyes(Color::rgb(0xee, 0xee, 0xee), Color::rgb(0xff, 0xff, 0xff)), Color::rgb(0x15, 0x15, 0x1c));
+    }
+
+}

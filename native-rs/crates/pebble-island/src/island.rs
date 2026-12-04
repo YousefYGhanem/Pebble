@@ -591,7 +591,7 @@ impl Island {
             if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked {
                 pip::draw(c, &PipLook {
                     x: px, y: py, size, mood, t: pip_t, squash,
-                    color: if status == Status::Ready { crate::view::resting_eyes(pal.text, visor) } else { pal.status(status) }, body, visor,
+                    color: if status == Status::Ready { crate::pip::resting_eyes(pal.text, visor) } else { pal.status(status) }, body, visor,
                     open: openness * if blink && !wink { (1.0 - 2.0 * bt).abs() } else { 1.0 }, wink: blink && wink,
                     look_x, look_y, outfit: None,
                 })?;
