@@ -67,7 +67,7 @@ They talk through channels. The UI thread owns the app state; everything else se
 | `pebble-app` | the binary: single instance, tray, startup, updater, diagnostics, CLI commands, wiring it all | `app/main/index.ts`, `tray.ts`, `updater.ts` |
 
 **The UI toolkit (`pebble-ui`).** Pebble's look is custom everywhere, so one small toolkit draws all of it:
-- **Drawing:** Direct2D, GPU-backed.
+- **Drawing:** Direct2D. The island uses its software target: the hardware one spends about 200 ms creating a Direct3D device at start (measured in M0: 320 ms first frame against 80 ms), and the island is small.
 - **Text:** DirectWrite, with Windows' own shaping, so Arabic and right-to-left later come almost free.
 - **The island window:** stays a per-pixel layered window, as in the prototype, so Windows passes clicks through its clear pixels. Direct2D draws into its bitmap.
 - **Other windows:** Settings and the welcome tour use a normal composited window.

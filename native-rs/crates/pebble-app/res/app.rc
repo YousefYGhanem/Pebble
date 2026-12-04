@@ -1,0 +1,33 @@
+// The exe's icon (Explorer, the taskbar), the tray icons, its manifest and its version.
+#define RT_MANIFEST 24
+1 RT_MANIFEST "app.manifest"
+1 ICON "../../../../build/icons/lavender.ico"
+101 ICON "../../../../build/icons/lavender-tray.ico"
+102 ICON "../../../../build/icons/cream-tray.ico"
+103 ICON "../../../../build/icons/graphite-tray.ico"
+
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Yousef Ghanem"
+      VALUE "FileDescription", "Pebble Native (experimental)"
+      VALUE "FileVersion", "0.1.0"
+      VALUE "InternalName", "PebbleNative"
+      VALUE "LegalCopyright", "MIT License"
+      VALUE "OriginalFilename", "PebbleNative.exe"
+      VALUE "ProductName", "Pebble Native"
+      VALUE "ProductVersion", "0.1.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

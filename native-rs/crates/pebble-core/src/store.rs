@@ -1,0 +1,125 @@
+// settings.json and the themes folder in Pebble Native's data folder (app/main/store.ts). A save in any editor applies
+// at once (`watch`); a broken edit is logged and ignored, so a typo never breaks the island.
+use crate::settings::{self, Settings};
+use crate::theme::{self, Theme};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+pub struct Store {
+    pub file: PathBuf,
+    pub themes_dir: PathBuf,
+    pub settings: Settings,
+    pub theme: Theme,
+    /// Windows is in dark mode (theme "auto": Default when dark, Mist when light)
+    pub prefers_dark: bool,
+}
+
+pub fn write_json_atomic(file: &Path, value: &Value) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() { std::fs::create_dir_all(dir)?; }
+    let tmp = file.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(value).expect("JSON values serialize"))?;
+    std::fs::rename(tmp, file)
+}
+
+/// %APPDATA%\Pebble Native (Electron Pebble's is %APPDATA%\Pebble).
+pub fn data_dir() -> PathBuf {
+    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Pebble Native")
+}
+
+impl Store {
+    pub fn open(dir: &Path) -> std::io::Result<Store> {
+        let file = dir.join("settings.json");
+        let themes_dir = dir.join("themes");
+        // a starting point to edit: a copy of the default theme as "custom" (select it with "theme": "custom")
+        let custom = themes_dir.join("custom.json");
+        if !custom.exists() {
+            let mut t = serde_json::to_value(theme::built_in("default").unwrap()).unwrap();
+            t["name"] = json!("Custom");
+            write_json_atomic(&custom, &t)?;
+        }
+        if !file.exists() { write_json_atomic(&file, &json!({ "theme": "default" }))?; }
+        let mut s = Store { file, themes_dir, settings: Settings::default(), theme: theme::built_in("default").unwrap(), prefers_dark: true };
+        s.load();
+        Ok(s)
+    }
+
+    /// Built-in themes plus every valid .json in the themes folder (a user file wins over a built-in of the same id).
+    pub fn themes(&self) -> BTreeMap<String, Theme> {
+        let mut all: BTreeMap<String, Theme> = theme::BUILT_IN.iter().map(|(id, _)| (id.to_string(), theme::built_in(id).unwrap())).collect();
+        for entry in std::fs::read_dir(&self.themes_dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            let Some(id) = path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".json")) else { continue };
+            match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| serde_json::from_str::<Theme>(&s).map_err(|e| e.to_string())) {
+                Ok(t) => { all.insert(id.to_string(), t); }
+                Err(e) => crate::warn!("store", "theme {id}.json ignored: {e}"),
+            }
+        }
+        all
+    }
+
+    fn user(&self) -> Result<Value, String> {
+        let text = std::fs::read_to_string(&self.file).map_err(|e| e.to_string())?;
+        serde_json::from_str(&text).map_err(|e| e.to_string())
+    }
+
+    pub fn load(&mut self) {
+        let user = match self.user() {
+            Ok(u) => u,
+            Err(e) => return crate::warn!("store", "settings.json unreadable, keeping the last good settings: {e}"),
+        };
+        match settings::parse(&user) {
+            Ok(s) => self.settings = s,
+            Err(p) => return crate::warn!("store", "settings.json has problems, keeping the last good settings: {}", p.join("; ")),
+        }
+        let id = match self.settings.theme.as_str() { "auto" if self.prefers_dark => "default", "auto" => "mist", id => id }.to_string();
+        let mut themes = self.themes();
+        self.theme = themes.remove(&id).unwrap_or_else(|| {
+            crate::warn!("store", "theme \"{id}\" not found, using default");
+            theme::built_in("default").unwrap()
+        });
+    }
+
+    /// Saves a partial change (only what differs from the defaults is kept on disk).
+    pub fn update(&mut self, patch: &Value) -> Result<(), String> {
+        let next = settings::merge(&self.user().unwrap_or(json!({})), patch);
+        settings::parse(&next).map_err(|p| p.join("; "))?;
+        write_json_atomic(&self.file, &next).map_err(|e| e.to_string())?;
+        self.load();
+        Ok(())
+    }
+
+    /// Calls `changed` (on its own thread) after settings.json or a theme changes on disk, settled for 150 ms
+    /// (Windows fires several events per save). The caller reloads with `load`.
+    pub fn watch(&self, changed: impl Fn() + Send + 'static) {
+        let dirs = [self.file.parent().unwrap().to_path_buf(), self.themes_dir.clone()];
+        std::thread::Builder::new().name("store-watch".into()).spawn(move || crate::watch::changes(&dirs, changed)).expect("thread");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_theme_broken_edit_and_update() {
+        let dir = std::env::temp_dir().join(format!("pebble-native-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut store = Store::open(&dir).unwrap();
+        assert_eq!(store.theme.name, "Default");
+        let ids = store.themes();
+        assert!(["default", "high-contrast", "custom"].iter().all(|id| ids.contains_key(*id)));
+
+        store.update(&json!({ "theme": "custom" })).unwrap();
+        assert_eq!(store.theme.name, "Custom");
+        let on_disk: Value = serde_json::from_str(&std::fs::read_to_string(&store.file).unwrap()).unwrap();
+        assert_eq!(on_disk, json!({ "theme": "custom" }));
+
+        std::fs::write(&store.file, "{ \"theme\": ").unwrap();
+        store.load();
+        assert_eq!(store.settings.theme, "custom");
+
+        assert!(store.update(&json!({ "server": { "port": 1 } })).unwrap_err().contains("server.port"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

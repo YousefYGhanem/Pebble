@@ -1,0 +1,246 @@
+// Pip, drawn in code (app/renderer/island/pip.ts): a soft pebble with a dark visor, two eyes in the colour of what goes
+// on, and a small gem on top. Every colour comes from the theme, so a theme restyles him completely. size = the body's
+// height in app px; everything else scales from it.
+use pebble_ui::gfx::{Affine, Canvas, Font};
+use pebble_ui::Color;
+use std::f32::consts::PI;
+use windows::core::Result;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mood { Idle, Curious, Focused, Alert, Happy, Love, Sleepy, Dizzy, Grumpy, Dancing, Sad }
+
+pub struct PipLook<'a> {
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub mood: Mood,
+    /// eyes and gem: the colour of what the agent does
+    pub color: Color,
+    pub body: Color,
+    pub visor: Color,
+    /// 0 = eyes closed … 1 = open (hello, goodbye, blinking)
+    pub open: f32,
+    pub wink: bool,
+    /// where the eyes look, -1 … 1
+    pub look_x: f32,
+    pub look_y: f32,
+    /// seconds, for moods that move (dizzy, dancing)
+    pub t: f32,
+    /// jelly squash: >0 wider and lower
+    pub squash: f32,
+    pub outfit: Option<&'a str>,
+}
+
+impl Default for PipLook<'_> {
+    fn default() -> Self {
+        PipLook {
+            x: 0.0, y: 0.0, size: 16.0, mood: Mood::Idle, color: Color::rgb(0x53, 0xe4, 0xff), body: Color::rgb(0xec, 0xe9, 0xf6),
+            visor: Color::rgb(0x15, 0x15, 0x1c), open: 1.0, wink: false, look_x: 0.0, look_y: 0.0, t: 0.0, squash: 0.0, outfit: None,
+        }
+    }
+}
+
+const HEART: Color = Color::rgb(0xff, 0x5c, 0x8a);
+
+/// Outfits that sit on top of the head (they need room above Pip).
+pub const HATS: &[&str] = &["cap", "crown", "santa", "witch", "party"];
+
+pub fn draw(c: &mut Canvas, p: &PipLook) -> Result<()> {
+    let (s, w, h) = (p.size, p.size * 1.3, p.size);
+    let mut tf = Affine::translate(p.x, p.y);
+    if p.mood == Mood::Dancing {
+        tf = tf.then(Affine::translate(0.0, (p.t * PI * 4.0).sin() * s * 0.06)).then(Affine::rotate((p.t * PI * 2.0).sin() * 0.08));
+    }
+    tf = tf.then(Affine::scale(1.0 + p.squash, 1.0 - p.squash));
+    c.with(tf, |c| {
+        // body: a pebble, rounder on top than at the bottom
+        c.fill(&c.gfx.rrect(-w / 2.0, -h / 2.0, w, h, h * 0.56, h * 0.42)?, p.body);
+        // visor
+        let (vw, vh, vy) = (w * 0.78, h * 0.46, -h * 0.06);
+        c.fill(&c.gfx.rrect(-vw / 2.0, vy - vh / 2.0, vw, vh, vh * 0.45, vh * 0.45)?, p.visor);
+        eyes(c, p, w, vy, vh)?;
+        brows(c, p, w, vy, vh)?;
+        if p.mood == Mood::Sleepy { zzz(c, p, s, w, h)?; }
+        match p.outfit {
+            Some(o) => outfit(c, o, s, w, h)?,
+            None => gem(c, p.color, s, h)?,
+        }
+        Ok(())
+    })
+}
+
+fn eyes(c: &mut Canvas, p: &PipLook, w: f32, vy: f32, vh: f32) -> Result<()> {
+    let (s, ew) = (p.size, p.size * 0.13);
+    let (lx, ly) = (p.look_x * s * 0.05, p.look_y * s * 0.04);
+    let lw = (s * 0.07).max(1.2);
+    for side in [-1.0f32, 1.0] {
+        let (cx, cy) = (side * w * 0.17 + lx, vy + ly);
+        match p.mood {
+            Mood::Happy | Mood::Dancing => {
+                let mut b = c.gfx.path()?;
+                b.move_to(cx - ew * 0.8, cy + vh * 0.12);
+                b.quad_to(cx, cy - vh * 0.42, cx + ew * 0.8, cy + vh * 0.12);
+                c.stroke_round(&b.finish()?, p.color, lw)?;
+            }
+            Mood::Love => heart(c, cx, cy, s * 0.17, HEART)?,
+            Mood::Sleepy => {
+                let mut b = c.gfx.path()?;
+                b.move_to(cx - ew * 0.7, cy + vh * 0.05);
+                b.line_to(cx + ew * 0.7, cy + vh * 0.05);
+                c.stroke_round(&b.finish()?, p.color, lw)?;
+            }
+            Mood::Sad => {
+                let mut b = c.gfx.path()?;
+                b.move_to(cx - ew * 0.6, cy - ew * 0.6);
+                b.line_to(cx + ew * 0.6, cy + ew * 0.6);
+                b.move_to(cx + ew * 0.6, cy - ew * 0.6);
+                b.line_to(cx - ew * 0.6, cy + ew * 0.6);
+                c.stroke_round(&b.finish()?, p.color, lw)?;
+            }
+            Mood::Dizzy => {
+                let (r, turn) = (ew * 0.95, p.t * 6.0 * side);
+                let mut b = c.gfx.path()?;
+                b.move_to(cx, cy);
+                for i in 1..=40 {
+                    let (a, rr) = (turn + i as f32 / 40.0 * PI * 4.0, i as f32 / 40.0 * r);
+                    b.line_to(cx + a.cos() * rr, cy + a.sin() * rr);
+                }
+                c.stroke_round(&b.finish()?, p.color, (r * 0.28).max(1.0))?;
+            }
+            _ => {
+                let tall = match p.mood { Mood::Focused => 0.62, Mood::Grumpy => 0.7, Mood::Alert => 1.15, Mood::Curious => 1.1, _ => 1.0 };
+                let closed = if p.wink && side == 1.0 { 0.0 } else { 1.0 };
+                let eh = (lw * 0.8).max(s * 0.26 * tall * p.open * closed);
+                let down = if p.mood == Mood::Focused { vh * 0.08 } else { 0.0 };
+                c.fill(&c.gfx.rrect(cx - ew / 2.0, cy - eh / 2.0 + down, ew, eh, ew / 2.0, ew / 2.0)?, p.color);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Raised brows when asking; slanted inward when grumpy. Drawn on the body, above the visor.
+fn brows(c: &mut Canvas, p: &PipLook, w: f32, vy: f32, vh: f32) -> Result<()> {
+    if p.mood != Mood::Alert && p.mood != Mood::Grumpy { return Ok(()) }
+    let (s, y) = (p.size, vy - vh / 2.0 - p.size * 0.08);
+    for side in [-1.0f32, 1.0] {
+        let cx = side * w * 0.17;
+        let mut b = c.gfx.path()?;
+        if p.mood == Mood::Alert {
+            b.move_to(cx - s * 0.08, y + s * 0.01);
+            b.quad_to(cx, y - s * 0.06, cx + s * 0.08, y + s * 0.01);
+        } else {
+            b.move_to(cx - side * s * 0.1, y - s * 0.04); // inner end lower
+            b.line_to(cx + side * s * 0.06, y + s * 0.03);
+        }
+        c.stroke_round(&b.finish()?, p.visor, (s * 0.06).max(1.2))?;
+    }
+    Ok(())
+}
+
+fn gem(c: &mut Canvas, color: Color, s: f32, h: f32) -> Result<()> {
+    let (g, y) = (s * 0.11, -h / 2.0 - s * 0.11 * 0.55);
+    let mut b = c.gfx.path()?;
+    b.move_to(0.0, y - g);
+    b.line_to(g * 0.8, y);
+    b.line_to(0.0, y + g);
+    b.line_to(-g * 0.8, y);
+    b.close();
+    c.fill(&b.finish()?, color);
+    Ok(())
+}
+
+pub fn heart(c: &mut Canvas, x: f32, y: f32, size: f32, color: Color) -> Result<()> {
+    let r = size / 2.0;
+    let mut b = c.gfx.path()?;
+    b.move_to(x, y + r * 0.9);
+    b.cubic_to(x - r * 1.4, y - r * 0.1, x - r * 0.6, y - r * 1.2, x, y - r * 0.45);
+    b.cubic_to(x + r * 0.6, y - r * 1.2, x + r * 1.4, y - r * 0.1, x, y + r * 0.9);
+    b.close();
+    c.fill(&b.finish()?, color);
+    Ok(())
+}
+
+fn zzz(c: &mut Canvas, p: &PipLook, s: f32, w: f32, h: f32) -> Result<()> {
+    let big = Font { weight: 700, ..Font::new("Segoe UI", (s * 0.34).round().max(1.0)) };
+    let small = Font { weight: 700, ..Font::new("Segoe UI", (s * 0.24).round().max(1.0)) };
+    c.line("z", &big, w * 0.42, -h * 0.42, p.color)?;
+    c.line("z", &small, w * 0.62, -h * 0.68, p.color)?;
+    Ok(())
+}
+
+// ---------- outfits: drawn from the top of the head (y = -h/2) ----------
+
+fn cone(c: &mut Canvas, h: f32, base: f32, tall: f32, tilt: f32, fill: Color) -> Result<()> {
+    let top = -h / 2.0;
+    let mut b = c.gfx.path()?;
+    b.move_to(-base / 2.0, top + h * 0.06);
+    b.line_to(tilt, top - tall);
+    b.line_to(base / 2.0, top + h * 0.06);
+    b.close();
+    c.fill(&b.finish()?, fill);
+    Ok(())
+}
+
+fn ellipse(c: &mut Canvas, cx: f32, cy: f32, rx: f32, ry: f32, a0: f32, a1: f32, fill: Color) -> Result<()> {
+    let mut b = c.gfx.path()?;
+    b.arc(cx, cy, rx, ry, a0, a1);
+    b.close();
+    c.fill(&b.finish()?, fill);
+    Ok(())
+}
+
+fn ring(c: &mut Canvas, cx: f32, cy: f32, r: f32, a0: f32, a1: f32, color: Color, width: f32) -> Result<()> {
+    let mut b = c.gfx.path()?;
+    b.arc(cx, cy, r, r, a0, a1);
+    c.stroke(&b.finish()?, color, width);
+    Ok(())
+}
+
+fn outfit(c: &mut Canvas, id: &str, s: f32, w: f32, h: f32) -> Result<()> {
+    let white = Color::rgb(255, 255, 255);
+    match id {
+        "glasses" => {
+            let (gold, lw) = (Color::rgb(0xd9, 0xb6, 0x5d), (s * 0.045).max(1.0));
+            for side in [-1.0f32, 1.0] { ring(c, side * w * 0.17, -s * 0.06, s * 0.17, 0.0, 2.0 * PI, gold, lw)?; }
+            let mut b = c.gfx.path()?;
+            b.move_to(-w * 0.17 + s * 0.17, -s * 0.08);
+            b.line_to(w * 0.17 - s * 0.17, -s * 0.08);
+            c.stroke(&b.finish()?, gold, lw);
+        }
+        "cap" => {
+            let (top, blue) = (-h / 2.0 + s * 0.05, Color::rgb(0x3b, 0x82, 0xf6));
+            ellipse(c, 0.0, top, w * 0.38, s * 0.26, PI, 2.0 * PI, blue)?;
+            c.fill(&c.gfx.rrect(w * 0.05, top - s * 0.04, w * 0.5, s * 0.09, s * 0.04, s * 0.04)?, blue); // brim
+        }
+        "headphones" => {
+            let dark = Color::rgb(0x2b, 0x2b, 0x33);
+            ring(c, 0.0, -s * 0.05, w * 0.52, PI * 1.08, PI * 1.92, dark, (s * 0.08).max(1.5))?;
+            for side in [-1.0f32, 1.0] { c.fill(&c.gfx.rrect(side * w * 0.5 - s * 0.09, -s * 0.2, s * 0.18, s * 0.34, s * 0.07, s * 0.07)?, dark); }
+        }
+        "crown" => {
+            let (top, cw, ch) = (-h / 2.0 + s * 0.04, w * 0.5, s * 0.3);
+            let mut b = c.gfx.path()?;
+            b.move_to(-cw / 2.0, top);
+            for (x, y) in [(-cw / 2.0, top - ch), (-cw / 4.0, top - ch * 0.45), (0.0, top - ch), (cw / 4.0, top - ch * 0.45), (cw / 2.0, top - ch), (cw / 2.0, top)] { b.line_to(x, y); }
+            b.close();
+            c.fill(&b.finish()?, Color::rgb(0xf2, 0xc9, 0x4c));
+        }
+        "santa" => {
+            cone(c, h, w * 0.66, s * 0.62, w * 0.28, Color::rgb(0xd9, 0x3a, 0x3a))?;
+            c.fill(&c.gfx.rrect(-w * 0.36, -h / 2.0 - s * 0.02, w * 0.72, s * 0.13, s * 0.06, s * 0.06)?, white);
+            c.circle(w * 0.28, -h / 2.0 - s * 0.62, s * 0.08, white);
+        }
+        "witch" => {
+            let purple = Color::rgb(0x5b, 0x3a, 0x8c);
+            ellipse(c, 0.0, -h / 2.0 + s * 0.04, w * 0.52, s * 0.07, 0.0, 2.0 * PI, purple)?;
+            cone(c, h, w * 0.5, s * 0.66, -w * 0.12, purple)?;
+        }
+        "party" => {
+            cone(c, h, w * 0.44, s * 0.6, 0.0, Color::rgb(0x7c, 0x5c, 0xff))?;
+            c.circle(0.0, -h / 2.0 - s * 0.6, s * 0.08, Color::rgb(0xf2, 0xc9, 0x4c));
+        }
+        _ => {} // your own SVG outfits come in M5
+    }
+    Ok(())
+}
