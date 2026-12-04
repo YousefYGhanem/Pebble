@@ -1,0 +1,15 @@
+[package]
+name = "pebble-sign"
+description = "Pebble Native: signs release installers (used by the release workflow)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+pebble-update = { path = "../pebble-update" }
+ed25519-dalek = "3"
+getrandom = "0.3"
+
+[lints]
+workspace = true

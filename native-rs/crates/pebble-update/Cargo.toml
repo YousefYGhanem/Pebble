@@ -1,0 +1,17 @@
+[package]
+name = "pebble-update"
+description = "Pebble Native: find, download, verify and install updates"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# Windows' own TLS (schannel): no TLS stack in the binary, and corporate root certificates work
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+ed25519-dalek = "3"
+semver = "1"
+
+[lints]
+workspace = true

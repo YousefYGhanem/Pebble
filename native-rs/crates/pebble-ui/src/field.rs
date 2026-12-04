@@ -1,0 +1,184 @@
+// A one-line text field: the editing model (edit.rs) drawn with DirectWrite, fed by a window's keyboard, mouse and IME
+// messages. The window passes its messages to `message`; the field says whether it used them and when to redraw.
+use crate::edit::{Edit, Effect, Key};
+use crate::gfx::{Canvas, Font, Gfx};
+use crate::Color;
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::UI::Input::Ime::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT};
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::Result;
+
+pub struct Field {
+    pub edit: Edit,
+    pub font: Font,
+    pub placeholder: String,
+    /// where it sits, in app px
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub focused: bool,
+    /// how far the text is scrolled left so the caret stays in view
+    scroll: f32,
+    /// a high surrogate waiting for its pair (WM_CHAR sends emoji in two halves)
+    surrogate: Option<u16>,
+}
+
+/// What the window should do after a message.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome { Ignored, Redraw, Submit(String), Cancel }
+
+fn utf16_index(s: &str, byte: usize) -> usize { s[..byte].encode_utf16().count() }
+fn byte_index(s: &str, u16i: usize) -> usize {
+    let mut n = 0;
+    for (b, c) in s.char_indices() {
+        if n >= u16i { return b }
+        n += c.len_utf16();
+    }
+    s.len()
+}
+
+impl Field {
+    pub fn new(font: Font, placeholder: &str, x: f32, y: f32, w: f32, h: f32) -> Field {
+        Field { edit: Edit::default(), font, placeholder: placeholder.into(), x, y, w, h, focused: false, scroll: 0.0, surrogate: None }
+    }
+
+    /// The caret's byte offset in the shown text: after the composition while there is one.
+    fn shown_caret(&self) -> usize {
+        if self.edit.composing.is_empty() { self.edit.caret } else { self.edit.selection().0 + self.edit.composing.len() }
+    }
+
+    fn pad(&self) -> f32 { (self.h - self.font.size * 1.33) / 2.0 + 4.0 }
+
+    /// The caret's x in app px (window coordinates), for drawing and for placing the IME's window.
+    pub fn caret_x(&self, gfx: &Gfx) -> f32 {
+        let shown = self.edit.shown();
+        let x = gfx.text(&shown, &self.font, f32::INFINITY).map_or(0.0, |t| t.x_at(utf16_index(&shown, self.shown_caret())));
+        self.x + self.pad() + x - self.scroll
+    }
+
+    pub fn draw(&mut self, c: &mut Canvas, surface: Color, text: Color, muted: Color, accent: Color, caret_on: bool) -> Result<()> {
+        let r = self.h / 2.0;
+        let shape = c.gfx.rrect(self.x, self.y, self.w, self.h, r.min(10.0), r.min(10.0))?;
+        c.fill(&shape, surface);
+        if self.focused { c.stroke(&shape, accent, 1.5); }
+        let shown = self.edit.shown();
+        let pad = self.pad();
+        let inner = self.w - 2.0 * pad;
+        let t = c.gfx.text(if shown.is_empty() { &self.placeholder } else { &shown }, &self.font, f32::INFINITY)?;
+        let cx = if shown.is_empty() { 0.0 } else { t.x_at(utf16_index(&shown, self.shown_caret())) };
+        // keep the caret in view
+        if cx - self.scroll > inner { self.scroll = cx - inner; }
+        if cx < self.scroll { self.scroll = cx; }
+        let (tx, ty) = (self.x + pad - self.scroll, self.y + (self.h - t.height) / 2.0);
+        let clip = c.gfx.rrect(self.x + pad - 1.0, self.y, inner + 2.0, self.h, 0.0, 0.0)?;
+        c.layer(&clip, 1.0, |c| -> Result<()> {
+            let (a, b) = self.edit.selection();
+            if a != b && self.edit.composing.is_empty() {
+                let (x0, x1) = (t.x_at(utf16_index(&shown, a)), t.x_at(utf16_index(&shown, b)));
+                c.fill(&c.gfx.rrect(tx + x0, ty, x1 - x0, t.height, 2.0, 2.0)?, accent.alpha(0.35));
+            }
+            c.text(&t, tx, ty, if shown.is_empty() { muted } else { text });
+            if !self.edit.composing.is_empty() {
+                // the IME's text is underlined until it is committed
+                let (x0, x1) = (t.x_at(utf16_index(&shown, a)), t.x_at(utf16_index(&shown, a + self.edit.composing.len())));
+                c.fill(&c.gfx.rrect(tx + x0, ty + t.height - 1.5, x1 - x0, 1.5, 0.0, 0.0)?, text);
+            }
+            if self.focused && caret_on { c.fill(&c.gfx.rrect(tx + cx - 0.5, ty + 1.0, 1.5, t.height - 2.0, 0.0, 0.0)?, accent); }
+            Ok(())
+        })?
+    }
+
+    pub fn contains(&self, x: f32, y: f32) -> bool { x >= self.x && x <= self.x + self.w && y >= self.y && y <= self.y + self.h }
+
+    /// A click at (x, y) app px: focus, and put the caret there (shift extends the selection).
+    pub fn click(&mut self, gfx: &Gfx, x: f32, shift: bool) {
+        self.focused = true;
+        let i = gfx.text(&self.edit.text, &self.font, f32::INFINITY).map_or(0, |t| t.index_at(x - self.x - self.pad() + self.scroll));
+        self.edit.caret = byte_index(&self.edit.text, i);
+        if !shift { self.edit.anchor = self.edit.caret; }
+    }
+
+    /// The window's keyboard and IME messages while the field has focus. scale: screen px per app px.
+    pub fn message(&mut self, gfx: &Gfx, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, scale: f32) -> Outcome {
+        if !self.focused { return Outcome::Ignored }
+        let down = |vk: VIRTUAL_KEY| unsafe { GetKeyState(vk.0 as i32) } < 0;
+        let effect = match msg {
+            WM_KEYDOWN => {
+                let key = match VIRTUAL_KEY(wp.0 as u16) {
+                    VK_LEFT => Key::Left, VK_RIGHT => Key::Right, VK_HOME => Key::Home, VK_END => Key::End,
+                    VK_BACK => Key::Backspace, VK_DELETE => Key::Delete, VK_RETURN => Key::Enter, VK_ESCAPE => Key::Escape,
+                    VIRTUAL_KEY(0x41) => Key::A, VIRTUAL_KEY(0x43) => Key::C, VIRTUAL_KEY(0x58) => Key::X, VIRTUAL_KEY(0x56) => Key::V,
+                    VIRTUAL_KEY(0x5A) => Key::Z, VIRTUAL_KEY(0x59) => Key::Y,
+                    _ => return Outcome::Ignored,
+                };
+                self.edit.key(key, down(VK_CONTROL), down(VK_SHIFT))
+            }
+            WM_CHAR => {
+                let u = wp.0 as u16;
+                if (0xD800..0xDC00).contains(&u) { self.surrogate = Some(u); return Outcome::Ignored }
+                let units: Vec<u16> = self.surrogate.take().into_iter().chain(std::iter::once(u)).collect();
+                let s = String::from_utf16_lossy(&units);
+                if s.chars().all(char::is_control) { return Outcome::Ignored } // Backspace, Enter, Ctrl+letters come as WM_KEYDOWN
+                self.edit.insert(&s)
+            }
+            WM_IME_STARTCOMPOSITION => { self.place_ime(gfx, hwnd, scale); return Outcome::Ignored }
+            WM_IME_COMPOSITION => {
+                let flags = lp.0 as u32;
+                let himc = unsafe { ImmGetContext(hwnd) };
+                let read = |what: IME_COMPOSITION_STRING| unsafe {
+                    let bytes = ImmGetCompositionStringW(himc, what, None, 0);
+                    if bytes <= 0 { return String::new() }
+                    let mut buf = vec![0u16; bytes as usize / 2];
+                    ImmGetCompositionStringW(himc, what, Some(buf.as_mut_ptr().cast()), bytes as u32);
+                    String::from_utf16_lossy(&buf)
+                };
+                if flags & GCS_RESULTSTR.0 != 0 { self.edit.composing.clear(); self.edit.insert(&read(GCS_RESULTSTR)); }
+                if flags & GCS_COMPSTR.0 != 0 { self.edit.composing = read(GCS_COMPSTR); }
+                unsafe { let _ = ImmReleaseContext(hwnd, himc); }
+                self.place_ime(gfx, hwnd, scale);
+                return Outcome::Redraw; // handled: DefWindowProc would also send the result as WM_CHARs
+            }
+            WM_IME_ENDCOMPOSITION => { self.edit.composing.clear(); return Outcome::Redraw }
+            _ => return Outcome::Ignored,
+        };
+        match effect {
+            Effect::None => Outcome::Redraw,
+            Effect::Changed => Outcome::Redraw,
+            Effect::Copy(s) => { crate::clipboard::set_text(hwnd, &s); Outcome::Redraw }
+            Effect::Paste => { if let Some(s) = crate::clipboard::text(hwnd) { self.edit.insert(&s); } Outcome::Redraw }
+            Effect::Submit => Outcome::Submit(self.edit.text.clone()),
+            Effect::Cancel => Outcome::Cancel,
+        }
+    }
+
+    /// The IME's composition and candidate windows open at the caret.
+    fn place_ime(&self, gfx: &Gfx, hwnd: HWND, scale: f32) {
+        let x = (self.caret_x(gfx) * scale) as i32;
+        let (top, bottom) = ((self.y * scale) as i32, ((self.y + self.h) * scale) as i32);
+        unsafe {
+            let himc = ImmGetContext(hwnd);
+            let _ = ImmSetCompositionWindow(himc, &COMPOSITIONFORM { dwStyle: CFS_POINT, ptCurrentPos: POINT { x, y: top }, rcArea: RECT::default() });
+            let _ = ImmSetCandidateWindow(himc, &CANDIDATEFORM {
+                dwIndex: 0, dwStyle: CFS_EXCLUDE, ptCurrentPos: POINT { x, y: bottom },
+                rcArea: RECT { left: x, top, right: x + 1, bottom },
+            });
+            let _ = ImmReleaseContext(hwnd, himc);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utf16_and_byte_positions_round_trip() {
+        let s = "a😀é";
+        assert_eq!(utf16_index(s, 1), 1);
+        assert_eq!(utf16_index(s, 5), 3); // the emoji is two UTF-16 units
+        assert_eq!(byte_index(s, 3), 5);
+        assert_eq!(byte_index(s, 99), s.len());
+    }
+}

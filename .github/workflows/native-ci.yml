@@ -1,0 +1,40 @@
+name: Native CI
+
+on:
+  pull_request:
+    paths: ['native-rs/**', '.github/workflows/native-ci.yml']
+  push:
+    paths: ['native-rs/**', '.github/workflows/native-ci.yml']
+
+jobs:
+  check:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native-rs
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native-rs
+      - run: cargo build --release
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - name: Size budget (15 MB)
+        run: |
+          size=$(stat -c %s target/release/PebbleNative.exe)
+          echo "PebbleNative.exe is $size bytes"
+          test "$size" -le 15728640
+      - name: Installer (unsigned, to check the NSIS script)
+        working-directory: .
+        run: |
+          choco install nsis -y --no-progress
+          "/c/Program Files (x86)/NSIS/makensis.exe" "//DVERSION=0.0.0" native-rs/installer/PebbleNative.nsi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PebbleNative-Setup-ci
+          path: native-rs/target/PebbleNative-Setup-0.0.0.exe

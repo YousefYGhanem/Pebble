@@ -1,0 +1,14 @@
+[package]
+name = "pebble-island"
+description = "Pebble Native's island: its shape, Pip, modes and pages"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pebble-core.workspace = true
+pebble-ui.workspace = true
+windows.workspace = true
+
+[lints]
+workspace = true

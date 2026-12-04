@@ -1,0 +1,24 @@
+[package]
+name = "pebble-ui"
+description = "Pebble Native's UI toolkit: Direct2D drawing, DirectWrite text, the layered island window, springs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pebble-core.workspace = true
+png = "0.18"
+unicode-segmentation = "1"
+accesskit = "0.25"
+accesskit_windows = "0.35"
+taffy = { version = "0.16", default-features = false, features = ["std", "flexbox", "taffy_tree", "content_size"] }
+windows-numerics = "0.101"
+windows = { workspace = true, features = [
+  "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common",
+  "Win32_Graphics_DirectWrite", "Win32_Graphics_Dxgi_Common", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi",
+  "Win32_System_LibraryLoader", "Win32_UI_Input_Ime", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_DataExchange",
+  "Win32_System_Memory", "Win32_System_Ole",
+] }
+
+[lints]
+workspace = true

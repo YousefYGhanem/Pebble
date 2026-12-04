@@ -1,0 +1,3 @@
+# Pebble Native's update key (ed25519, hex). Its secret half is the PEBBLE_NATIVE_SIGNING_KEY GitHub secret,
+# backed up outside the repo in %USERPROFILE%\.pebble-native-signing. "#" lines are ignored.
+494a5f373ba5118af5837d2a61ab8f4cbf43f43c61940da77f0a8a9280a600e2

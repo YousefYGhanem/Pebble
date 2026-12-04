@@ -1,0 +1,372 @@
+// Drawing: Direct2D into a 32-bit premultiplied bitmap (a GDI DIB section), which the layered island window is updated
+// from, or saved as a PNG (`--shots`). Text is DirectWrite (Windows' own shaping, so right to left comes later almost
+// free), grayscale-antialiased because the pixels are see-through. Everything is in app px; `scale` maps them to the
+// screen's pixels.
+use pebble_core::theme::Color;
+use windows::Win32::Foundation::RECT;
+use windows::Win32::Graphics::Direct2D::Common::*;
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use windows::Win32::Graphics::Gdi::*;
+use windows::core::{HSTRING, Interface, Result, w};
+use windows_numerics::{Matrix3x2, Vector2};
+
+fn color(c: Color) -> D2D1_COLOR_F { D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a } }
+fn v(x: f32, y: f32) -> Vector2 { Vector2 { x, y } }
+
+/// The factories, shared by every surface.
+pub struct Gfx {
+    pub d2d: ID2D1Factory,
+    pub dwrite: IDWriteFactory,
+}
+
+impl Gfx {
+    pub fn new() -> Result<Gfx> {
+        unsafe {
+            Ok(Gfx {
+                d2d: D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?,
+                dwrite: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?,
+            })
+        }
+    }
+
+    /// A path in app px (see `PathBuilder`).
+    pub fn path(&self) -> Result<PathBuilder> {
+        unsafe {
+            let geo = self.d2d.CreatePathGeometry()?;
+            let sink = geo.Open()?;
+            sink.SetFillMode(D2D1_FILL_MODE_WINDING);
+            Ok(PathBuilder { geo, sink, open: false })
+        }
+    }
+
+    /// A rounded rectangle with its own top and bottom radii.
+    pub fn rrect(&self, x: f32, y: f32, w: f32, h: f32, rt: f32, rb: f32) -> Result<Path> {
+        let k = 0.5523;
+        let mut p = self.path()?;
+        p.move_to(x + rt, y);
+        p.line_to(x + w - rt, y);
+        p.cubic_to(x + w - rt + rt * k, y, x + w, y + rt - rt * k, x + w, y + rt);
+        p.line_to(x + w, y + h - rb);
+        p.cubic_to(x + w, y + h - rb + rb * k, x + w - rb + rb * k, y + h, x + w - rb, y + h);
+        p.line_to(x + rb, y + h);
+        p.cubic_to(x + rb - rb * k, y + h, x, y + h - rb + rb * k, x, y + h - rb);
+        p.line_to(x, y + rt);
+        p.cubic_to(x, y + rt - rt * k, x + rt - rt * k, y, x + rt, y);
+        p.finish()
+    }
+
+    /// Lays a line (or a wrapped paragraph, given max_w) out in a font.
+    pub fn text(&self, s: &str, font: &Font, max_w: f32) -> Result<Text> {
+        unsafe {
+            let weight = DWRITE_FONT_WEIGHT(font.weight as i32);
+            let format = self.dwrite.CreateTextFormat(&HSTRING::from(font.family.as_str()), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, font.size, w!("en-us"))?;
+            format.SetWordWrapping(if font.wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP })?;
+            if !font.wrap && max_w.is_finite() {
+                // one line that doesn't fit ends in "…"
+                let sign = self.dwrite.CreateEllipsisTrimmingSign(&format)?;
+                format.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() }, &sign)?;
+            }
+            let wide: Vec<u16> = s.encode_utf16().collect();
+            let layout = self.dwrite.CreateTextLayout(&wide, &format, if max_w.is_finite() { max_w } else { 100_000.0 }, 100_000.0)?;
+            let mut m = DWRITE_TEXT_METRICS::default();
+            layout.GetMetrics(&mut m)?;
+            let mut lines = [DWRITE_LINE_METRICS::default(); 1];
+            let mut count = 0;
+            let _ = layout.GetLineMetrics(Some(&mut lines), &mut count); // fails with "buffer too small" past one line: the first is enough
+            Ok(Text { layout, width: if font.wrap { m.width } else { m.widthIncludingTrailingWhitespace.min(max_w) }, height: m.height, baseline: lines[0].baseline, lines: m.lineCount })
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Font {
+    pub family: String,
+    pub size: f32,
+    /// 400 regular, 600 semibold, 700 bold
+    pub weight: u16,
+    pub wrap: bool,
+}
+
+impl Font {
+    pub fn new(family: &str, size: f32) -> Font { Font { family: family.into(), size, weight: 400, wrap: false } }
+    pub fn semibold(self) -> Font { Font { weight: 600, ..self } }
+    pub fn wrapped(self) -> Font { Font { wrap: true, ..self } }
+}
+
+/// Laid-out text: its size in app px, and where its first baseline sits.
+pub struct Text {
+    layout: IDWriteTextLayout,
+    pub width: f32,
+    pub height: f32,
+    pub baseline: f32,
+    pub lines: u32,
+}
+
+impl Text {
+    /// The x of the caret before UTF-16 position i (the end when past it).
+    pub fn x_at(&self, i: usize) -> f32 {
+        let (mut x, mut y, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
+        unsafe { let _ = self.layout.HitTestTextPosition(i as u32, false, &mut x, &mut y, &mut m); }
+        x
+    }
+
+    /// The UTF-16 position nearest to x (a click in a field).
+    pub fn index_at(&self, x: f32) -> usize {
+        let (mut trailing, mut inside, mut m) = (windows::core::BOOL(0), windows::core::BOOL(0), DWRITE_HIT_TEST_METRICS::default());
+        unsafe { let _ = self.layout.HitTestPoint(x, 1.0, &mut trailing, &mut inside, &mut m); }
+        (m.textPosition + if trailing.as_bool() { m.length } else { 0 }) as usize
+    }
+}
+
+pub struct PathBuilder {
+    geo: ID2D1PathGeometry,
+    sink: ID2D1GeometrySink,
+    open: bool,
+}
+
+impl PathBuilder {
+    fn end(&mut self, closed: bool) {
+        if self.open { unsafe { self.sink.EndFigure(if closed { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN }) }; self.open = false; }
+    }
+    pub fn move_to(&mut self, x: f32, y: f32) {
+        self.end(false);
+        unsafe { self.sink.BeginFigure(v(x, y), D2D1_FIGURE_BEGIN_FILLED) };
+        self.open = true;
+    }
+    pub fn line_to(&mut self, x: f32, y: f32) { unsafe { self.sink.AddLine(v(x, y)) } }
+    pub fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        unsafe { self.sink.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: v(x1, y1), point2: v(x, y) }) }
+    }
+    pub fn cubic_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        unsafe { self.sink.AddBezier(&D2D1_BEZIER_SEGMENT { point1: v(x1, y1), point2: v(x2, y2), point3: v(x, y) }) }
+    }
+    pub fn close(&mut self) { self.end(true) }
+    /// An elliptical arc around (cx, cy) from angle a0 to a1 (radians, clockwise on screen), joined to the current
+    /// point by a line (or starting a figure); cubic pieces of at most 90°.
+    pub fn arc(&mut self, cx: f32, cy: f32, rx: f32, ry: f32, a0: f32, a1: f32) {
+        let pt = |a: f32| (cx + rx * a.cos(), cy + ry * a.sin());
+        let (x0, y0) = pt(a0);
+        if self.open { self.line_to(x0, y0) } else { self.move_to(x0, y0) }
+        let n = ((a1 - a0).abs() / std::f32::consts::FRAC_PI_2).ceil().max(1.0) as usize;
+        let step = (a1 - a0) / n as f32;
+        let k = 4.0 / 3.0 * (step / 4.0).tan();
+        for i in 0..n {
+            let (s0, s1) = (a0 + step * i as f32, a0 + step * (i + 1) as f32);
+            let (p0, p1) = (pt(s0), pt(s1));
+            self.cubic_to(p0.0 - k * rx * s0.sin(), p0.1 + k * ry * s0.cos(), p1.0 + k * rx * s1.sin(), p1.1 - k * ry * s1.cos(), p1.0, p1.1);
+        }
+    }
+    /// An open figure stays open (a line to stroke); call `close` first for a shape.
+    pub fn finish(mut self) -> Result<Path> {
+        self.end(false);
+        unsafe { self.sink.Close()? };
+        Ok(Path(self.geo.cast()?))
+    }
+}
+
+#[derive(Clone)]
+pub struct Path(ID2D1Geometry);
+
+/// A bitmap drawn by Direct2D: the island window's pixels, or a `--shots` image.
+pub struct Surface {
+    pub width: u32,
+    pub height: u32,
+    pub dc: HDC,
+    bitmap: HBITMAP,
+    bits: *mut u8,
+    rt: ID2D1DCRenderTarget,
+}
+
+impl Surface {
+    pub fn new(gfx: &Gfx, width: u32, height: u32) -> Result<Surface> {
+        unsafe {
+            let mut bmi = BITMAPINFO::default();
+            bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+            bmi.bmiHeader.biWidth = width as i32;
+            bmi.bmiHeader.biHeight = -(height as i32); // top-down
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            let mut bits = std::ptr::null_mut();
+            let bitmap = CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)?;
+            let dc = CreateCompatibleDC(None);
+            SelectObject(dc, bitmap.into());
+            let props = D2D1_RENDER_TARGET_PROPERTIES {
+                r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE, // the hardware target spends ~200 ms creating a D3D device at start; the island is small
+                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+                dpiX: 96.0,
+                dpiY: 96.0,
+                ..Default::default()
+            };
+            let rt = gfx.d2d.CreateDCRenderTarget(&props)?;
+            rt.BindDC(dc, &RECT { left: 0, top: 0, right: width as i32, bottom: height as i32 })?;
+            rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            Ok(Surface { width, height, dc, bitmap, bits: bits as *mut u8, rt })
+        }
+    }
+
+    /// Draws a frame: clears to transparent, then `paint` draws in app px at `scale`.
+    pub fn draw(&mut self, gfx: &Gfx, scale: f32, paint: impl FnOnce(&mut Canvas) -> Result<()>) -> Result<()> {
+        unsafe {
+            self.rt.BeginDraw();
+            self.rt.Clear(Some(&D2D1_COLOR_F::default()));
+            let brush = self.rt.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)?;
+            let mut c = Canvas { rt: self.rt.clone().cast()?, gfx, brush, scale, tf: Affine::IDENTITY };
+            c.apply();
+            let r = paint(&mut c);
+            self.rt.EndDraw(None, None)?;
+            r
+        }
+    }
+
+    /// The pixels, BGRA premultiplied, top row first.
+    pub fn pixels(&self) -> &[u8] { unsafe { std::slice::from_raw_parts(self.bits, (self.width * self.height * 4) as usize) } }
+
+    pub fn save_png(&self, file: &std::path::Path) -> std::io::Result<()> {
+        // premultiplied BGRA → straight RGBA
+        let rgba: Vec<u8> = self.pixels().as_chunks::<4>().0.iter().flat_map(|p| {
+            let a = p[3] as f32 / 255.0;
+            let un = |c: u8| if a > 0.0 { (c as f32 / a).round().min(255.0) as u8 } else { 0 };
+            [un(p[2]), un(p[1]), un(p[0]), p[3]]
+        }).collect();
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(file)?), self.width, self.height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header()?.write_image_data(&rgba)?;
+        Ok(())
+    }
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DeleteDC(self.dc);
+            let _ = DeleteObject(self.bitmap.into());
+        }
+    }
+}
+
+/// What a frame draws with. Coordinates are app px.
+pub struct Canvas<'a> {
+    rt: ID2D1RenderTarget,
+    pub gfx: &'a Gfx,
+    brush: ID2D1SolidColorBrush,
+    pub scale: f32,
+    /// the current transform in app px (the screen's scale is applied on top)
+    tf: Affine,
+}
+
+/// A 2D affine transform: x' = a·x + c·y + e, y' = b·x + d·y + f.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Affine { pub a: f32, pub b: f32, pub c: f32, pub d: f32, pub e: f32, pub f: f32 }
+
+impl Affine {
+    pub const IDENTITY: Affine = Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 };
+    pub fn translate(x: f32, y: f32) -> Affine { Affine { e: x, f: y, ..Self::IDENTITY } }
+    pub fn scale(sx: f32, sy: f32) -> Affine { Affine { a: sx, d: sy, ..Self::IDENTITY } }
+    pub fn rotate(rad: f32) -> Affine { let (s, c) = rad.sin_cos(); Affine { a: c, b: s, c: -s, d: c, e: 0.0, f: 0.0 } }
+    /// `self` then `next` (like canvas: translate(...); rotate(...) is translate.then(rotate) applied to points inside-out)
+    pub fn then(self, inner: Affine) -> Affine {
+        Affine {
+            a: self.a * inner.a + self.c * inner.b, b: self.b * inner.a + self.d * inner.b,
+            c: self.a * inner.c + self.c * inner.d, d: self.b * inner.c + self.d * inner.d,
+            e: self.a * inner.e + self.c * inner.f + self.e, f: self.b * inner.e + self.d * inner.f + self.f,
+        }
+    }
+}
+
+impl Canvas<'_> {
+    fn apply(&self) {
+        let t = Affine::scale(self.scale, self.scale).then(self.tf);
+        unsafe { self.rt.SetTransform(&Matrix3x2 { m11: t.a, m12: t.b, m21: t.c, m22: t.d, m31: t.e, m32: t.f }) };
+    }
+
+    fn solid(&self, c: Color) -> &ID2D1SolidColorBrush {
+        unsafe { self.brush.SetColor(&color(c)) };
+        &self.brush
+    }
+
+    /// Draws `f` with `t` applied inside the current transform (canvas's save / translate / restore).
+    pub fn with<R>(&mut self, t: Affine, f: impl FnOnce(&mut Self) -> R) -> R {
+        let old = self.tf;
+        self.tf = old.then(t);
+        self.apply();
+        let r = f(self);
+        self.tf = old;
+        self.apply();
+        r
+    }
+
+    pub fn fill(&self, p: &Path, c: Color) { unsafe { self.rt.FillGeometry(&p.0, self.solid(c), None) } }
+
+    pub fn stroke(&self, p: &Path, c: Color, width: f32) { unsafe { self.rt.DrawGeometry(&p.0, self.solid(c), width, None) } }
+
+    /// A round-capped line (Pip's happy eyes, checkmarks).
+    pub fn stroke_round(&self, p: &Path, c: Color, width: f32) -> Result<()> {
+        unsafe {
+            let style = self.gfx.d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES {
+                startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default()
+            }, None)?;
+            self.rt.DrawGeometry(&p.0, self.solid(c), width, &style);
+        }
+        Ok(())
+    }
+
+    pub fn circle(&self, cx: f32, cy: f32, r: f32, c: Color) {
+        unsafe { self.rt.FillEllipse(&D2D1_ELLIPSE { point: v(cx, cy), radiusX: r, radiusY: r }, self.solid(c)) }
+    }
+
+    fn vertical(&self, y0: f32, top: Color, y1: f32, bottom: Color) -> Result<ID2D1LinearGradientBrush> {
+        unsafe {
+            let stops = [D2D1_GRADIENT_STOP { position: 0.0, color: color(top) }, D2D1_GRADIENT_STOP { position: 1.0, color: color(bottom) }];
+            let coll = self.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            self.rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v(0.0, y0), endPoint: v(0.0, y1) }, None, &coll)
+        }
+    }
+
+    /// Fills p with a vertical gradient from y0 (top colour) to y1 (bottom colour).
+    pub fn fill_vertical(&self, p: &Path, y0: f32, top: Color, y1: f32, bottom: Color) -> Result<()> {
+        unsafe { self.rt.FillGeometry(&p.0, &self.vertical(y0, top, y1, bottom)?, None) };
+        Ok(())
+    }
+
+    /// Strokes p with a vertical gradient.
+    pub fn stroke_vertical(&self, p: &Path, y0: f32, top: Color, y1: f32, bottom: Color, width: f32) -> Result<()> {
+        unsafe { self.rt.DrawGeometry(&p.0, &self.vertical(y0, top, y1, bottom)?, width, None) };
+        Ok(())
+    }
+
+    /// Draws laid-out text with its top-left at (x, y).
+    pub fn text(&self, t: &Text, x: f32, y: f32, c: Color) {
+        unsafe { self.rt.DrawTextLayout(v(x, y), &t.layout, self.solid(c), D2D1_DRAW_TEXT_OPTIONS_NONE) }
+    }
+
+    /// Lays out and draws a line with its baseline at y; returns its width.
+    pub fn line(&self, s: &str, font: &Font, x: f32, baseline: f32, c: Color) -> Result<f32> {
+        let t = self.gfx.text(s, font, f32::INFINITY)?;
+        self.text(&t, x, baseline - t.baseline, c);
+        Ok(t.width)
+    }
+
+    /// Draws `f` clipped to `clip` at `opacity` (content inside the island's shape, fading in).
+    pub fn layer<R>(&mut self, clip: &Path, opacity: f32, f: impl FnOnce(&mut Self) -> R) -> Result<R> {
+        unsafe {
+            let layer = self.rt.CreateLayer(None)?;
+            let params = D2D1_LAYER_PARAMETERS {
+                contentBounds: D2D_RECT_F { left: -1e6, top: -1e6, right: 1e6, bottom: 1e6 },
+                geometricMask: std::mem::ManuallyDrop::new(Some(clip.0.clone())),
+                maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                maskTransform: Matrix3x2 { m11: 1.0, m22: 1.0, ..Default::default() },
+                opacity,
+                opacityBrush: std::mem::ManuallyDrop::new(None),
+                layerOptions: D2D1_LAYER_OPTIONS_NONE,
+            };
+            self.rt.PushLayer(&params, &layer);
+            std::mem::ManuallyDrop::into_inner(params.geometricMask);
+            let r = f(self);
+            self.rt.PopLayer();
+            Ok(r)
+        }
+    }
+}
