@@ -1,0 +1,738 @@
+# Pebble Native: parity checklist
+
+This is the list of everything Pebble 0.5.3 (the Electron app) does, so that Pebble Native can be checked against it feature by feature. It was swept from the README, `app/shared/settings.ts`, `i18n/en.json`, the island, Settings, tour, guard and Pip gallery pages, `app/main/`, the 11 plugins in `plugins/`, `native/*.cs` and the website. The M7 parity audit ticks it off.
+
+**How to read it.** One row per feature or behaviour a user can see or check. The *Milestone* column is where `ROADMAP.md` plans it (M1 to M7, or Later). *Status* is the state right now. *Notes* give the exact detail to check (numbers, keys, defaults). This file is kept current as work lands: change the status in the same commit as the work.
+
+**Status legend**
+
+| Status | Meaning |
+| --- | --- |
+| `todo` | not started |
+| `wip` | started, not finished or not yet checked live |
+| `done` | built, tested and checked on this PC |
+| `n/a` | deliberately not in Native, with the reason in Notes |
+
+Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same as Pebble" means the same behaviour, wording and key names.
+
+---
+
+## Island (modes, motion, Pip, effects)
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Notch style: outline hangs from the top edge with curved ears | M0 | done | `island.style: notch` |
+| Floating style: a pill a little below the top edge with a shadow | M0 | done | `island.style: floating`, gap `offsetTop` (default 8) |
+| Rim light and sheen on the outline | M0 | done | neutral light; the album's colour while music plays is a separate row |
+| Window is one fixed see-through area at the top; only the island's pixels catch the mouse, the rest clicks through | M1 | todo | per-pixel layered window |
+| Resting mode: Pip's eyes only, default 180×32 | M1 | todo | `restingWidth` 60–600, `restingHeight` 20–60 |
+| Medium mode: one line, the busiest session ("project · detail"), `+N` for more | M1 | todo | default 340×36 |
+| Ask mode: the card grows to 460 wide when something needs you | M1 | todo | `askWidth` 200–1200 |
+| Open mode: full page, 680 wide, at most 420 tall, radius 30 | M1 | todo | `openWidth` 300–1400 |
+| Tucked mode: a 120×4 line, coloured by status (muted when idle) | M1 | todo | clicks pass through |
+| Tucked line is dashed when stopped, dotted when it needs you | M1 | todo | pattern says the state without colour |
+| Point at the tucked line for 0.5 s brings the island back | M1 | todo | click also works |
+| A waiting question or plan brings the island back even when tucked | M1 | todo | |
+| Right-click the island tucks and untucks it | M1 | todo | |
+| Ctrl+Alt+H tucks and brings it back (key can change) | M1 | todo | `tuckShortcut` |
+| Everything rests while tucked (services pause) | M4 | todo | see "Rest levels" in PC |
+| Busiest session wins: question, then error, then running, then done, then ready | M1 | todo | ties: newest first |
+| "Done" stays until seen, then fades after `doneSeconds` (default 8, 1–600) | M1 | todo | |
+| A stop (error, limit) shows about 15 s by itself, then the island goes quiet | M1 | todo | Agents page and History keep it |
+| Hover opens the island only when the pointer slows down over it (about 350 ms, under 0.6 px/ms) | M1 | todo | not when passing to a tab or title bar |
+| `openOn: click` opens on click instead of hover | M1 | todo | |
+| Hover closes it after 0.7 s away, unless a question waits or you are typing | M1 | todo | |
+| Esc closes the island and gives the keyboard back to the app before it | M1 | todo | a question stays unanswered |
+| Ctrl+Alt+P opens or closes it with the keyboard inside (first button or tab takes focus) | M1 | todo | `toggleShortcut` |
+| Clicks in the first 0.6 s of an ask card are ignored | M1 | todo | it grows under the mouse |
+| Clicking right on Pip pokes him and never opens or closes the island | M1 | todo | |
+| Game strip, drop, reminder, peek, timer, music, agent, live activity, focus: the medium line shows one by priority | M1 | todo | order: strip, drop, reminder, peek, timer (when no agent busy), music, agent, activity, focus |
+| Medium line: a file dragged over it says "Drop to keep it on the shelf" | M2 | todo | |
+| Medium line: a dragged file makes the island glow warm from the bottom | M2 | todo | |
+| Medium line: music shows the cover, the sung line (or title) and a sound wave | M2 | todo | rolls in with a short slide |
+| Medium line: clicking the music line opens the Music page | M2 | todo | |
+| Medium line: a named timer shows its name and countdown, `+N` for more | M2 | todo | |
+| Medium line: focus shows "Focus · time left" or "paused" | M2 | todo | |
+| Medium line: a connector's live activity shows icon, title, text, a clock and a progress bar | M4 | todo | click opens its link, else the Widgets page |
+| Medium line: a reminder (to-do or water or stand-up) with Done / In 10 min or Drank / Later | M2 | todo | stays up to 10 minutes; hovering leaves it in place |
+| Medium line: a peek shows an icon in a ring, a title, a short line and a value | M4 | todo | gone after 3 s; tones ok, warn, info |
+| Medium line is held in place while pointing at a reminder, a peek or a meeting's Join | M2 | todo | so its buttons are easy to hit |
+| Split pill: a small pill left of the island runs while an agent works and music plays | M1 | todo | 36 wide; running line, ticks when done |
+| Minimal "compact" mode: only signs (a mark, the cover, Pip), no words, max 200 wide | M6 | todo | `island.compact` |
+| Position along the top: left, middle or right (as far as it still opens on screen) | M6 | todo | `island.position` |
+| Choose the screen (main or a display) | M6 | todo | `island.display`; follows display added or removed |
+| Multi-monitor and per-monitor DPI placement | M6 | todo | |
+| See-through slider 0–60 | M1 | todo | `island.seeThrough` |
+| Hello: a dot comes out of the top edge, springs open, the eyes grow from a line, a wobble | M1 | todo | about 1.1 s |
+| Goodbye: the eyes close, the island shrinks back into the edge, then the app ends | M1 | todo | also a test scene |
+| Springs for size, position, split width, eyes and mouse look | M0 | done | ported from `spring.ts` |
+| Jelly kick: squash and stretch on events | M0 | done | about 1.2 s |
+| Frames are drawn only while something moves, at most 60 a second | M1 | todo | 0 fps at rest |
+| Page content rides inside the island's changing outline (clipped to it) | M1 | todo | opacity fades in with the size |
+| Page row on top: Home, Agents, Pip, Music, Files, Clipboard, Notes, Focus, Widgets | M1 | todo | |
+| Page row: arrow keys move between pages | M1 | todo | |
+| Page row: a mark on Agents when something needs attention | M1 | todo | |
+| Page row: the current page shows its name | M1 | todo | |
+| New page slides in from the side it sits on in the row | M1 | todo | none with reduced motion |
+| On open, picks Agents when something needs you or runs, else the page of what the line shows (music, focus, activity), else Home | M1 | todo | decided once per open |
+| Hide pages you don't use (Home and Agents always stay) | M5 | todo | `island.hiddenPages` |
+| Tip "answer from the keyboard" shows once on the first question | M1 | todo | `tipsSeen: ask`; "Got it" |
+| Tip "right-click to tuck" shows once on the first open island | M1 | todo | `tipsSeen: tuck` |
+| Tip "drag a file out of the shelf" shows once with the first file | M2 | todo | `tipsSeen: drop` |
+| Undo bar after clearing the clipboard list, the shelf, a file, a note, a to-do | M2 | todo | actions run after a few seconds unless undone |
+| Resting chips: time, battery, CPU, RAM, next prayer left and right of Pip | M2 | todo | the island widens to fit |
+| Resting chip from a connector (`widget:plugin/widget`) | M4 | todo | |
+| Battery chip is red when 15% or less, green when charging | M2 | todo | |
+| A red muted-mic icon shows on the resting and medium island while the mic is muted | M2 | todo | |
+| Living skin: embers glow while the CPU works hard (over 70%) | M5 | todo | `island.skins` |
+| Living skin: frost when the PC idles (CPU 3% or less) | M5 | todo | |
+| Living skin: spider web at night (23:00 to 05:00) | M5 | todo | |
+| Living skin: vines after 8+ hours since the first start today | M5 | todo | grow to full at 12 hours |
+| Skins draw only on the resting island and hold still when nothing moves | M5 | todo | |
+| Album colour on the island's rim while music plays | M2 | todo | from the cover |
+| Test scenes: resting, working, ask, question, plan, reply, done, error, open, split, tucked | M1 | todo | Settings → Advanced → Test mode and `--scene=` |
+| Test scenes: nine Pip moods (curious, focused, alert, happy, love, sleepy, dizzy, grumpy, dancing, sad) | M1 | todo | happy adds confetti, love adds hearts |
+| Test scenes: music, music plus agent, focus, drop, strip, activity, hello, bye, jelly | M2 | todo | |
+| Test scenes: pages home, music, files, phone, clipboard, notes, focus, widgets, Pip's chat | M2 | todo | |
+| Reduced motion: all springs and particles are skipped, state changes snap | M1 | todo | `motion.mode` system, full, reduced |
+| Motion speed 0.5×–2× | M5 | todo | `motion.speed` |
+
+### Pip
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Pip is drawn with all 11 moods: idle, curious, focused, alert, happy, love, sleepy, dizzy, grumpy, dancing, sad | M0 | done | |
+| The 7 built-in outfits are drawn: glasses, cap, headphones, crown, witch hat, Santa hat, party hat | M0 | done | |
+| Pip blinks every 2–6 s, sometimes a wink (about 1 in 6) | M0 | done | not while tucked |
+| Pip's eyes take the colour of what the agent does (ready, working, done, stopped, needs you) | M1 | todo | idle uses the muted visor colour |
+| Mood: focused while an agent works | M1 | todo | |
+| Mood: asks you (alert) when an agent needs you | M1 | todo | |
+| Mood: sad when a session stopped with an error | M1 | todo | |
+| Mood: worried (alert) for about 4 s when a CLI passes 80% or 95% | M1 | todo | |
+| Mood: happy plus confetti when a task finishes (confetti after tasks over 2 minutes) | M1 | todo | also after a focus round or when you return |
+| Mood: love plus hearts when you answer or reply from the island | M1 | todo | not for Deny |
+| Mood: curious, eyes follow the mouse, when you point at the island | M1 | todo | `pip.followMouse` |
+| Mood: dancing while music plays on the PC | M2 | todo | |
+| Mood: sleepy after no mouse or keyboard for `sleepAfterMinutes` (default 10, 1–240) | M1 | todo | he wakes happy when you return |
+| Mood: grumpy at 3 pokes within 3 s, dizzy at 6 | M1 | todo | |
+| Mood priority: pokes, love, happy, worried, then agent state, then music, hover, sleep | M1 | todo | same order as `moodFor` |
+| Eyes follow the mouse near the island | M1 | todo | clamped, smooth |
+| Pip sits in the top right when open, shifts per mode | M1 | todo | pages keep room for him |
+| Pip shrinks a little and sits lower when wearing a hat in a small island | M1 | todo | |
+| Pip squashes with the jelly kick | M0 | done | |
+| Focus timer ring around Pip that empties as time passes | M2 | todo | not drawn when open |
+| Chirps (no words): hello, bye, done, question, love, poke, grumpy, dizzy, achievement | M1 | todo | off with `features.sound` |
+| Outfit unlocks: glasses 10, cap 25, headphones 50, crown 100 finished tasks | M5 | todo | |
+| Seasonal outfits worn by themselves (`outfit: auto`): witch Oct 24 to 31, Santa Dec 1 to 26, party Dec 31 to Jan 1 | M5 | todo | |
+| Your own outfits: an SVG in the outfits folder sits on his head | M5 | todo | |
+| Outfit menu: auto, none, built-ins you earned or are in season, your own | M5 | todo | |
+| Pip's look: theme colours, lavender, cream, graphite, or custom body and visor | M5 | todo | `pip.look`, `body`, `visor` |
+| Pip's name (1–24 characters) used in all strings | M5 | todo | `{pip}`, `{name}` placeholders |
+| Tasks counter "N tasks done together" | M5 | todo | |
+| Achievements: First task, 10, 25, 50, 100 tasks, Night owl, Quick one, Marathon | M5 | todo | a notification and confetti plus hearts when earned |
+| Pip gallery window shows every mood and outfit large | M5 | todo | replaces the localhost dev page |
+| Pip's pet-style app icons: lavender, cream, graphite | M5 | todo | tray and windows icon |
+
+---
+
+## Agents
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Agent hub on 127.0.0.1:47911 with a token; wrong or missing token gets 403 | M1 | todo | own token and markers (`pebble-native`) |
+| Hub routes: `/hook`, `/status`, `/window`, `/notify`, `/ask` | M1 | todo | |
+| One executable: `PebbleNative.exe hook ...`, `mcp`, and the `pebble` CLI | M1 | todo | replaces `pebble-native.exe` and the Node scripts |
+| On start, connects every agent found on this PC (Claude Code always) | M1 | todo | |
+| Switch an agent off in Settings: Pebble is taken out of it and stays off | M1 | todo | |
+| Backup of each config file once (`*.pebble-backup`) | M1 | todo | |
+| Your own entries are never touched; a config that is not valid JSON is never written | M1 | todo | |
+| Removing Pebble takes its hooks out of every agent and shell | M1 | todo | also on uninstall |
+| Hooks check that Pebble is still there and quietly do nothing when it is gone | M1 | todo | |
+| Claude Code: HTTP hooks in `~/.claude/settings.json` | M1 | todo | |
+| Claude Code: `PermissionRequest` held open until you answer; the terminal prompt stays usable; first answer wins | M1 | todo | |
+| Claude Code: your own status line keeps working, wrapped inside Pebble's and restored on removal | M1 | todo | |
+| Claude Code: usage ring, context and model from the status line | M1 | todo | no ring when your own status line is in use |
+| Claude Code: reply after it stopped by an `asyncRewake` Stop hook (text wakes Claude) | M1 | todo | `hook reply` |
+| Claude Code: `hook window` for jump to terminal | M1 | todo | |
+| Claude Code inside the Claude desktop app is followed too | M1 | todo | |
+| Option "Answer Claude Code's permission questions on the island" | M1 | todo | `agents.claude.answerPermissions` |
+| Codex: curl hooks in `~/.codex/hooks.json`; prompt, steps, done, usage from session files | M1 | todo | asks in its own UI |
+| Gemini CLI: `hook relay` in `~/.gemini/settings.json`; prompt, steps, diff, answer, needs you | M1 | todo | |
+| Cursor (editor agent and `cursor-agent`): `hook relay` in `~/.cursor/hooks.json`; prompt, commands, edits, answer | M1 | todo | observing hooks only |
+| OpenCode: plugin file `~/.config/opencode/plugins/pebble.js`; prompt, steps, answer, model, needs you | M1 | todo | |
+| Aider: `notifications-command` in `~/.aider.conf.yml` ("Aider is waiting for you"); your own entry wins | M1 | todo | |
+| DeepSeek Harness: reads session logs in `~/.dsh/sessions`; nothing installed | M1 | todo | prompt, steps, answer, needs you, errors, tokens |
+| Any MCP agent: `PebbleNative.exe mcp` with tools `notify` and `ask_user` | M1 | todo | `claude mcp add pebble ...` |
+| Island names the model provider ("Claude Code · DeepSeek · deepseek-chat") from the model name | M1 | todo | |
+| Gemini, Cursor, OpenCode, Codex questions stay in their own UI; the island says they wait with Jump to terminal | M1 | todo | |
+| Background sessions (`claude agents --json`) listed, marked "background", with "Open in a terminal" | M1 | todo | reply is copied and a notification explains |
+| Session model: steps (read, edit, run, search, web, task), files, diff, answer message, prompt, model, context | M1 | todo | reducer ported with its tests |
+| Terminals: lines added to Windows PowerShell, PowerShell 7 and Git Bash between `# >>> pebble >>>` markers | M1 | todo | opens in new terminals |
+| Commands that ran at least `terminals.minSeconds` (default 10) tell you when they end; red on failure | M1 | todo | |
+| VS Code / Cursor extension link shows the exact terminal tab | M1 | todo | `extensions/vscode` |
+| Jump to terminal brings the agent's window forward | M1 | todo | |
+| Windows notification when an agent needs you (only when the island is out of sight, or after 20 s unanswered) | M1 | todo | `notify.asks` |
+| Windows notification when an agent is done ("{agent} is done · {project}") | M1 | todo | "{n} agents are done" when several |
+| Windows notification "A plan is ready for you" | M1 | todo | |
+| Hub queues several waiting questions: "1 of N waiting" | M1 | todo | |
+| Hidden sessions: "Hide from island" only hides, the agent keeps running | M1 | todo | |
+
+### Agents page and answering
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| One tab per session with a status mark; empty state "No agent sessions yet" | M1 | todo | |
+| Session left side: status, live timer, prompt, steps summary ("read 3, edited 2..."), last 6 steps | M1 | todo | current step pulses |
+| Session right side: the code diff (red out, green in) while running | M1 | todo | |
+| Session right side: the agent's answer once done, else the detail or "Waiting for the next step..." | M1 | todo | |
+| Suggested next step: buttons that answer with their words | M1 | todo | |
+| Reply box after it stopped: Enter sends, Shift+Enter makes a new line; the text is typed into the terminal | M1 | todo | |
+| Footer: usage ring with "session N% · week N%", or tokens for Codex and DeepSeek Harness | M1 | todo | |
+| Footer: context %, agent name, background, provider, model | M1 | todo | |
+| Footer: Jump to terminal and Hide from island | M1 | todo | |
+| "Done" and "stopped" count as seen once you look at them | M1 | todo | |
+| History tab: last 40 finished turns (project, agent, duration, files, age, prompt, first result line) | M1 | todo | `history.json`; Settings → Advanced → Clear history |
+| Usage tab: every limit of every CLI (5-hour session, week, other weekly, spend limit, tokens) with a bar and the reset time | M1 | todo | a dot on the tab from 75% |
+| Usage tab: "sign-in expired" note when Claude's token cannot be renewed | M1 | todo | |
+| Claude plan usage: asks Anthropic every 5 minutes with Claude Code's sign-in (`~/.claude/.credentials.json`) | M1 | todo | `agents.claude.planUsage`, off by default |
+| Claude plan usage renews an expired sign-in and writes the new tokens back to the same file | M1 | todo | tokens go only to Anthropic |
+| Codex usage from its session files; DeepSeek Harness tokens from its logs | M1 | todo | |
+| Usage alerts at 75%, 90% and when reached: notification, peek and a worried Pip | M1 | todo | `features.usageAlerts`; session, week, spend |
+| Permission card: "{project} wants to use {tool}" with the summary of the change | M1 | todo | |
+| Permission buttons: Allow, Always allow (when offered), Deny | M1 | todo | risky tools are not highlighted as the likely choice |
+| Question card: pick options (single or multi-select) or type your own answer; Send answer | M1 | todo | answers go in `updatedInput.answers` |
+| Plan card: Markdown plan, Approve plan, Send feedback, Keep planning | M1 | todo | feedback text optional |
+| Compact ask card answers a one-question, up to three options question in place, plus "Other..." | M1 | todo | recommended option highlighted |
+| Tab and Enter answer from the keyboard; Esc leaves it waiting | M1 | todo | |
+| Ctrl+Alt+Y allows the newest waiting permission or approves a plan, from any app | M1 | todo | `allowShortcut`; shown on the button |
+| Ctrl+Alt+N denies it or keeps it planning, from any app | M1 | todo | `denyShortcut`; questions with choices still need a click |
+| Pending question while a full-screen game runs: only the thin line shows; answer by pointing at it | M4 | todo | gone again after |
+| Today with your agents on Home: tasks done, time worked, files changed, share of each CLI's week used today | M2 | todo | `today.json`; yesterday's until today has something |
+| `pebble notify` shows a message on the island plus a Windows notification | M1 | todo | `--title`, `--kind error` |
+| `pebble ask` waits for your answer and prints it; exit 1 unanswered, 2 when Pebble is off | M1 | todo | `--options Yes,No` |
+
+---
+
+## Home and quick controls
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Large clock and long date | M2 | todo | |
+| Wi-Fi and Bluetooth switches; right-click opens Windows' own lists | M2 | todo | |
+| Settings gear on Home | M2 | todo | |
+| "Update to {version}" button when an update is ready | M6 | todo | |
+| Tile per page: Agents (working count, or all done, or quiet) | M2 | todo | |
+| Tile: Music (cover, title, artist) with its own play and pause button | M2 | todo | "Nothing playing" otherwise |
+| Tile: Focus (time left, paused, or "Start a timer") | M2 | todo | |
+| Tile: Files ("N on the shelf", or "Empty" and a drop hint) | M2 | todo | always the same place |
+| Up to four connector cards under the tiles | M4 | todo | |
+| Accessory batteries row, lowest first, with a bar; low in red; charging bolt | M4 | todo | |
+| One-line day: next prayer, top app today, glasses of water | M2 | todo | each only when present |
+| To-do line: "Tasks today n/m done" and the next task with its time; click goes to Notes | M2 | todo | |
+| Quick control: system volume slider | M2 | todo | |
+| Quick control: mute and unmute | M2 | todo | |
+| Quick control: microphone mute for every app | M2 | todo | |
+| Quick control: power mode Efficiency, Balanced, Performance | M2 | todo | |
+| Quick control: CPU and memory readings | M2 | todo | |
+
+---
+
+## Music
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Now playing from Windows media controls: Spotify, a browser, any player | M2 | todo | |
+| Cover, title, artist | M2 | todo | |
+| Wavy, seekable progress bar | M2 | todo | position extrapolated between updates |
+| Previous, play or pause, next | M2 | todo | disabled when the player cannot |
+| Volume slider (system volume) | M2 | todo | |
+| Player and Lyrics views | M2 | todo | |
+| Timed lyrics from LRCLIB; only title, artist, album and length are sent | M2 | todo | `music.lyrics` |
+| The island shows the line being sung | M2 | todo | |
+| Real sound wave in the island from the audio level | M2 | todo | |
+| Apps: each app's own volume and mute (like Windows' volume mixer) | M2 | todo | "No app is playing sound" empty state |
+| Music on and off | M2 | todo | `music.enabled` |
+| Island moves an agent to the split pill while music shows | M2 | todo | |
+| Music pauses at prayer time when set | M2 | todo | `prayer.pauseMusic` |
+| Empty state "Nothing is playing. Start music in any app" | M2 | todo | |
+
+---
+
+## Files and snips
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Drop files from Explorer on the island to keep them on the shelf | M2 | todo | works while the island is resting or medium |
+| Drag a file from the shelf into any app | M2 | todo | OLE drag-out |
+| Click a shelf file to open it; Enter on the keyboard | M2 | todo | |
+| Show in folder and Remove from shelf per file | M2 | todo | |
+| Clear all with undo | M2 | todo | |
+| Empty drop zone "Drop files here" with its hint | M2 | todo | |
+| Snip: Windows' snipping overlay; the snip lands on the shelf (Pictures\Pebble) | M2 | todo | |
+| Snip: the text OCR reads goes to the clipboard list | M2 | todo | Windows OCR |
+| Phone button on the Files page | M6 | todo | see "Phone drop" |
+
+---
+
+## Clipboard
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Last 25 copied texts and pictures, in memory only, never on disk | M2 | todo | |
+| Click an item to copy it again ("Copied" shows briefly) | M2 | todo | |
+| Pin an item to keep it at the top; unpin | M2 | todo | |
+| Remove one item, with undo | M2 | todo | |
+| Clear the list, with undo | M2 | todo | |
+| Filter: All, Text, Pictures | M2 | todo | |
+| Pictures shown with a thumbnail and size | M2 | todo | |
+| Copies marked private by password managers are skipped | M2 | todo | exclusion formats |
+| Keys and tokens show only their ends | M2 | todo | |
+| Each item shows its age | M2 | todo | |
+| Off state: "Clipboard history is off" with an Open Settings button | M2 | todo | `clipboard.enabled` |
+| Empty state explains it | M2 | todo | |
+
+---
+
+## Notes and to-dos
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Notes list with the first line as title ("Empty note" when blank) | M2 | todo | |
+| Note editor saved as you type to `notes.json` | M2 | todo | |
+| New note and Delete note, with undo | M2 | todo | |
+| Notes and To-do switch; To-do shows "done/total" | M2 | todo | |
+| Add a task (up to 300 characters) with an optional time | M2 | todo | |
+| Daily repeat for a task | M2 | todo | |
+| Tick a task done; delete with undo | M2 | todo | |
+| Reminder at the due time on the island (Done or In 10 min) | M2 | todo | |
+| Reminder also as a Windows notification | M2 | todo | "A task is due" |
+| Daily tasks come back the next day | M2 | todo | |
+| Empty states for notes and tasks | M2 | todo | |
+
+---
+
+## Focus and timers
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Focus presets, custom minutes (1–600), Start | M2 | todo | |
+| Pause, resume, stop | M2 | todo | |
+| Round counter "Round n of total" with a long mark; 5 min break, 15 min long break | M2 | todo | |
+| "Round done, well focused!" / "Break over" with "Another round" and "Rounds today" | M2 | todo | |
+| Ring round Pip and the island line show the time | M2 | todo | |
+| Chime and "Focus time is over" notification at the end; Pip cheers | M2 | todo | |
+| Focus sounds rain, deep, waves, made by Pebble; stop on breaks | M2 | todo | `music.focusSound` |
+| Focus guard: while a focus timer runs, opening a listed site or app shows a calm screen | M2 | todo | off by default |
+| Focus guard: screen dims, a circle breathes (4 s in, 4 s out) with Pip blinking in the middle | M2 | todo | |
+| Focus guard: after one breath, "Go back" (window minimised) or "Open {site} anyway" | M2 | todo | Esc goes back |
+| Focus guard: "Open anyway" is left alone for `snoozeMinutes` (default 5, 1–120) | M2 | todo | |
+| Focus guard: sites list, a word in a browser tab title or a program name | M2 | todo | default youtube, tiktok, instagram, reddit, netflix, twitch, facebook |
+| Named timers from Pip's page: "timer 10m pasta" counts down on the island | M2 | todo | |
+| Timer end: peek "Time's up", chime and Windows notification | M2 | todo | |
+| "timers" lists running timers with Stop | M2 | todo | |
+
+---
+
+## Wellness and prayer
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Drink-water reminder every N minutes (15–240, default 60) within your hours | M2 | todo | off by default |
+| Stand-up reminder after N minutes of sitting (15–180, default 45) | M2 | todo | |
+| Hours window From and To (default 9 to 21) | M2 | todo | |
+| Time away from the PC counts as a break; never while away | M2 | todo | |
+| Water reminder buttons Drank and Later; "Water today: n" on Home | M2 | todo | |
+| Prayer times worked out on this PC (adhan port) from your city | M2 | todo | tests ported |
+| 12 calculation methods | M2 | todo | Muslim World League, Egyptian, Karachi, Umm al-Qura, Dubai, Moonsighting, ISNA, Kuwait, Qatar, Singapore, Tehran, Diyanet |
+| Asr: Standard or Hanafi | M2 | todo | |
+| City lookup with Find (only the name goes to Open-Meteo), stores lat and lng | M2 | todo | Weather connector uses it too |
+| Next prayer on Home and as a resting chip | M2 | todo | |
+| At each prayer: a peek "It's time to pray", a chime, and a notification "Prayer time in {city}" | M2 | todo | `prayer.notify` |
+| Pause music at prayer time | M2 | todo | |
+| Prayer times recalculated after waking from sleep | M2 | todo | |
+| Screen time: how long each app is in front today, counted on this PC only, only while you are there | M2 | todo | `screentime.json`, today only |
+| Screen time: a game full screen still counts | M2 | todo | |
+| Top app today on Home with its tooltip listing the others | M2 | todo | `screenTime.enabled` |
+
+---
+
+## Pip's page (chat, instant answers, Look, voices)
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Ctrl+Alt+K opens Pip's page with the box ready to type | M3 | todo | `quickShortcut` |
+| Chat messages with Markdown answers; streaming text | M3 | todo | |
+| "Pip is thinking" dots; Stop button while busy; Clear | M3 | todo | |
+| Empty state with starter buttons (examples, Look at a window, Explain an error, Speak) | M3 | todo | |
+| Enter sends, Shift+Enter new line; Tab asks Pip even with an instant answer | M3 | todo | |
+| Provider: Free AI (Pollinations, no key), the default | M3 | todo | |
+| Provider: Claude Code (your plan), run in an empty folder with Pebble's hooks off | M3 | todo | |
+| Provider: Codex (your ChatGPT login) | M3 | todo | |
+| Provider: Anthropic API, OpenAI API, Gemini API, DeepSeek API with your key | M3 | todo | |
+| Model list fetched from the provider; "Default (model)" | M3 | todo | `chat.model` |
+| API keys kept encrypted (DPAPI) in `keys.secrets`, sent only to that provider | M3 | todo | storage comes from M0 core; the Pip's chat key fields land in M3 |
+| "Needs a key for {provider}" with Open Settings | M3 | todo | |
+| Sign in for the `claude` and `codex` commands; `/login` in the box opens it | M3 | todo | the Claude desktop app's sign-in does not count |
+| Conversation kept in memory only | M3 | todo | |
+| Look: Ctrl+Alt+B shows Pip the window under the mouse | M3 | todo | `buddyShortcut` |
+| Look: the eye button lists windows to pick from | M3 | todo | |
+| Look: Pip gets the picture and the OCR text with your next message; DeepSeek gets text only | M3 | todo | |
+| Look: "Pip sees {title}" chip with remove | M3 | todo | |
+| Look: suggestion chip per app (page, code, error, text, sheet, any) | M3 | todo | by process name |
+| Look: screenshots in `chat` folder, deleted with Clear | M3 | todo | |
+| Look: failure notification "Pip could not look" | M3 | todo | |
+| Voice: Ctrl+Alt+Space or the mic starts Windows voice typing in the box | M3 | todo | `voiceShortcut` |
+| Read aloud: speaker on each answer; stop reading | M3 | todo | |
+| Read answers aloud automatically | M3 | todo | `chat.readAloud` |
+| Voices: Windows voices, each answer read in its own language | M3 | todo | |
+| Voices: Natural (Piper) engine, 22 MB, downloaded once, checked | M3 | todo | `chat.voice: natural` |
+| Voices: each language's voice (about 60 MB) downloaded on first use, with a notification | M3 | todo | |
+| Voices: download failure message and Try again; Windows voices read meanwhile | M3 | todo | |
+| Voices: "Could not read it aloud" when no voice exists | M3 | todo | |
+| Instant: sums and percentages ("what's 15% of 80"), brackets, sqrt sin cos tan log ln abs round floor ceil pi e, `^` | M3 | todo | |
+| Instant: unit conversion (length, mass, volume, data, time, speed, temperature) | M3 | todo | "how many miles is 5 km" |
+| Instant: currency conversion with today's rates (Frankfurter), money words and signs | M3 | todo | "Getting today's exchange rates..." |
+| Instant: time in another city ("what time is it in Tokyo", "9am tokyo in hebron") | M3 | todo | |
+| Instant: translate ("translate good morning to French") via the chat provider | M3 | todo | `quick.translateTo`, `auto` for Arabic and English into each other |
+| Instant: timers from words ("set a timer for 10 minutes for tea", "remind me in 5 min", `timer 10m pasta`) | M3 | todo | 1 s to 7 days |
+| Instant: `timers` lists and stops timers | M3 | todo | |
+| Instant: colours (`#53e4ff`, `rgb(...)`, `hsl(...)`) shown in the other two forms | M3 | todo | |
+| Instant: `pick` reads the colour under the mouse | M3 | todo | |
+| Instant: clipboard tools json, minify, upper, lower, title, camel, snake, kebab, base64, unbase64, url, unurl, trim, count | M3 | todo | `quick.tools` |
+| Instant: hashes sha1, sha256, sha512 of what you copied | M3 | todo | |
+| Instant: `uuid`, `now` and `timestamp` (Unix time) | M3 | todo | |
+| Instant: `explain this` and `summarize this` send what you copied to the chat provider | M3 | todo | `quick.copyToAi`; only on Enter; shows the character count |
+| Instant: "Copy some text first" hint when a tool has nothing to work on | M3 | todo | |
+| Instant: `ask ...` and polite openings ("hey pip, please", "can you") | M3 | todo | |
+| Instant answer row shows the result; Enter copies it | M3 | todo | "Enter copies", "Copied" |
+| Anything else goes to Pip as a message | M3 | todo | |
+| Instant: Arabic phrases (for example the Arabic words for timer, explain, summarize, ask, colour) | Later | todo | with Arabic |
+| Fix in Word | M6 | todo | see "Fix in Word" |
+
+---
+
+## Connectors and widgets
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Connector host: enable and disable each, status On, Off, Needs attention, Starting | M4 | todo | |
+| Settings fields per connector (text, list, number, choice) with "needed" marks | M4 | todo | |
+| Secret fields move into DPAPI storage on save; the file then says `(saved encrypted)` | M4 | todo | Replace and Remove buttons |
+| `connectors.json` for settings and keys; "Edit connectors.json" | M4 | todo | |
+| Schedules per connector (every 15 s to 1 h) | M4 | todo | |
+| Widget kinds: card, chip, activity; tones ok, warn, info | M4 | todo | |
+| Widget with a link opens it; card is disabled without one | M4 | todo | |
+| Cards on Home (up to four) and on the Widgets page | M4 | todo | |
+| Chips beside Pip on the resting island | M4 | todo | |
+| Live activity takes the medium island while it lasts | M4 | todo | |
+| Widgets page: empty state listing what to switch on, "Fix in Settings" for a problem | M4 | todo | |
+| Connector notifications switch (Settings → General → Which notifications) | M4 | todo | `notify.connectors` |
+| Connectors pause when the island is tucked, you are away, a game runs, or on battery; refresh once on waking | M4 | todo | |
+| Webhook address copy button | M4 | todo | |
+| "Find values" picker: lists values found at an address, with a filter and "watching: value" | M4 | todo | |
+| GitHub: needs a token; reviews waiting for you | M4 | todo | notification "Review requested" |
+| GitHub: unread notifications; chip "N reviews · M unread" | M4 | todo | |
+| GitHub: open PRs' CI as a live activity (checks done of all, a look every 30 s), then passed or failed | M4 | todo | notifications "CI passed", "CI failed" |
+| GitHub: card on Home | M4 | todo | |
+| Weather: Open-Meteo, city (or your prayer city when blank), celsius or fahrenheit | M4 | todo | |
+| Weather: chip with icon and temperature, card, "Rain in the next hour" | M4 | todo | notification "Rain is coming" once |
+| Calendar: secret iCal link (encrypted); next event card and chip | M4 | todo | |
+| Calendar: reminder N minutes before | M4 | todo | `remindMinutes` |
+| Calendar Join: two minutes before an online meeting (Teams, Zoom, Meet, Webex) a Join activity shows until ten minutes in | M4 | todo | |
+| Live scores: team and ESPN league code; your match live in the island (score and minute) | M4 | todo | notification "Goal!" per goal; unofficial endpoint |
+| News feeds: RSS and Atom addresses; card with newest items | M4 | todo | notification for new items (up to 3) |
+| Watch a value: address, Find values, label, how often (30s, 5m, 1h) | M4 | todo | |
+| Watch a value: chip and card; notification on change, or only above or below your limits | M4 | todo | price alert |
+| Countdowns: "Name: 2026-12-31" with optional time; nearest as chip, all on a card | M4 | todo | notification on the day |
+| Local servers: ports (3000, 5173, 8080, 4200, 8000 or yours) as a chip and a card you click to open | M4 | todo | notification when one stops |
+| DeepSeek balance: API key; chip and card; warns below a limit | M4 | todo | |
+| Webhook inbox: local address; POST `{"title","text","progress","link"}` | M4 | todo | notification, or a live activity with progress |
+| Windows apps: words like `zoom`, `teams: meeting`, `obs64`; activity with how long it has been open | M4 | todo | from window titles; not in ROADMAP's list of 10, but in `plugins/apps` |
+| Third-party JS connectors, plugins folder, `docs/PLUGINS.md` SDK | Later | n/a | not supported in Native by decision; documented |
+| "Add your own connector (plugins folder)..." button | Later | n/a | same decision |
+| Permission prompt when a added connector's permissions change | Later | n/a | same decision |
+| Connector process sandbox and shared process for built-ins | Later | n/a | built-ins run in Native's own tokio runtime |
+
+---
+
+## PC (game strip, batteries, peeks, rest levels)
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Game mode: hide while something runs full screen on the island's screen | M4 | todo | `island.gameMode`, default on |
+| Full-screen detection per display | M4 | todo | |
+| Game strip: a slim line over a full-screen game or video, clicks go to the game | M4 | todo | `island.gameStrip`, off by default |
+| Game strip: Ctrl+Alt+G switches it on or off from anywhere | M4 | todo | `stripShortcut` |
+| Game strip items: time, CPU, CPU temperature, memory, GPU, GPU temperature, your agents, the song | M4 | todo | default time, cpu, gpu, gpuTemp, ram |
+| Game strip: choose and reorder items with arrows | M4 | todo | `strip.items` |
+| Game strip: a reading the PC doesn't give is left out; CPU temperature only on PCs that report it | M4 | todo | |
+| Game strip: width grows with what it shows (max 640, height 24) | M4 | todo | |
+| Game strip: note that frames per second are not shown | M4 | todo | needs admin tracing |
+| GPU usage as Task Manager reads it | M4 | todo | performance counters |
+| GPU temperature from the driver (WDDM 2.4+) | M4 | todo | |
+| CPU temperature from an ACPI thermal zone, only believable values (30 to 110 degrees) | M4 | todo | |
+| CPU and memory use readings | M2 | todo | |
+| Accessory batteries: Bluetooth devices that report a battery (mice, keyboards, headphones) | M4 | todo | |
+| Accessory batteries: game controllers (Xbox and others) | M4 | todo | |
+| Accessory batteries: Razer wireless devices through the receiver | M4 | todo | HID feature report |
+| Accessory batteries: Logitech wireless devices | M4 | todo | named in ROADMAP; the 0.5.3 settings text lists Bluetooth, Xbox, Razer, Logitech |
+| Battery peek when an accessory connects, and when it runs low or critical | M4 | todo | `BATTERY_LOW` threshold; notification "{name}: battery almost empty" |
+| Peek: charger connected, with battery level ring | M4 | todo | |
+| Peek: sound device changed ("Sound plays here now") | M4 | todo | |
+| Peek: Caps Lock on or off | M4 | todo | |
+| Peek: keyboard language changed | M4 | todo | language shown in your language |
+| Peek: system mute and unmute | M4 | todo | |
+| Peek: microphone muted or on (every app) | M4 | todo | |
+| Peek: network offline and back online | M4 | todo | |
+| Peek: update ready | M6 | todo | "Restart from Home to update" |
+| Peek: usage warning ("{agent}: N% used", "limit reached") | M1 | todo | |
+| Peek: prayer time, timer done, disk almost full | M4 | todo | |
+| Peeks switch (Settings → General → Notifications) | M4 | todo | `features.peeks` |
+| Peeks are skipped in test scenes | M4 | todo | |
+| Disk space: peek and notification when the Windows drive is under 8% or 5 GB free, at most once a day | M4 | todo | |
+| Mic mute shortcut Ctrl+Alt+M mutes the microphone for every app | M2 | todo | `micShortcut` |
+| Wi-Fi and Bluetooth switches (radios) | M2 | todo | |
+| Power mode read and set | M2 | todo | |
+| Rest level: tucked pauses everything except agents; a question brings the island back | M4 | todo | |
+| Rest level: away (as long as Pip takes to fall asleep) or a full-screen game pauses the same, except music | M4 | todo | `features.rest.away`, `games` |
+| Rest level: on battery pauses connectors and PC readings | M4 | todo | `features.rest.battery` |
+| Coming back wakes everything within a few seconds | M4 | todo | |
+| Resting uses about 0% CPU; tucked about 0.1% | M7 | todo | budget check |
+| Keyboard layout, Caps Lock and mute readings from Windows | M4 | todo | |
+
+---
+
+## Settings (per tab)
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| `settings.json` with the same JSON shape; only differences from defaults are stored | M0 | done | zod schema ported with its limits |
+| Validation of every field; a broken edit is logged and ignored | M0 | done | |
+| Settings file is watched; changes apply the moment you save | M0 | done | |
+| Built-in themes: default, black, graphite, midnight, mist (light), high contrast | M0 | done | `themes/*.json` reused |
+| Custom theme file `custom.json` and your own `themes/*.json` | M0 | done | |
+| Theme `auto` follows Windows: Default when dark, Mist when light | M5 | todo | |
+| Settings window with section list on the left | M5 | todo | tabs below |
+| Settings search (Ctrl+F) with "Nothing found" and results list | M5 | todo | |
+| "Not saved: {error}" message when a change fails | M5 | todo | |
+| Open Settings on a tab from the island (Fix in Settings, Open Settings) | M5 | todo | |
+| General: language (English only for now) | M5 | todo | "more languages come with updates" |
+| General: Start with Windows | M5 | todo | `startWithWindows` |
+| General: shortcut pickers for open or close, tuck, buddy, voice, quick (Pip's page), game strip, allow, deny, mic mute | M5 | todo | "Press keys..." capture; Esc cancels, Backspace clears |
+| General: "Taken by another app: pick other keys" | M5 | todo | |
+| General: back to the default keys | M5 | todo | |
+| General: show the welcome tour again | M5 | todo | |
+| General: show the tips again | M5 | todo | |
+| General: updates on or off, version, status text, Check now, Restart to update | M6 | todo | |
+| General: Windows notifications switch, sounds switch, "Keep done on the island for" seconds | M5 | todo | |
+| General: which notifications (agent needs you, agent done, connectors, focus and drops and outfits) | M5 | todo | `notify.*` |
+| General: peeks switch; accessory batteries switch | M5 | todo | |
+| General: warn me as a CLI nears its limit | M5 | todo | `usageAlerts` |
+| General: Rest when (away, games, battery) | M5 | todo | |
+| Island: shape notch or floating pill | M5 | todo | |
+| Island: opens on hover or click | M5 | todo | |
+| Island: screen picker | M5 | todo | |
+| Island: position left, middle, right | M5 | todo | |
+| Island: hide while something is full screen (game mode) | M5 | todo | |
+| Island: game strip switch with its hint | M5 | todo | |
+| Island: see-through | M5 | todo | |
+| Island: living skins switch | M5 | todo | |
+| Island: compact detailed or minimal | M5 | todo | |
+| Island: resting chips left and right (none, time, battery, CPU, RAM, next prayer, connector chips) | M5 | todo | |
+| Island: pages to show | M5 | todo | |
+| Island: sizes (resting, width with news, asking, open, gap from top) with ranges and "Back to the default sizes" | M5 | todo | |
+| Appearance: theme picker (Auto, Default, Black, Graphite, Midnight, Mist, High contrast, Custom, your own) | M5 | todo | |
+| Appearance: Customize colours with live preview (background, text, quiet text, accent, ready, working, done, error, needs you, corner roundness) | M5 | todo | starts from the theme in use |
+| Appearance: "You are using your own colours (Custom)" and "Back to the default theme" | M5 | todo | |
+| Appearance: Open themes folder | M5 | todo | |
+| Appearance: Motion Follow Windows, Full, Reduced | M5 | todo | |
+| Appearance: app icon lavender, cream, graphite | M5 | todo | tray and Native's windows |
+| Pip: look (theme, lavender, cream, graphite, your own body and visor) with a live sample | M5 | todo | |
+| Pip: name, outfit menu, add your own outfit (SVG), tasks done count | M5 | todo | |
+| Pip: eyes follow my mouse; falls asleep after N minutes | M5 | todo | |
+| Agents: a switch per agent with connected, found on this PC, not found | M5 | todo | |
+| Agents: Claude's plan limits from your sign-in switch with explanation | M5 | todo | |
+| Agents: Terminals switches per shell, "opens in new terminals", minimum seconds | M5 | todo | |
+| Pip's chat: who answers (provider), hint about the free AI, model picker | M5 | todo | |
+| Pip's chat: read answers aloud, voice Natural or Windows with download status | M5 | todo | |
+| Pip's chat: API keys per provider (Saved or Not set, replace, remove) | M5 | todo | |
+| Pip's chat: Chat apps (experimental) with warning, extension folder, pairing key, port, desktop apps | M6 | todo | see "Chat apps bridge" |
+| Pip's chat: instant answers (translate into, clipboard tools, explain and summarize) | M5 | todo | |
+| Extras: Music, song lyrics, clipboard history, screen time switches | M5 | todo | |
+| Extras: focus sound picker | M5 | todo | |
+| Extras: Focus guard (switch, sites one per line, "Open anyway" lasts) | M5 | todo | |
+| Game strip tab: shortcut note, items with arrows, per-item hints, fps note | M5 | todo | |
+| Reminders tab: water (every N min), stand up (after N min), hours From and To | M5 | todo | |
+| Reminders tab: prayer (show, city and Find, method, Asr, notify, pause music) | M5 | todo | |
+| Connectors tab: list with On or Off, fields, Find values, Copy webhook address, Edit connectors.json | M5 | todo | connectors themselves M4 |
+| Advanced: Test mode scene picker and "Off (real sessions)" | M5 | todo | |
+| Advanced: port for agents (47911) with restart note | M5 | todo | `server.port` 1024–65535 |
+| Advanced: Edit settings.json, Open log, Clear history, Restart, Quit | M5 | todo | |
+| Advanced: Report a bug link | M5 | todo | |
+| Advanced: Diagnostics (Check now, running state, Copy report) | M6 | todo | see App → Diagnostics |
+| What's new tab with the release notes, "latest" tag, every earlier release | M6 | todo | opens after an update |
+| Import from Pebble: settings, notes, to-dos, themes, outfits, history, once | M5 | todo | Native-only |
+| Secrets (API keys, connector keys) encrypted with Windows DPAPI | M0 | todo | core, used from M3 and M4 |
+| Settings window is a normal composited window, with keyboard focus order and screen-reader names | M5 | todo | |
+
+---
+
+## Welcome tour and other windows
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Welcome tour opens on first start (`welcomed`) and via `--welcome` | M5 | todo | |
+| Step 1: "Hi! I live in the island" with a language picker | M5 | todo | |
+| Step 2: which AIs to follow (the found ones switched on; "None found" message) | M5 | todo | |
+| Step 3: terminals, "tell me when a long command finishes" | M5 | todo | |
+| Step 4: try open, close and tuck on the real island, with a small demo and a tick per step | M5 | todo | text adapts to hover or click; Pause the demo |
+| Step 5: theme (Auto, Default, Mist), water, stand up, screen time, prayer times | M5 | todo | |
+| Step 6: "All set" with Pip's name field | M5 | todo | Pip happy |
+| Tour: Next, Back, Skip, Start, "Step n of N" dots | M5 | todo | headings take focus on each step |
+| Tour: Pip drawn in the window, mood changes per step | M5 | todo | |
+| Focus guard window | M2 | todo | see "Focus and timers" |
+| Pip gallery window | M5 | todo | |
+| "Phone drop" and other Windows notifications use Pebble Native's app id and a Start menu shortcut | M1 | todo | needed for toasts |
+
+---
+
+## Phone drop
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Phone button on the Files page starts the drop; it runs only while the page is open, at most an hour | M6 | todo | port 47912 |
+| QR code for the phone's camera; random key in the code | M6 | todo | same Wi-Fi |
+| Phone can save what is on the shelf | M6 | todo | |
+| "Send to PC": photos and files land in Downloads and on the shelf | M6 | todo | |
+| Files from the internet are marked so; notification "From your phone" | M6 | todo | |
+| "Your phone is connected" state and "N received" | M6 | todo | |
+| "Stops by itself in N min", Stop button | M6 | todo | |
+| Public network detected: "Make it Private" button | M6 | todo | |
+| Firewall blocks: "Allow Pebble" adds the rule | M6 | todo | |
+| "Not working? Steps to try": Wi-Fi, VPN, Android Chrome, iPhone Chrome, other firewall, router isolation, start again | M6 | todo | seven steps |
+| Port busy and could-not-start notifications that open Diagnostics | M6 | todo | |
+| Diagnostics check for the phone drop (network profile, firewall rule) | M6 | todo | |
+
+---
+
+## Chat apps bridge
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Browser extension (Chrome and Edge) shows claude.ai, ChatGPT, Gemini, DeepSeek chats as sessions on the Agents page | M6 | todo | same extension, loaded unpacked; Native serves its folder |
+| Extension pairing key and port shown in Settings with Copy key and Open folder | M6 | todo | |
+| You see when an answer is done or asks something, and can reply from the island | M6 | todo | |
+| A reply is typed only into an empty message box and never sent twice by itself | M6 | todo | |
+| Claude and ChatGPT desktop apps followed through UI Automation (beta) | M6 | todo | switches per app |
+| Claude app reply: copied to the clipboard with a notification to paste it | M6 | todo | |
+| Warning about the terms of OpenAI, Anthropic and others; all off until set up | M6 | todo | |
+| Diagnostics line for the browser extension (last heard) | M6 | todo | |
+
+---
+
+## Fix in Word
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Show Pip a Word window (eye or Ctrl+Alt+B); a "Fix in Word" chip appears | M6 | todo | |
+| Pip reads the open document ("Reading the document in Word...") | M6 | todo | |
+| Fixes listed as "find to replace" with a reason; each can be unticked | M6 | todo | |
+| "Put in as tracked changes" applies the ticked ones; accept or reject in Word (Review) | M6 | todo | |
+| "Nothing to fix. Nice writing!" and error states; Close | M6 | todo | |
+
+---
+
+## App (tray, shortcuts, single instance, startup, updater, diagnostics, CLI, MCP)
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Single instance: a second start asks the running one and exits | M0 | done | |
+| Second start opens the island | M0 | todo | |
+| Tray icon | M0 | done | |
+| Tray menu: Open, Report a problem, Quit | M0 | done | |
+| Tray click toggles the island | M1 | todo | |
+| Tray menu: Tucked away (checked), Notifications and Sounds switches | M1 | todo | |
+| Tray menu: Settings... | M5 | todo | |
+| Tray menu: "Restart to update to {version}" on top when ready | M6 | todo | |
+| Tray tooltip says what goes on ("N working", "N needs you", "tucked away") | M1 | todo | |
+| Tray icon follows the chosen app icon | M5 | todo | |
+| Global shortcuts registered, re-registered on change, with taken-by-another-app detection | M1 | todo | nine shortcuts: toggle, tuck, buddy, voice, quick, strip, allow, deny, mic |
+| Command line: `--settings`, `--welcome`, `--quit`, `--scene=name` and `--scene=off` | M1 | todo | |
+| Command line: `--shots` renders every view to PNG | M0 | todo | replaces `--capture` |
+| Start with Windows | M5 | todo | |
+| Installer: per-user NSIS, no admin; uninstall removes hooks from every agent and shell | M0 | todo | |
+| Updater: GitHub pre-releases, ed25519 signed; checks a minute after start and every 6 hours | M6 | todo | |
+| Updater: downloads in the background, installs on restart ("Restart to update" or next quit) | M6 | todo | |
+| Updater UI: status text, percent, Check now, Home button, peek and notification "Pebble Native {version} is ready" | M6 | todo | |
+| Local builds show "no updates" | M6 | todo | |
+| Native detects a running Pebble and says so | M0 | todo | both use the top of the screen and shortcuts |
+| Separate data in `%APPDATA%\Pebble Native`, hub port 47911, own hook token and markers | M0 | todo | |
+| Diagnostics: agent server, phone drop, each native capability (with OCR and UI Automation), each agent, enabled connectors, chat provider, CLIs on PATH, browser extension | M6 | todo | report can be copied; nothing sent |
+| Diagnostics: a self-test of every Windows service (replaces `pebble-native.exe selftest`) | M6 | todo | |
+| Log at `logs/pebble.log` with tokens and keys masked | M0 | done | |
+| Open log, Report a problem links | M0 | done | tray |
+| Strings from `i18n/en.json` with the same keys and placeholders; missing words fall back to English | M0 | done | |
+| Windows toasts with Native's app id; the island makes its own sound | M1 | todo | |
+| Notifications per source honoured (asks, done, connectors, extras); problems with Pebble itself always show | M1 | todo | |
+| Sleep detection from system idle time; wake on resume | M1 | todo | |
+| Display added or removed re-places the island | M6 | todo | |
+| Foreground window, drag position and full-screen watchers | M4 | todo | |
+| Windows services (replace `native/*.cs`): audio and mixer, media, windows, capture, OCR, radios, power mode, sensors, accessory batteries, keyboard layout, Caps Lock, mic mute, speech, dictation, UI Automation, SendInput typing | M2 | todo | M2 to M4 as each feature lands |
+| Hook commands `PebbleNative.exe hook window`, `reply`, `status`, `relay` answer in milliseconds | M1 | todo | |
+| `pebble` CLI on PATH (`notify`, `ask`) | M1 | todo | |
+| MCP server (`PebbleNative.exe mcp`) with `notify` and `ask_user` | M1 | todo | |
+| Browser and VS Code extension packages | M6 | todo | reused unchanged |
+| History file (`history.json`), today's summary (`today.json`), notes, screen time, key and secrets files | M2 | todo | |
+| Electron dev tooling (`npm run dev`, `npm run app`, electron-builder, `app-update.yml`) | Later | n/a | replaced by cargo and the Native installer |
+
+---
+
+## Accessibility
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| UI Automation tree for the island and every window (accesskit) | M7 | todo | names match today's |
+| Screen reader says "{project} is done" and "stopped with an error" (polite) | M7 | todo | |
+| Screen reader announces "{project} needs you: {text}" (alert) | M7 | todo | |
+| Island is a labelled region ("Pebble island") | M7 | todo | |
+| Keyboard only: Tab order, focus rings, arrow keys on the page row, Esc closes | M7 | todo | |
+| Allow and Deny buttons expose their keyboard shortcuts | M7 | todo | |
+| Toggle buttons expose pressed state (Wi-Fi, Bluetooth, mixer mute, filters) | M7 | todo | |
+| Sliders (volume, song position) have names and values | M7 | todo | |
+| Welcome tour headings take focus on each step; dots have a "Step n of N" label | M7 | todo | |
+| Page row shows a "needs attention" label | M7 | todo | |
+| Reduced motion respected everywhere (Windows setting or Settings) | M1 | todo | |
+| High contrast themes follow Windows | M7 | todo | |
+| Narrator pass on island and Settings | M7 | todo | |
+
+---
+
+## Performance budgets
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Program under 15 MB (Piper voices are an optional download) | M7 | todo | CI checks |
+| Memory under 80 MB at rest with the island, hub and connectors running | M7 | todo | |
+| Memory under 150 MB with Settings open | M7 | todo | |
+| CPU at rest: none (frames only when something moves) | M7 | todo | |
+| First frame under 150 ms | M7 | todo | prototype: 84 ms |
+| Frame rate capped at 60 | M1 | todo | |
+| Island uses the software Direct2D target | M0 | todo | avoids the 200 ms device start |
+| Startup and size budgets enforced in CI | M7 | todo | |
+| A week of daily use without leaks or high CPU | M7 | todo | |
+
+---
+
+## Later
+
+| Feature | Milestone | Status | Notes |
+| --- | --- | --- | --- |
+| Arabic language (`ar.json`) | Later | todo | |
+| Right-to-left layouts (Settings, tour, open island pages mirrored) | Later | todo | DirectWrite bidi |
+| Other languages | Later | todo | |
+| Arabic instant-answer phrases | Later | todo | |
+| Language picker with more than English | Later | todo | |
+| Microsoft Store listing (MSIX) | Later | todo | |
+| winget manifests | Later | todo | |
+| Code signing | Later | todo | |
+| Third-party JS connectors | Later | n/a | by decision not supported in Native |

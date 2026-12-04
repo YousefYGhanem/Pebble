@@ -4,14 +4,17 @@
 //   PebbleNative.exe                 start (or tell the running one to open its island)
 //   PebbleNative.exe --quit          quit the running one
 //   PebbleNative.exe --shots <dir>   every view as a PNG, at 2x, for each built-in theme
+//   PebbleNative.exe --field-test    a window with one text field (typing, emoji, IMEs)
 //   PebbleNative.exe --version
 #![windows_subsystem = "windows"]
+mod devtools;
 mod instance;
 mod tray;
 
 use pebble_core::store::{self, Store};
 use pebble_core::{info, warn};
 use pebble_island::view::{self, Island};
+use pebble_ui::a11y::A11y;
 use pebble_ui::gfx::Gfx;
 use pebble_ui::layered::Layered;
 use std::cell::RefCell;
@@ -33,12 +36,50 @@ const T_BLINK: usize = 2;
 const WM_SHOW: u32 = WM_APP + 2;
 /// settings.json or a theme changed on disk
 const WM_SETTINGS: u32 = WM_APP + 3;
+/// a screen reader pressed an item (wparam: its id)
+const WM_A11Y: u32 = WM_APP + 4;
+/// an update is downloaded and verified (the updater thread)
+const WM_UPDATE: u32 = WM_APP + 5;
+/// how often to look for updates
+const UPDATE_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
+
+/// The downloaded, verified update waiting for a restart: (version, installer).
+static UPDATE: std::sync::Mutex<Option<(String, std::path::PathBuf)>> = std::sync::Mutex::new(None);
+
+/// An installed copy (the installer puts it in %LOCALAPPDATA%\Programs\Pebble Native) updates itself; a build run
+/// from the source tree doesn't.
+fn installed() -> bool {
+    let exe = std::env::current_exe().unwrap_or_default();
+    std::env::var_os("LOCALAPPDATA").is_some_and(|l| exe.starts_with(std::path::Path::new(&l).join("Programs").join("Pebble Native")))
+}
+
+/// Looks for a newer pre-release now and then; downloads and verifies it, then tells the window.
+fn watch_updates(hwnd_bits: usize) {
+    let _ = std::thread::Builder::new().name("updates".into()).spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(10)); // let the app settle first
+        match pebble_update::latest(VERSION) {
+            Ok(Some(r)) => match pebble_update::download(&r, &std::env::temp_dir().join("PebbleNative-update"), |_, _| {}) {
+                Ok(installer) => {
+                    info!("update", "{} downloaded and verified", r.version);
+                    *UPDATE.lock().unwrap() = Some((r.version, installer));
+                    unsafe { let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_UPDATE, WPARAM(0), LPARAM(0)); }
+                    return;
+                }
+                Err(e) => warn!("update", "{} not installed: {e}", r.version),
+            },
+            Ok(None) => {}
+            Err(e) => warn!("update", "could not check: {e}"),
+        }
+        std::thread::sleep(UPDATE_EVERY);
+    });
+}
 
 struct App {
     gfx: Gfx,
     win: Layered,
     island: Island,
     store: Store,
+    a11y: A11y,
     /// screen px per app px
     scale: f32,
     t0: Instant,
@@ -67,6 +108,13 @@ impl App {
             self.last = self.now();
             unsafe { SetTimer(Some(self.win.hwnd), T_ANIM, 16, None); }
         }
+    }
+
+    fn toggle(&mut self) {
+        self.island.toggle();
+        self.kick();
+        let w = self.win.surface.width as f32 / self.scale;
+        self.a11y.update(&self.island.a11y(w), view::A11Y_ISLAND, self.scale);
     }
 
     fn random(&mut self) -> u32 {
@@ -142,19 +190,31 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 app.kick();
                 app.schedule_blink();
             }
-            WM_LBUTTONUP | WM_SHOW => { app.island.toggle(); app.kick(); }
+            WM_LBUTTONUP | WM_SHOW => app.toggle(),
+            WM_A11Y if wp.0 as u64 == view::A11Y_ISLAND => app.toggle(),
             WM_SETTINGS => app.reload(),
+            WM_UPDATE => if let Some((v, _)) = UPDATE.lock().unwrap().as_ref() {
+                tray::notice(hwnd, "Pebble Native", &pebble_core::t("m.tray.update", &[("version", v)]));
+            },
             tray::WM_TRAY => match (lp.0 & 0xffff) as u32 {
-                WM_LBUTTONUP => { app.island.toggle(); app.kick(); }
-                WM_CONTEXTMENU | WM_RBUTTONUP => tray::menu(hwnd),
+                WM_LBUTTONUP => app.toggle(),
+                WM_CONTEXTMENU | WM_RBUTTONUP => tray::menu(hwnd, UPDATE.lock().unwrap().as_ref().map(|u| u.0.as_str())),
                 _ => {}
             },
             WM_COMMAND => match wp.0 & 0xffff {
-                tray::OPEN => { app.island.toggle(); app.kick(); }
+                tray::OPEN => app.toggle(),
                 tray::ISSUE => unsafe {
                     ShellExecuteW(None, w!("open"), w!("https://github.com/YousefYGhanem/Pebble/issues/new?labels=native"), None, None, SW_SHOWNORMAL);
                 },
                 tray::QUIT => unsafe { let _ = DestroyWindow(hwnd); },
+                tray::UPDATE => {
+                    if let Some((_, installer)) = UPDATE.lock().unwrap().take() {
+                        match pebble_update::install_on_quit(&installer) {
+                            Ok(()) => unsafe { let _ = DestroyWindow(hwnd); },
+                            Err(e) => warn!("update", "could not start the installer: {e}"),
+                        }
+                    }
+                }
                 _ => {}
             },
             WM_DISPLAYCHANGE | WM_DPICHANGED => {
@@ -193,6 +253,7 @@ fn main() -> Result<()> {
     match args.first().map(String::as_str) {
         Some("--version") => { println!("{VERSION}"); return Ok(()) }
         Some("--shots") => return shots(std::path::Path::new(args.get(1).map_or("shots", String::as_str))),
+        Some("--field-test") => return devtools::field_test(),
         Some("--quit") => { if let Some(h) = instance::running() { instance::tell(h, WM_CLOSE) } return Ok(()) }
         _ => {}
     }
@@ -207,6 +268,8 @@ fn main() -> Result<()> {
 
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        // Windows groups the taskbar and toasts by this id; the Start-menu shortcut carries the same one (M1)
+        let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(w!("dev.pebble.native"));
         let instance = GetModuleHandleW(None)?;
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(wndproc), hInstance: instance.into(), lpszClassName: instance::CLASS,
@@ -222,12 +285,16 @@ fn main() -> Result<()> {
         tray::notice(hwnd, "Pebble is running too", "Pebble Native and Pebble both sit at the top of the screen. Quit one of them from its tray icon.");
     }
     let hwnd_bits = hwnd.0 as usize; // HWND isn't Send; the watcher only posts to it
+    if store.settings.general.updates && installed() { watch_updates(hwnd_bits); }
     store.watch(move || unsafe { let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_SETTINGS, WPARAM(0), LPARAM(0)); });
 
     let island = Island::new(store.settings.clone(), store.theme.clone());
+    let a11y = A11y::new(hwnd, &island.a11y(w as f32 / scale), scale, move |id| unsafe {
+        let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_A11Y, WPARAM(id as usize), LPARAM(0));
+    });
     let seed = (Instant::now().elapsed().as_nanos() as u32) ^ std::process::id().wrapping_mul(2_654_435_761) | 1;
     APP.with(|cell| {
-        let mut app = App { gfx, win, island, store, scale, t0: Instant::now(), last: 0.0, anim: false, seed };
+        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed };
         app.present();
         app.schedule_blink();
         *cell.borrow_mut() = Some(app);

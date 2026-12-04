@@ -11,6 +11,7 @@ pub const WM_TRAY: u32 = WM_APP + 1;
 pub const OPEN: usize = 1;
 pub const ISSUE: usize = 2;
 pub const QUIT: usize = 3;
+pub const UPDATE: usize = 4;
 
 fn copy(dst: &mut [u16], s: &str) {
     let n = dst.len() - 1;
@@ -51,14 +52,19 @@ pub fn notice(hwnd: HWND, title: &str, text: &str) {
 
 pub fn remove(hwnd: HWND) { unsafe { let _ = Shell_NotifyIconW(NIM_DELETE, &data(hwnd)); } }
 
-/// The menu, at the mouse.
-pub fn menu(hwnd: HWND) {
+/// The menu, at the mouse; an update waiting comes first ("Restart to update to …").
+pub fn menu(hwnd: HWND, update: Option<&str>) {
     let wide = |s: String| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
     unsafe {
         let Ok(m) = CreatePopupMenu() else { return };
         let open = wide(t("m.tray.open", &[]));
         let issue = wide("Report a problem…".into()); // shortcut: English only until the Native strings join en.json in M5
         let quit = wide(t("m.tray.quit", &[]));
+        let restart = wide(t("m.tray.update", &[("version", update.unwrap_or_default())]));
+        if update.is_some() {
+            let _ = AppendMenuW(m, MF_STRING, UPDATE, PCWSTR(restart.as_ptr()));
+            let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
+        }
         let _ = AppendMenuW(m, MF_STRING, OPEN, PCWSTR(open.as_ptr()));
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         let _ = AppendMenuW(m, MF_STRING, ISSUE, PCWSTR(issue.as_ptr()));

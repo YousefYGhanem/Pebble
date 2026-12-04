@@ -1,0 +1,57 @@
+name: Native release
+
+# Tags native-v* publish a Pebble Native pre-release. Never "latest": Electron Pebble's updater, the Store and winget
+# follow the latest release. Needs the secret PEBBLE_NATIVE_SIGNING_KEY (hex, from `pebble-sign keygen`) and the
+# notes file native-rs/release-notes/<version>.md.
+on:
+  push:
+    tags: ['native-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native-rs
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native-rs
+      - name: Version
+        run: echo "VERSION=${GITHUB_REF_NAME#native-v}" >> "$GITHUB_ENV"
+      - run: cargo build --release
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - name: Size budget (15 MB)
+        run: test "$(stat -c %s target/release/PebbleNative.exe)" -le 15728640
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+      - name: Build the installer
+        working-directory: .
+        run: |
+          "/c/Program Files (x86)/NSIS/makensis.exe" "//DVERSION=$VERSION" native-rs/installer/PebbleNative.nsi
+          ls -l "native-rs/target/PebbleNative-Setup-$VERSION.exe"
+      - name: Sign the installer
+        env:
+          PEBBLE_NATIVE_SIGNING_KEY: ${{ secrets.PEBBLE_NATIVE_SIGNING_KEY }}
+        run: |
+          cargo run --release -q -p pebble-sign -- sign "target/PebbleNative-Setup-$VERSION.exe"
+          cargo run --release -q -p pebble-sign -- verify "target/PebbleNative-Setup-$VERSION.exe" crates/pebble-update/update-key.pub
+      - name: Create the pre-release
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --prerelease --latest=false \
+            --title "Pebble Native $VERSION (experimental)" \
+            --notes-file "native-rs/release-notes/$VERSION.md" \
+            "native-rs/target/PebbleNative-Setup-$VERSION.exe" \
+            "native-rs/target/PebbleNative-Setup-$VERSION.exe.sig"

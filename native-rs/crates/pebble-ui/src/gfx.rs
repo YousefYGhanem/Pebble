@@ -75,7 +75,7 @@ impl Gfx {
             let mut lines = [DWRITE_LINE_METRICS::default(); 1];
             let mut count = 0;
             let _ = layout.GetLineMetrics(Some(&mut lines), &mut count); // fails with "buffer too small" past one line: the first is enough
-            Ok(Text { layout, width: m.widthIncludingTrailingWhitespace.min(max_w), height: m.height, baseline: lines[0].baseline, lines: m.lineCount })
+            Ok(Text { layout, width: if font.wrap { m.width } else { m.widthIncludingTrailingWhitespace.min(max_w) }, height: m.height, baseline: lines[0].baseline, lines: m.lineCount })
         }
     }
 }
@@ -102,6 +102,22 @@ pub struct Text {
     pub height: f32,
     pub baseline: f32,
     pub lines: u32,
+}
+
+impl Text {
+    /// The x of the caret before UTF-16 position i (the end when past it).
+    pub fn x_at(&self, i: usize) -> f32 {
+        let (mut x, mut y, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
+        unsafe { let _ = self.layout.HitTestTextPosition(i as u32, false, &mut x, &mut y, &mut m); }
+        x
+    }
+
+    /// The UTF-16 position nearest to x (a click in a field).
+    pub fn index_at(&self, x: f32) -> usize {
+        let (mut trailing, mut inside, mut m) = (windows::core::BOOL(0), windows::core::BOOL(0), DWRITE_HIT_TEST_METRICS::default());
+        unsafe { let _ = self.layout.HitTestPoint(x, 1.0, &mut trailing, &mut inside, &mut m); }
+        (m.textPosition + if trailing.as_bool() { m.length } else { 0 }) as usize
+    }
 }
 
 pub struct PathBuilder {

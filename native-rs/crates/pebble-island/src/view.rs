@@ -4,7 +4,9 @@ use crate::pip::{self, Mood, PipLook};
 use crate::shape::{self, Box};
 use pebble_core::settings::Settings;
 use pebble_core::theme::Theme;
+use pebble_ui::a11y::{Item, Role};
 use pebble_ui::gfx::{Canvas, Font};
+use pebble_ui::layout::Frame;
 use pebble_ui::spring::{Rect, RectSpring, content_opacity};
 use pebble_ui::Color;
 use windows::core::Result;
@@ -13,6 +15,11 @@ use windows::core::Result;
 const MARGIN: f32 = 72.0;
 pub const WINDOW_HEIGHT: f32 = 480.0;
 pub fn window_width(s: &Settings) -> f32 { (s.island.open_width.max(s.island.ask_width).max(s.island.width)) as f32 + 2.0 * MARGIN }
+
+pub const A11Y_ROOT: u64 = 1;
+pub const A11Y_ISLAND: u64 = 2;
+const A11Y_PIP: u64 = 3;
+const A11Y_TITLE: u64 = 4;
 
 pub struct Island {
     pub settings: Settings,
@@ -49,6 +56,16 @@ impl Island {
         let v = self.rect.value();
         let top = if self.settings.island.style == "floating" { self.settings.island.offset_top as f32 } else { 0.0 };
         Box { x: window_w / 2.0 - v.w / 2.0, y: top, w: v.w, h: v.h, r: v.r }
+    }
+
+    /// What the island shows, for screen readers: the island itself is a button that opens and closes it.
+    pub fn a11y(&self, window_w: f32) -> Item {
+        let b = self.bounds(window_w);
+        let frame = Frame { x: b.x, y: b.y, w: b.w, h: b.h };
+        let mut island = Item::button(A11Y_ISLAND, &pebble_core::t("m.tray.open", &[]), frame);
+        let pip = Item::new(A11Y_PIP, Role::Image, &self.settings.pip.name, frame);
+        island.children = if self.open { vec![pip, Item::new(A11Y_TITLE, Role::Heading, &pebble_core::t("i.page.agents", &[]), frame)] } else { vec![pip] };
+        Item::new(A11Y_ROOT, Role::Window, "Pebble Native", Frame { x: 0.0, y: 0.0, w: window_w, h: WINDOW_HEIGHT }).with(vec![island])
     }
 
     pub fn render(&self, c: &mut Canvas, window_w: f32, now: f32) -> Result<()> {
