@@ -201,7 +201,7 @@ impl Island {
         self.was_sleepy = now;
     }
 
-    fn reduced(&self) -> bool { feel::reduced_for(&self.settings.motion.mode, self.system_animations) }
+    pub fn reduced(&self) -> bool { feel::reduced_for(&self.settings.motion.mode, self.system_animations) }
 
     /// The sessions as the island shows them: stops get their time, then busiest first.
     pub fn shown(&self) -> Vec<Session> {

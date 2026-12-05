@@ -117,10 +117,38 @@ fn gradients(svg: &str) -> HashMap<String, Color> {
 fn paint(v: &str, grads: &HashMap<String, Color>) -> Option<Color> {
     let v = v.trim();
     if let Some(id) = v.strip_prefix("url(") { return grads.get(id.split(')').next()?.trim().trim_matches(['#', '\'', '"'])).copied() }
-    match v {
+    let named = |n: &str| Some(match n {
+        "white" => (255, 255, 255), "black" => (0, 0, 0), "red" => (255, 0, 0), "green" => (0, 128, 0), "lime" => (0, 255, 0),
+        "blue" => (0, 0, 255), "yellow" => (255, 255, 0), "orange" => (255, 165, 0), "purple" => (128, 0, 128), "pink" => (255, 192, 203),
+        "gray" | "grey" => (128, 128, 128), "silver" => (192, 192, 192), "gold" => (255, 215, 0), "brown" => (165, 42, 42),
+        "cyan" | "aqua" => (0, 255, 255), "magenta" | "fuchsia" => (255, 0, 255), "navy" => (0, 0, 128), "teal" => (0, 128, 128),
+        "maroon" => (128, 0, 0), "olive" => (128, 128, 0), "violet" => (238, 130, 238), "indigo" => (75, 0, 130),
+        _ => return None,
+    });
+    let lower = v.to_ascii_lowercase();
+    match lower.as_str() {
         "none" | "transparent" => None,
-        "white" => Some(Color::rgb(255, 255, 255)),
-        _ => Some(Color::parse(v).unwrap_or(Color::rgb(0, 0, 0))), // shortcut: CSS names and rgb() draw black
+        _ => Some(if let Some(args) = lower.strip_prefix("rgb(").or_else(|| lower.strip_prefix("rgba(")) {
+            let n: Vec<f32> = args.trim_end_matches(')').split([',', ' ', '/']).filter(|x| !x.is_empty())
+                .map(|x| x.trim_end_matches('%').parse().unwrap_or(0.0)).collect();
+            let c = |i: usize| n.get(i).map_or(0, |x| x.clamp(0.0, 255.0) as u8);
+            Color::rgb(c(0), c(1), c(2))
+        } else if let Some((r, g, b)) = named(&lower) {
+            Color::rgb(r, g, b)
+        } else {
+            Color::parse(v).unwrap_or(Color::rgb(0, 0, 0)) // shortcut: only common CSS names; others draw black
+        }),
+    }
+}
+
+#[cfg(test)]
+mod paint_tests {
+    #[test]
+    fn names_and_rgb() {
+        let g = Default::default();
+        assert_eq!(super::paint("Red", &g), Some(pebble_ui::Color::rgb(255, 0, 0)));
+        assert_eq!(super::paint("rgb(10, 20, 30)", &g), Some(pebble_ui::Color::rgb(10, 20, 30)));
+        assert_eq!(super::paint("none", &g), None);
     }
 }
 

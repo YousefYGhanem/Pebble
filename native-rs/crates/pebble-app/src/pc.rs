@@ -181,7 +181,9 @@ impl App {
             }
         }
         // resting
-        let away = pebble_win::idle::idle_seconds() >= self.store.settings.pip.sleep_after_minutes * 60.0;
+        let idle = pebble_win::idle::idle_seconds();
+        self.island.set_idle(idle as u64); // Pip sleeps after sleepAfterMinutes
+        let away = idle >= self.store.settings.pip.sleep_after_minutes * 60.0;
         let battery = self.pc.watch.reading().is_some_and(|r| r.plugged == Some(false));
         let level = rest_level(away, game, battery, self.island.tucked, &self.store.settings.features.rest);
         if level != self.pc.rest {
