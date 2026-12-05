@@ -109,6 +109,8 @@ pub struct Island {
     picked: BTreeMap<(String, usize), Vec<usize>>,
     ask_shown: Option<(String, f32)>,
     peek: Option<(Peek, f32)>,
+    /// files are being dragged over the island
+    pub dropping: bool,
     /// measured last frame: the ask card's or the page's height
     content_h: f32,
     hits: Vec<Hit>,
@@ -127,7 +129,7 @@ impl Island {
             rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
             look_x: Spring::new(0.0), look_y: Spring::new(0.0), kick_at: None, kicked_hello: false, blink_at: -10.0, wink: false,
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
-            mouse: None, hover_since: None, left_at: None, focus: None, fields: HashMap::new(), picked: BTreeMap::new(), ask_shown: None, peek: None,
+            mouse: None, hover_since: None, left_at: None, focus: None, fields: HashMap::new(), picked: BTreeMap::new(), ask_shown: None, peek: None, dropping: false,
             content_h: 0.0, hits: vec![], effects: vec![], window_w, now_ms: pebble_core::time::now_ms(), t: 0.0,
         };
         i.retarget();
@@ -170,14 +172,29 @@ impl Island {
     }
 
     /// What the one-line island shows, most pressing first (an agent's line beats a timer, focus and music).
+    /// (Electron's order: a drop, a reminder, a peek, a timer, music unless an agent stopped, an agent, focus.)
     fn line(&self, shown: &[Session]) -> Line {
-        if self.peek.is_some() { return Line::Peek }
+        if self.dropping { return Line::Drop }
         if self.day.reminder.is_some() { return Line::Reminder }
-        if shown.first().is_some_and(|s| s.status != Status::Ready) { return Line::Agent }
-        if !self.day.timers.is_empty() { return Line::Timer }
+        if self.peek.is_some() { return Line::Peek }
+        let busy = shown.first().filter(|s| s.status != Status::Ready);
+        if !self.day.timers.is_empty() && busy.is_none() { return Line::Timer }
+        if self.day.playing() && !busy.is_some_and(|s| s.status == Status::Error) { return Line::Music }
+        if busy.is_some() { return Line::Agent }
         if self.day.focus.is_some() { return Line::Focus }
-        if self.day.playing() { return Line::Music }
         Line::Quiet
+    }
+
+    /// Chips left and right of Pip on the resting island ("time", "cpu", "ram", "prayer"; battery and widgets later).
+    fn chips(&self) -> [Option<String>; 2] {
+        let c = &self.settings.island.chips;
+        [&c.left, &c.right].map(|k| match k.as_str() {
+            "time" => Some(pebble_core::time::clock_time(self.now_ms).trim_end_matches(" AM").trim_end_matches(" PM").to_string()),
+            "cpu" => Some(format!("{}% {}", self.day.cpu, t("i.home.cpuChip", &[]))),
+            "ram" => Some(format!("{}% {}", self.day.ram, t("i.home.ramChip", &[]))),
+            "prayer" => self.day.prayer.as_ref().map(|(n, at)| format!("{} {}", t(&format!("prayer.{n}"), &[]), pebble_core::time::clock_time(*at))),
+            _ => None,
+        })
     }
 
     fn target(&self) -> Rect {
@@ -186,6 +203,9 @@ impl Island {
         if mode == Mode::Medium && self.peek.is_some() { return Rect { w: t.w.max(340.0), h: t.h.max(52.0), r: 26.0 } }
         if mode == Mode::Medium && self.day.reminder.is_some() { return Rect { w: t.w.max(440.0), h: t.h.max(52.0), r: 26.0 } }
         if mode == Mode::Medium && self.settings.island.compact == "minimal" { return Rect { w: t.w.min(200.0), ..t } }
+        let c = &self.settings.island.chips;
+        let room = [&c.left, &c.right].iter().filter(|k| k.as_str() != "none").count() as f32 * 52.0;
+        if mode == Mode::Resting && room > 0.0 { return Rect { w: t.w + room, ..t } }
         t
     }
 
@@ -246,6 +266,9 @@ impl Island {
         self.page_id = p;
         self.retarget();
     }
+
+    /// Files dragged over the island (or gone again): the line says "Drop to keep it on the shelf".
+    pub fn set_dropping(&mut self, on: bool) { if self.dropping != on { self.dropping = on; self.retarget(); } }
 
     /// A new note: the editor holds it.
     pub fn show_note(&mut self, id: String) { self.run(Action::View(View::Note(id))); }
@@ -735,6 +758,8 @@ impl Island {
         let squash = self.kick_at.map_or(0.0, |at| jelly(self.t - at, 1.0)) * 1.6;
         let pip_t = if self.reduced() { 0.0 } else { self.t };
         let (look_x, look_y, wink) = (self.look_x.value / 100.0, self.look_y.value / 100.0, self.wink);
+        let ring = self.day.focus.as_ref().filter(|f| !f.on_break);
+        let mic_off = self.day.mic_muted == Some(true);
         c.layer(&path, 1.0, |c| -> Result<()> {
             if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked {
                 pip::draw(c, &PipLook {
@@ -743,6 +768,21 @@ impl Island {
                     open: openness * if blink && !wink { (1.0 - 2.0 * bt).abs() } else { 1.0 }, wink: blink && wink,
                     look_x, look_y, outfit: None,
                 })?;
+                // a focus round: a ring round Pip that empties as the time passes
+                if let Some(f) = ring && mode != Mode::Open {
+                    let r = (size * 0.95).min(b.h / 2.0 - 2.0);
+                    let a0 = -std::f32::consts::FRAC_PI_2;
+                    let left = (f.left_s as f32 / f.total_s.max(1) as f32).clamp(0.001, 1.0);
+                    let arc = |to: f32| c.gfx.path().and_then(|mut b| { b.arc(px, py, r, r, a0, a0 + std::f32::consts::TAU * to); b.finish() });
+                    c.stroke(&arc(0.9999)?, pal.s3, 2.0);
+                    c.stroke_round(&arc(left)?, pal.accent, 2.0)?;
+                }
+                // every microphone muted: a red badge on Pip while the island rests or shows a line
+                if mic_off && matches!(mode, Mode::Resting | Mode::Medium) {
+                    let (bx, by) = (px - size * 0.75, py + size * 0.2);
+                    c.circle(bx, by, 7.5, pal.bg);
+                    crate::icons::draw(c, "micoff", bx - 5.5, by - 5.5, 11.0, pal.error)?;
+                }
             }
             Ok(())
         })??;
@@ -751,6 +791,7 @@ impl Island {
                 let mut ui = Ui { c, pal: &pal, hits: &mut hits, mouse, focus: focus.as_ref() };
                 content_h = match mode {
                     Mode::Medium => { self.medium(&mut ui, ox, oy, target.w, &shown)?; content_h }
+                    Mode::Resting => { self.resting(&mut ui, ox, oy, target.w)?; content_h }
                     Mode::Ask => self.ask_card(&mut ui, ox, oy, target.w, &shown)?,
                     Mode::Open => {
                         let badges: Vec<PageId> = if shown.iter().any(|s| s.ask.is_some()) && self.page_id != PageId::Agents { vec![PageId::Agents] } else { vec![] };
@@ -805,11 +846,25 @@ impl Island {
         self.note_dirty = None;
     }
 
+    /// The resting island: its chips left and right of Pip.
+    fn resting(&self, ui: &mut Ui, x: f32, y: f32, w: f32) -> Result<()> {
+        let h = self.target().h;
+        let pal = ui.pal;
+        let [left, right] = self.chips();
+        for (text, at_right) in [(left, false), (right, true)] {
+            let Some(text) = text else { continue };
+            let tl = ui.layout(&text, &pal.font(0.72).semibold(), 70.0)?;
+            let tx = if at_right { x + w - 10.0 - tl.width } else { x + 10.0 };
+            ui.c.text(&tl, tx, y + (h - tl.height) / 2.0, pal.muted);
+        }
+        Ok(())
+    }
+
     /// The one-line island: a peek, or what the busiest session does.
     fn medium(&self, ui: &mut Ui, x: f32, y: f32, w: f32, shown: &[Session]) -> Result<()> {
         let h = self.target().h;
         let pal = ui.pal;
-        if let Some((p, _)) = &self.peek {
+        if let (Line::Peek, Some((p, _))) = (self.line(shown), &self.peek) {
             let tone = if p.warn { pal.question } else { pal.done };
             let (cx, cy) = (x + 31.0, y + h / 2.0);
             ui.c.circle(cx, cy, 15.0, pal.s3);
@@ -840,6 +895,12 @@ impl Island {
                 let tw = bx - 16.0 - yw - (x + 56.0);
                 ui.text(&r.title, &pal.font(1.0).semibold(), x + 56.0, mid - 17.0, tw, pal.text)?;
                 ui.text(&r.sub, &pal.font(0.82), x + 56.0, mid + 1.0, tw, pal.muted)?;
+                return Ok(())
+            }
+            Line::Drop => {
+                crate::icons::draw(ui.c, "files", x + 16.0, mid - 7.0, 14.0, pal.accent)?;
+                let tl = ui.layout(&t("i.island.dropHere", &[]), &pal.font(1.0).semibold(), w - 40.0 - 56.0)?;
+                ui.c.text(&tl, x + 40.0, mid - tl.height / 2.0, pal.text);
                 return Ok(())
             }
             Line::Timer | Line::Focus => {
@@ -934,7 +995,7 @@ impl Island {
 
 /// What the medium line shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Line { Quiet, Peek, Reminder, Agent, Timer, Focus, Music }
+enum Line { Quiet, Drop, Peek, Reminder, Agent, Timer, Focus, Music }
 
 /// "14:30" today as Unix ms, or tomorrow when that time has passed; None when empty or not a time.
 fn due_at(text: &str, now: i64) -> Option<i64> {

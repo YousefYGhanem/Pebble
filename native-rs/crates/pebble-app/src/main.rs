@@ -463,9 +463,20 @@ fn shots(dir: &std::path::Path) -> Result<()> {
         }
         let lines = [
             ("line-music", d::Day { focus: None, ..day.clone() }),
-            ("line-focus", day.clone()),
+            ("line-focus", d::Day { media: None, ..day.clone() }),
             ("line-reminder", d::Day { reminder: Some(d::Reminder { icon: "water", title: "Drink water".into(), sub: "Time for a glass of water".into(), yes: "Drank".into(), no: "Later".into() }), ..day.clone() }),
         ];
+        let mut chipped = settings.clone();
+        (chipped.island.chips.left, chipped.island.chips.right) = ("time".into(), "cpu".into());
+        let mut island = Island::new(chipped, pebble_core::theme::built_in(id).unwrap(), w);
+        island.set_state(vec![], usage.clone(), vec![], now);
+        island.set_day(d::Day { mic_muted: Some(true), media: None, focus: None, ..day.clone() });
+        island.tuck();
+        island.tuck();
+        island.step(0.0, 10.0, now);
+        island.settle();
+        surface.draw(&gfx, 2.0, |c| island.render(c))?;
+        surface.save_png(&dir.join(format!("{id}-resting-chips.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         for (name, dd) in lines {
             let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
             island.set_state(vec![], usage.clone(), vec![], now);

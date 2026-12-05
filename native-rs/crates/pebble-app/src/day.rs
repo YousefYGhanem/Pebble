@@ -373,8 +373,8 @@ impl App {
     pub fn mic_by_key(&mut self) {
         let Some(muted) = self.today.sound.mic else { return };
         self.day_do(Do::MicToggle);
-        let sub = if muted { t("i.peek.micSub", &[]) } else { t("i.peek.micOff", &[]) };
-        self.island.show_peek(Peek { icon: if muted { "mic" } else { "micoff" }, title: t("i.peek.micTitle", &[]), sub, value: String::new(), ring: 0.0, warn: !muted });
+        let value = if muted { t("i.peek.on", &[]) } else { t("i.peek.mutedValue", &[]) };
+        self.island.show_peek(Peek { icon: if muted { "mic" } else { "micoff" }, title: t("i.peek.micTitle", &[]), sub: t("i.peek.micSub", &[]), value, ring: 1.0, warn: !muted });
     }
 
     fn save_notes(&self) { if let Err(e) = self.today.notes.save() { warn!("notes", "not saved: {e}"); } }
@@ -410,14 +410,16 @@ impl App {
         self.push_day();
     }
 
-    /// WM_DROP: files dragged over the island open the Files page; dropped, they go on the shelf.
+    /// WM_DROP: files dragged over the island make its line say where they go; dropped, they go on the shelf.
     pub fn dropped(&mut self, what: usize) {
-        if what == pebble_shell::drop::ENTER && !(self.island.open && self.island.page_id == PageId::Files) { self.island.open_page(PageId::Files); }
+        self.island.set_dropping(matches!(what, pebble_shell::drop::ENTER | pebble_shell::drop::OVER) && !self.island.open);
         if what == pebble_shell::drop::DROP {
             for f in pebble_shell::drop::take_dropped() {
                 if !self.today.shelf.contains(&f) { self.today.shelf.insert(0, f); }
             }
             self.today.shelf.truncate(30);
+            let n = self.today.shelf.len().to_string();
+            if !self.island.open { self.peek("files", t("i.page.files", &[]), t("i.home.onShelf", &[("n", &n)])); }
             self.push_day();
         }
     }
