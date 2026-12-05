@@ -361,10 +361,10 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
 | Ctrl+Alt+K opens Pip's page with the box ready to type | M3 | wip | `quickShortcut` |
-| Chat messages with Markdown answers; streaming text | M3 | wip | Markdown in --shots; streaming checked against a fake server and live with Free AI |
-| "Pip is thinking" dots; Stop button while busy; Clear | M3 | wip | |
-| Empty state with starter buttons (examples, Look at a window, Explain an error, Speak) | M3 | wip | |
-| Enter sends, Shift+Enter new line; Tab asks Pip even with an instant answer | M3 | wip | |
+| Chat messages with Markdown answers; streaming text | M3 | done | checked live: a Free AI answer streamed in |
+| "Pip is thinking" dots; Stop button while busy; Clear | M3 | done | checked live: the dots, then the answer; Clear |
+| Empty state with starter buttons (examples, Look at a window, Explain an error, Speak) | M3 | done | checked live |
+| Enter sends, Shift+Enter new line; Tab asks Pip even with an instant answer | M3 | wip | Enter checked live; Shift+Enter in tests; Tab not yet live |
 | Provider: Free AI (Pollinations, no key), the default | M3 | done | checked live: streamed an answer (`live_free_ai`, run by hand) |
 | Provider: Claude Code (your plan), run in an empty folder with Pebble's hooks off | M3 | wip | |
 | Provider: Codex (your ChatGPT login) | M3 | wip | |
@@ -375,21 +375,21 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Sign in for the `claude` and `codex` commands; `/login` in the box opens it | M3 | wip | the Claude desktop app's sign-in does not count |
 | Conversation kept in memory only | M3 | wip | |
 | Look: Ctrl+Alt+B shows Pip the window under the mouse | M3 | wip | `buddyShortcut` |
-| Look: the eye button lists windows to pick from | M3 | wip | |
+| Look: the eye button lists windows to pick from | M3 | done | checked live: the list, a window picked |
 | Look: Pip gets the picture and the OCR text with your next message; DeepSeek gets text only | M3 | wip | |
-| Look: "Pip sees {title}" chip with remove | M3 | wip | |
-| Look: suggestion chip per app (page, code, error, text, sheet, any) | M3 | wip | by process name |
-| Look: screenshots in `chat` folder, deleted with Clear | M3 | wip | |
+| Look: "Pip sees {title}" chip with remove | M3 | done | checked live: "Pip sees *ship - Notepad", removed |
+| Look: suggestion chip per app (page, code, error, text, sheet, any) | M3 | done | checked live: Notepad → "Make this text clearer" |
+| Look: screenshots in `chat` folder, deleted with Clear | M3 | done | checked live: Clear deleted the screenshot |
 | Look: failure notification "Pip could not look" | M3 | wip | |
 | Voice: Ctrl+Alt+Space or the mic starts Windows voice typing in the box | M3 | wip | `voiceShortcut` |
-| Read aloud: speaker on each answer; stop reading | M3 | wip | |
+| Read aloud: speaker on each answer; stop reading | M3 | wip | checked live with a Windows voice; stop not yet |
 | Read answers aloud automatically | M3 | wip | `chat.readAloud` |
-| Voices: Windows voices, each answer read in its own language | M3 | wip | |
+| Voices: Windows voices, each answer read in its own language | M3 | wip | Windows voice checked live (English) |
 | Voices: Natural (Piper) engine, 22 MB, downloaded once, checked | M3 | wip | download, unzip and hash check ported; not run for real yet |
 | Voices: each language's voice (about 60 MB) downloaded on first use, with a notification | M3 | wip | not run for real yet |
 | Voices: download failure message and Try again; Windows voices read meanwhile | M3 | wip | |
 | Voices: "Could not read it aloud" when no voice exists | M3 | wip | |
-| Instant: sums and percentages ("what's 15% of 80"), brackets, sqrt sin cos tan log ln abs round floor ceil pi e, `^` | M3 | wip | |
+| Instant: sums and percentages ("what's 15% of 80"), brackets, sqrt sin cos tan log ln abs round floor ceil pi e, `^` | M3 | done | checked live: 15% of 80 → 12 |
 | Instant: unit conversion (length, mass, volume, data, time, speed, temperature) | M3 | wip | "how many miles is 5 km" |
 | Instant: currency conversion with today's rates (Frankfurter), money words and signs | M3 | wip | rates fetched live from Frankfurter (`live_rates`, run by hand) |
 | Instant: time in another city ("what time is it in Tokyo", "9am tokyo in hebron") | M3 | wip | Windows time zones; about 115 cities and zones (Tokyo checked against Windows) |
@@ -404,7 +404,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Instant: `explain this` and `summarize this` send what you copied to the chat provider | M3 | wip | `quick.copyToAi`; only on Enter; shows the character count |
 | Instant: "Copy some text first" hint when a tool has nothing to work on | M3 | wip | |
 | Instant: `ask ...` and polite openings ("hey pip, please", "can you") | M3 | wip | |
-| Instant answer row shows the result; Enter copies it | M3 | wip | "Enter copies", "Copied" |
+| Instant answer row shows the result; Enter copies it | M3 | wip | the row shows live; Enter copying not yet checked live |
 | Anything else goes to Pip as a message | M3 | wip | |
 | Instant: Arabic phrases (for example the Arabic words for timer, explain, summarize, ask, colour) | Later | todo | with Arabic |
 | Fix in Word | M6 | todo | see "Fix in Word" |

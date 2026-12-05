@@ -121,9 +121,11 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
         starters(ui, cx, x, cy + 26.0 + th.height, w)?;
     } else {
         let clip = ui.c.gfx.rrect(log.x - 2.0, log.y, log.w + 4.0, log.h, 0.0, 0.0)?;
-        let mut bubbles = Vec::with_capacity(chat.messages.len());
+        // an answer that hasn't begun shows as the thinking dots, not an empty bubble
+        let shown: Vec<&Message> = chat.messages.iter().filter(|m| m.user || !m.text.is_empty()).collect();
+        let mut bubbles = Vec::with_capacity(shown.len());
         let mut total = 0.0;
-        for m in &chat.messages { let b = bubble(ui, m, w)?; total += b.h + 8.0; bubbles.push(b); }
+        for m in &shown { let b = bubble(ui, m, w)?; total += b.h + 8.0; bubbles.push(b); }
         let thinking = chat.busy && chat.messages.last().is_none_or(|m| m.user || m.text.is_empty());
         if thinking { total += 34.0; }
         cx.views.chat_scroll_max = (total - LOG_H).max(0.0);
@@ -134,7 +136,7 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
         let hits = &mut *ui.hits;
         ui.c.layer(&clip, 1.0, |c| -> Result<()> {
             let mut inner = Ui { c, pal, hits, mouse, focus };
-            for (m, b) in chat.messages.iter().zip(&bubbles) {
+            for (m, b) in shown.iter().zip(&bubbles) {
                 if by + b.h >= log.y && by <= log.y + LOG_H { draw_bubble(&mut inner, chat, m, b, x, by, w, log)?; }
                 by += b.h + 8.0;
             }
