@@ -1,0 +1,20 @@
+[package]
+name = "pebble-shell"
+description = "Pebble Native: Windows shell services for the Files and Clipboard pages (drop and drag files, open, clipboard history, OCR, snip)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+windows = { workspace = true, features = [
+  "Win32_Foundation", "Win32_System_Ole", "Win32_System_Com", "Win32_System_Com_StructuredStorage",
+  "Win32_System_SystemServices", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_SystemInformation",
+  "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Imaging", "Win32_Graphics_Gdi",
+  "Foundation", "Foundation_Collections", "Graphics_Imaging", "Media_Ocr", "Storage_Streams",
+] }
+
+# the #[implement] macro names windows_core directly
+windows-core = "0.101"
+
+[lints]
+workspace = true

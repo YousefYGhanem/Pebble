@@ -43,7 +43,11 @@ impl Pal {
 
 /// Which text field (the island keeps their contents between frames).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum FieldId { Reply, Feedback, Own(usize) }
+pub enum FieldId { Reply, Feedback, Own(usize), Note, Task, TaskTime, Minutes }
+
+/// A slider the mouse can drag.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SliderId { Volume, App(u32), Seek }
 
 /// What a control does.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,11 +67,18 @@ pub enum Action {
     Suggest(String, usize),
     Jump(String), Hide(String),
     Field(FieldId),
+    /// go to a page of the open island
+    Page(crate::day::PageId),
+    /// something for the app to do (Home, Music, Files, …)
+    Do(crate::day::Do),
+    Slider(SliderId),
+    /// a choice that only changes what a page shows (its own state)
+    View(crate::day::View),
 }
 
 /// A control drawn this frame: where it is (app px, window coordinates) and what it does.
 #[derive(Clone, Debug)]
-pub struct Hit { pub frame: Frame, pub action: Action, pub label: String, pub role: Role }
+pub struct Hit { pub frame: Frame, pub action: Action, pub label: String, pub role: Role, pub toggled: Option<bool>, pub value: Option<String> }
 
 impl Hit {
     pub fn contains(&self, x: f32, y: f32) -> bool {
@@ -106,7 +117,7 @@ impl Ui<'_, '_> {
         Ok(())
     }
 
-    fn hovered(&self, f: Frame) -> bool { self.mouse.is_some_and(|(x, y)| x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h) }
+    pub fn hovered(&self, f: Frame) -> bool { self.mouse.is_some_and(|(x, y)| x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h) }
 
     /// Registers a control (and draws its focus ring when it has the keyboard).
     pub fn hit(&mut self, frame: Frame, action: Action, label: &str, role: Role) -> Result<()> {
@@ -114,8 +125,69 @@ impl Ui<'_, '_> {
             let p = self.c.gfx.rrect(frame.x - 2.0, frame.y - 2.0, frame.w + 4.0, frame.h + 4.0, (frame.h / 2.0 + 2.0).min(12.0), (frame.h / 2.0 + 2.0).min(12.0))?;
             self.c.stroke(&p, self.pal.accent, 2.0);
         }
-        self.hits.push(Hit { frame, action, label: label.into(), role });
+        self.hits.push(Hit { frame, action, label: label.into(), role, toggled: None, value: None });
         Ok(())
+    }
+
+    /// The last control registered is a toggle in this state.
+    pub fn toggled(&mut self, on: bool) { if let Some(h) = self.hits.last_mut() { h.toggled = Some(on); } }
+
+    /// A round button showing only an icon (label: its accessible name). size: its diameter.
+    pub fn icon_button(&mut self, icon: &str, label: &str, x: f32, y: f32, size: f32, style: Style, action: Action) -> Result<f32> {
+        let f = Frame { x, y, w: size, h: size };
+        let hover = self.hovered(f);
+        let (fill, fg) = match style {
+            Style::Likely | Style::On => (Some(self.pal.accent), self.pal.on_accent),
+            Style::Normal => (Some(if hover { self.pal.s3 } else { self.pal.s2 }), self.pal.text),
+            Style::Ghost | Style::Tab => (hover.then_some(self.pal.s2), if hover { self.pal.text } else { self.pal.muted }),
+        };
+        if let Some(c) = fill { self.c.circle(x + size / 2.0, y + size / 2.0, size / 2.0, c); }
+        let k = (size * 0.5).round();
+        icons::draw(self.c, icon, x + (size - k) / 2.0, y + (size - k) / 2.0, k, fg)?;
+        self.hit(f, action, label, Role::Button)?;
+        Ok(size)
+    }
+
+    /// A segmented choice: (label, chosen, action) side by side in a pill. Returns its width.
+    pub fn segmented(&mut self, x: f32, y: f32, items: &[(String, bool, Action)]) -> Result<f32> {
+        let font = self.pal.font(0.86);
+        let texts = items.iter().map(|(l, _, _)| self.layout(l, &font, 200.0)).collect::<Result<Vec<_>>>()?;
+        let w: f32 = texts.iter().map(|t| t.width + 20.0).sum::<f32>() + 4.0;
+        self.rect(x, y, w, 26.0, 13.0, self.pal.s1)?;
+        let mut cx = x + 2.0;
+        for ((label, on, action), t) in items.iter().zip(texts) {
+            let f = Frame { x: cx, y: y + 2.0, w: t.width + 20.0, h: 22.0 };
+            if *on { self.rect(f.x, f.y, f.w, f.h, 11.0, self.pal.s3)?; }
+            self.c.text(&t, cx + 10.0, y + (26.0 - t.height) / 2.0, if *on || self.hovered(f) { self.pal.text } else { self.pal.muted });
+            self.hit(f, action.clone(), label, Role::Button)?;
+            self.toggled(*on);
+            cx += f.w;
+        }
+        Ok(w)
+    }
+
+    /// A slider: value 0–1 along w; dragging it sends `action` (the island turns the mouse into a value).
+    pub fn slider(&mut self, x: f32, y: f32, w: f32, value: f32, label: &str, shown: &str, color: Color, action: Action) -> Result<()> {
+        let v = value.clamp(0.0, 1.0);
+        let cy = y + 12.0;
+        self.rect(x, cy - 2.0, w, 4.0, 2.0, self.pal.s3)?;
+        self.rect(x, cy - 2.0, w * v, 4.0, 2.0, color)?;
+        self.c.circle(x + w * v, cy, 6.0, self.pal.text);
+        self.hit(Frame { x: x - 4.0, y, w: w + 8.0, h: 24.0 }, action, label, Role::Slider)?;
+        if let Some(h) = self.hits.last_mut() { h.value = Some(shown.into()); }
+        Ok(())
+    }
+
+    /// A checkbox with its label to the right. Returns its width.
+    pub fn checkbox(&mut self, x: f32, y: f32, on: bool, label: &str, action: Action) -> Result<f32> {
+        let t = self.layout(label, &self.pal.font(0.9), 240.0)?;
+        let f = Frame { x, y, w: 22.0 + t.width, h: 22.0 };
+        let box_ = self.c.gfx.rrect(x + 2.0, y + 3.0, 16.0, 16.0, 4.0, 4.0)?;
+        if on { self.c.fill(&box_, self.pal.accent); icons::draw(self.c, "check", x + 4.0, y + 5.0, 12.0, self.pal.on_accent)?; } else { self.c.stroke(&box_, self.pal.muted, 1.5); }
+        self.c.text(&t, x + 24.0, y + (22.0 - t.height) / 2.0, self.pal.text);
+        self.hit(f, action, label, Role::CheckBox)?;
+        self.toggled(on);
+        Ok(f.w)
     }
 
     /// A pill button with an optional icon; w: a fixed width (0 = fit the label). Returns its width.

@@ -9,7 +9,9 @@
 #![windows_subsystem = "windows"]
 mod agents;
 mod clipboard;
+mod day;
 mod devtools;
+mod guard;
 mod hotkeys;
 mod instance;
 mod tray;
@@ -41,6 +43,8 @@ const T_BLINK: usize = 2;
 const T_TICK: usize = 3;
 /// toasts and checks that wait a moment (agents.rs)
 const T_LATER: usize = 4;
+/// the day's reminders, timers and checks: once a second
+const T_DAY: usize = 5;
 /// the goodbye finished: the window goes
 const WM_GONE: u32 = WM_APP + 7;
 /// a second launch asks the running one to open its island
@@ -101,6 +105,9 @@ struct App {
     /// the app that had the keyboard before a field in the island took it
     prev_fg: Option<HWND>,
     tracking: bool,
+    today: day::Today,
+    /// the focus guard's calm screen, while it is up
+    calm: Option<guard::Calm>,
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -121,6 +128,7 @@ impl App {
                 Effect::TakeKeyboard => self.take_keyboard(),
                 Effect::Release => self.release_keyboard(),
                 Effect::Gone => unsafe { let _ = PostMessageW(Some(self.win.hwnd), WM_GONE, WPARAM(0), LPARAM(0)); },
+                Effect::Do(d) => self.day_do(d),
                 e => self.agent_effect(e),
             }
         }
@@ -129,6 +137,7 @@ impl App {
     /// After anything that changes the island: its effects, motion, the screen reader's view, the seconds timer.
     fn changed(&mut self) {
         self.effects();
+        self.day_watch();
         self.kick();
         self.a11y.update(&self.island.a11y(), self.island.a11y_focus(), self.scale);
         unsafe {
@@ -153,7 +162,7 @@ impl App {
 
     fn bind_shortcuts(&self) {
         let g = &self.store.settings.general;
-        for (id, keys) in [(hotkeys::TOGGLE, &g.toggle_shortcut), (hotkeys::TUCK, &g.tuck_shortcut), (hotkeys::ALLOW, &g.allow_shortcut), (hotkeys::DENY, &g.deny_shortcut)] {
+        for (id, keys) in [(hotkeys::TOGGLE, &g.toggle_shortcut), (hotkeys::TUCK, &g.tuck_shortcut), (hotkeys::ALLOW, &g.allow_shortcut), (hotkeys::DENY, &g.deny_shortcut), (hotkeys::MIC, &g.mic_shortcut)] {
             if !hotkeys::bind(self.win.hwnd, id, keys) { warn!("shortcuts", "{keys} is taken by another app (or not a shortcut Windows can register)"); }
         }
     }
@@ -191,6 +200,7 @@ impl App {
         self.island.set_theme(self.store.settings.clone(), self.store.theme.clone());
         self.agents.apply(&self.store.settings);
         self.bind_shortcuts();
+        self.push_day();
         self.changed();
     }
 
@@ -247,6 +257,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_TIMER if wp.0 == T_ANIM => {
                 let dt = (now - app.last).min(0.05);
                 app.last = now;
+                app.island.day.level = day::level();
                 app.island.step(dt, now, pebble_core::time::now_ms());
                 app.effects();
                 app.present();
@@ -258,6 +269,9 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
             WM_TIMER if wp.0 == T_TICK => { app.island.step(0.0, now, pebble_core::time::now_ms()); app.present(); }
             WM_TIMER if wp.0 == T_LATER => { app.run_later(); app.changed(); }
+            WM_TIMER if wp.0 == T_DAY => app.day_tick(),
+            pebble_shell::clipwatch::WM_CLIPBOARDUPDATE => { app.clip_changed(); app.changed(); }
+            day::WM_DROP => { app.dropped(wp.0); app.changed(); }
             WM_TIMER if wp.0 == T_BLINK => {
                 app.island.blink_at = now;
                 app.island.wink = app.random() % 6 == 0;
@@ -272,6 +286,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 hotkeys::TUCK => { app.island.tuck(); app.changed(); }
                 hotkeys::ALLOW => app.answer_by_key(true),
                 hotkeys::DENY => app.answer_by_key(false),
+                hotkeys::MIC => { app.mic_by_key(); app.changed(); }
                 _ => {}
             },
             WM_A11Y => { app.island.press(wp.0 as u64); app.changed(); }
@@ -292,6 +307,14 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 let (x, y) = app.point(lp);
                 let shift = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) } < 0;
                 app.island.click(&app.gfx, x, y, msg == WM_RBUTTONUP, shift);
+                // a slider or a shelf file pressed: keep the mouse until it's let go
+                if msg == WM_LBUTTONDOWN { unsafe { windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(hwnd); } }
+                app.changed();
+            }
+            WM_LBUTTONUP => {
+                let (x, y) = app.point(lp);
+                unsafe { let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture(); }
+                app.island.mouse_up(x, y);
                 app.changed();
             }
             WM_MOUSEWHEEL => { app.island.page.wheel(-((wp.0 >> 16) as i16 as f32) / 120.0 * 48.0); app.kick(); }
@@ -382,6 +405,31 @@ fn shots(dir: &std::path::Path) -> Result<()> {
     };
     let usage = vec![(Agent::Claude, Usage { five_hour: Some(Window { used: 62.0, resets_at: now + 2 * 3_600_000 }), seven_day: Some(Window { used: 81.0, resets_at: now + 3 * 86_400_000 }), ..Default::default() })];
     // (name, sessions, open, tab)
+    use pebble_island::day::{self as d, PageId};
+    let task = |id: &str, text: &str, due: Option<i64>, done: bool| d::Task { id: id.into(), text: text.into(), due, daily: false, done };
+    let day = d::Day {
+        music_on: true,
+        media: Some(d::Media { title: "Blue in Green".into(), artist: "Miles Davis".into(), album: "Kind of Blue".into(), app: "Spotify.exe".into(), playing: true,
+            can_previous: true, can_next: true, can_seek: true, position_ms: 94_000, duration_ms: 337_000, at_ms: now }),
+        lyrics: vec![(80_000, "(piano)".into()), (92_000, "a quiet line, sung low".into()), (101_000, "the next one waits".into())],
+        level: 0.6, volume: Some((0.42, false)), mic_muted: Some(false), power: Some(d::Power::Balanced), cpu: 12, ram: 48, wifi: Some(true), bluetooth: Some(false),
+        shelf: vec![d::ShelfFile { path: r"C:\Users\you\Downloads\report.pdf".into(), name: "report.pdf".into(), size: 482_113, icon: None },
+            d::ShelfFile { path: r"C:\Users\you\Pictures\Pebble\Snip.png".into(), name: "Snip 2026-12-04 11.58.png".into(), size: 91_204, icon: None }],
+        clipboard_on: true,
+        clips: vec![d::Clip { id: 1, text: Some("cargo test -p pebble-island".into()), thumb: None, size: String::new(), pinned: true, at: now - 60_000 },
+            d::Clip { id: 2, text: Some("sk-a••••••mnop".into()), thumb: None, size: String::new(), pinned: false, at: now - 300_000 },
+            d::Clip { id: 3, text: Some("Meet at 4 in the small room".into()), thumb: None, size: String::new(), pinned: false, at: now - 900_000 }],
+        notes: vec![d::Note { id: "n1".into(), text: "Release notes 0.2.0\nHome, Music, Files, Clipboard, Notes, Focus".into(), at: now - 120_000 },
+            d::Note { id: "n2".into(), text: "Groceries\nmilk, dates, bread".into(), at: now - 86_400_000 }],
+        tasks: vec![task("t1", "Send the invoice", Some(now + 3_600_000), false), task("t2", "Water the plants", None, true), task("t3", "Call the bank", None, false)],
+        focus: Some(d::Focus { left_s: 1112, total_s: 1500, paused: false, on_break: false, round: 1, rounds: 4 }),
+        focus_sound: "rain".into(),
+        prayer: Some(("asr".into(), now + 2 * 3_600_000)),
+        screen: vec![("Code".into(), 7_380), ("Chrome".into(), 3_100)],
+        glasses: 3,
+        ..Default::default()
+    };
+    let pages = [("home", PageId::Home), ("music", PageId::Music), ("files", PageId::Files), ("clipboard", PageId::Clipboard), ("notes", PageId::Notes), ("focus", PageId::Focus)];
     let views: [(&str, Vec<Session>, bool, &str); 7] = [
         ("resting", vec![], false, ""),
         ("medium", vec![running.clone()], false, ""),
@@ -401,6 +449,42 @@ fn shots(dir: &std::path::Path) -> Result<()> {
             island.step(0.0, 10.0, now);
             // the content's height is measured while drawing: settle, draw, settle again
             for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; }
+            island.settle();
+            surface.draw(&gfx, 2.0, |c| island.render(c))?;
+            surface.save_png(&dir.join(format!("{id}-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
+        }
+        for (name, page) in pages {
+            let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
+            island.set_state(vec![], usage.clone(), vec![], now);
+            island.set_day(day.clone());
+            island.open_page(page);
+            island.step(0.0, 10.0, now);
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; }
+            island.settle();
+            surface.draw(&gfx, 2.0, |c| island.render(c))?;
+            surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
+        }
+        let lines = [
+            ("line-music", d::Day { focus: None, ..day.clone() }),
+            ("line-focus", d::Day { media: None, ..day.clone() }),
+            ("line-reminder", d::Day { reminder: Some(d::Reminder { icon: "water", title: "Drink water".into(), sub: "Time for a glass of water".into(), yes: "Drank".into(), no: "Later".into() }), ..day.clone() }),
+        ];
+        let mut chipped = settings.clone();
+        (chipped.island.chips.left, chipped.island.chips.right) = ("time".into(), "cpu".into());
+        let mut island = Island::new(chipped, pebble_core::theme::built_in(id).unwrap(), w);
+        island.set_state(vec![], usage.clone(), vec![], now);
+        island.set_day(d::Day { mic_muted: Some(true), media: None, focus: None, ..day.clone() });
+        island.tuck();
+        island.tuck();
+        island.step(0.0, 10.0, now);
+        island.settle();
+        surface.draw(&gfx, 2.0, |c| island.render(c))?;
+        surface.save_png(&dir.join(format!("{id}-resting-chips.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
+        for (name, dd) in lines {
+            let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
+            island.set_state(vec![], usage.clone(), vec![], now);
+            island.set_day(dd);
+            island.step(0.0, 10.0, now);
             island.settle();
             surface.draw(&gfx, 2.0, |c| island.render(c))?;
             surface.save_png(&dir.join(format!("{id}-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
@@ -439,6 +523,7 @@ fn main() -> Result<()> {
             hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default()
         });
     }
+    guard::register();
     let gfx = Gfx::new()?;
     let (pos, scale, w, h) = placement(view::window_width(&store.settings));
     let win = Layered::new(&gfx, instance::CLASS, w!("Pebble Native"), pos, w, h)?;
@@ -458,14 +543,21 @@ fn main() -> Result<()> {
     });
     let seed = (Instant::now().elapsed().as_nanos() as u32) ^ std::process::id().wrapping_mul(2_654_435_761) | 1;
     APP.with(|cell| {
-        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false };
+        let today = day::Today::start(&dir);
+        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None };
         app.present();
         app.schedule_blink();
         app.bind_shortcuts();
         app.push_state();
+        app.push_day();
         app.kick();
         *cell.borrow_mut() = Some(app);
     });
+
+    // the clipboard list and snips, files dragged in, and the day's second
+    if let Err(e) = pebble_shell::clipwatch::listen(hwnd) { warn!("clipboard", "not watched: {e}"); }
+    if let Err(e) = pebble_shell::drop::register(hwnd, day::WM_DROP) { warn!("shelf", "files can't be dropped: {e}"); }
+    unsafe { SetTimer(Some(hwnd), T_DAY, 1000, None); }
 
     let mut msg = MSG::default();
     unsafe {
@@ -474,7 +566,7 @@ fn main() -> Result<()> {
             DispatchMessageW(&msg);
         }
     }
-    APP.with(|cell| if let Some(mut app) = cell.borrow_mut().take() { app.agents.close(); });
+    APP.with(|cell| if let Some(mut app) = cell.borrow_mut().take() { app.agents.close(); app.today.save(); });
     info!("app", "quit");
     Ok(())
 }

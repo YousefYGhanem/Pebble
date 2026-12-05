@@ -18,6 +18,9 @@ pebble-state.workspace = true
 pebble-hub.workspace = true
 pebble-agents.workspace = true
 pebble-win.workspace = true
+pebble-shell = { path = "../pebble-shell" }
+pebble-extras = { path = "../pebble-extras" }
+pebble-prayer = { path = "../pebble-prayer" }
 serde_json.workspace = true
 pebble-update = { path = "../pebble-update" }
 windows = { workspace = true, features = [

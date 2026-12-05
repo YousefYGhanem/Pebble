@@ -47,16 +47,16 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Clicks in the first 0.6 s of an ask card are ignored | M1 | wip | it grows under the mouse |
 | Clicking right on Pip pokes him and never opens or closes the island | M1 | wip | |
 | Game strip, drop, reminder, peek, timer, music, agent, live activity, focus: the medium line shows one by priority | M1 | wip | order: strip, drop, reminder, peek, timer (when no agent busy), music, agent, activity, focus; only peek and agent so far; no strip, drop, reminder, timer, music, activity, focus |
-| Medium line: a file dragged over it says "Drop to keep it on the shelf" | M2 | todo | |
+| Medium line: a file dragged over it says "Drop to keep it on the shelf" | M2 | wip | drawn; not yet checked live with a real drag |
 | Medium line: a dragged file makes the island glow warm from the bottom | M2 | todo | |
-| Medium line: music shows the cover, the sung line (or title) and a sound wave | M2 | todo | rolls in with a short slide |
-| Medium line: clicking the music line opens the Music page | M2 | todo | |
-| Medium line: a named timer shows its name and countdown, `+N` for more | M2 | todo | |
-| Medium line: focus shows "Focus · time left" or "paused" | M2 | todo | |
+| Medium line: music shows the cover, the sung line (or title) and a sound wave | M2 | wip | rolls in with a short slide |
+| Medium line: clicking the music line opens the Music page | M2 | wip | |
+| Medium line: a named timer shows its name and countdown, `+N` for more | M2 | wip | timers run and end with peek, chime and toast; starting one comes with Pip's page (M3) |
+| Medium line: focus shows "Focus · time left" or "paused" | M2 | done | |
 | Medium line: a connector's live activity shows icon, title, text, a clock and a progress bar | M4 | todo | click opens its link, else the Widgets page |
-| Medium line: a reminder (to-do or water or stand-up) with Done / In 10 min or Drank / Later | M2 | todo | stays up to 10 minutes; hovering leaves it in place |
+| Medium line: a reminder (to-do or water or stand-up) with Done / In 10 min or Drank / Later | M2 | done | stays up to 10 minutes; hovering leaves it in place; to-do reminder checked live (Done / In 10 min snoozes 10 min); water and stand-up drawn in --shots |
 | Medium line: a peek shows an icon in a ring, a title, a short line and a value | M4 | todo | gone after 3 s; tones ok, warn, info |
-| Medium line is held in place while pointing at a reminder, a peek or a meeting's Join | M2 | todo | so its buttons are easy to hit |
+| Medium line is held in place while pointing at a reminder, a peek or a meeting's Join | M2 | wip | so its buttons are easy to hit |
 | Split pill: a small pill left of the island runs while an agent works and music plays | M1 | todo | 36 wide; running line, ticks when done; no split pill yet |
 | Minimal "compact" mode: only signs (a mark, the cover, Pip), no words, max 200 wide | M6 | todo | `island.compact` |
 | Position along the top: left, middle or right (as far as it still opens on screen) | M6 | todo | `island.position` |
@@ -79,11 +79,11 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Tip "answer from the keyboard" shows once on the first question | M1 | todo | `tipsSeen: ask`; "Got it"; no tips yet |
 | Tip "right-click to tuck" shows once on the first open island | M1 | todo | `tipsSeen: tuck`; no tips yet |
 | Tip "drag a file out of the shelf" shows once with the first file | M2 | todo | `tipsSeen: drop` |
-| Undo bar after clearing the clipboard list, the shelf, a file, a note, a to-do | M2 | todo | actions run after a few seconds unless undone |
-| Resting chips: time, battery, CPU, RAM, next prayer left and right of Pip | M2 | todo | the island widens to fit |
+| Undo bar after clearing the clipboard list, the shelf, a file, a note, a to-do | M2 | done | actions run after a few seconds unless undone; checked live on the clipboard list; Native acts at once and Undo restores (no delayed action) |
+| Resting chips: time, battery, CPU, RAM, next prayer left and right of Pip | M2 | wip | time, CPU, RAM and next prayer drawn; battery comes with M4 accessory batteries |
 | Resting chip from a connector (`widget:plugin/widget`) | M4 | todo | |
 | Battery chip is red when 15% or less, green when charging | M2 | todo | |
-| A red muted-mic icon shows on the resting and medium island while the mic is muted | M2 | todo | |
+| A red muted-mic icon shows on the resting and medium island while the mic is muted | M2 | wip | a red badge on Pip; checked in --shots |
 | Living skin: embers glow while the CPU works hard (over 70%) | M5 | todo | `island.skins` |
 | Living skin: frost when the PC idles (CPU 3% or less) | M5 | todo | |
 | Living skin: spider web at night (23:00 to 05:00) | M5 | todo | |
@@ -92,8 +92,8 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Album colour on the island's rim while music plays | M2 | todo | from the cover |
 | Test scenes: resting, working, ask, question, plan, reply, done, error, open, split, tucked | M1 | todo | Settings → Advanced → Test mode and `--scene=`; no `--scene=` yet; `--shots` makes pictures of 7 views |
 | Test scenes: nine Pip moods (curious, focused, alert, happy, love, sleepy, dizzy, grumpy, dancing, sad) | M1 | todo | happy adds confetti, love adds hearts; no moods test scenes yet |
-| Test scenes: music, music plus agent, focus, drop, strip, activity, hello, bye, jelly | M2 | todo | |
-| Test scenes: pages home, music, files, phone, clipboard, notes, focus, widgets, Pip's chat | M2 | todo | |
+| Test scenes: music, music plus agent, focus, drop, strip, activity, hello, bye, jelly | M2 | wip | |
+| Test scenes: pages home, music, files, phone, clipboard, notes, focus, widgets, Pip's chat | M2 | wip | --shots draws home, music, files, clipboard, notes, focus; phone, widgets and Pip's chat come later |
 | Reduced motion: all springs and particles are skipped, state changes snap | M1 | wip | `motion.mode` system, full, reduced; Settings value only; the Windows setting is not read |
 | Motion speed 0.5×–2× | M5 | todo | `motion.speed` |
 
@@ -120,7 +120,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Pip sits in the top right when open, shifts per mode | M1 | wip | pages keep room for him; modes set his place; no hat |
 | Pip shrinks a little and sits lower when wearing a hat in a small island | M1 | todo | Pip outfits are not drawn yet |
 | Pip squashes with the jelly kick | M0 | done | |
-| Focus timer ring around Pip that empties as time passes | M2 | todo | not drawn when open |
+| Focus timer ring around Pip that empties as time passes | M2 | wip | drawn on the resting and medium island; checked in --shots |
 | Chirps (no words): hello, bye, done, question, love, poke, grumpy, dizzy, achievement | M1 | todo | off with `features.sound`; no sounds yet |
 | Outfit unlocks: glasses 10, cap 25, headphones 50, crown 100 finished tasks | M5 | todo | |
 | Seasonal outfits worn by themselves (`outfit: auto`): witch Oct 24 to 31, Santa Dec 1 to 26, party Dec 31 to Jan 1 | M5 | todo | |
@@ -217,23 +217,23 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Large clock and long date | M2 | todo | |
-| Wi-Fi and Bluetooth switches; right-click opens Windows' own lists | M2 | todo | |
-| Settings gear on Home | M2 | todo | |
+| Large clock and long date | M2 | done | |
+| Wi-Fi and Bluetooth switches; right-click opens Windows' own lists | M2 | wip | |
+| Settings gear on Home | M2 | wip | opens settings.json until the Settings window (M5) |
 | "Update to {version}" button when an update is ready | M6 | todo | |
-| Tile per page: Agents (working count, or all done, or quiet) | M2 | todo | |
-| Tile: Music (cover, title, artist) with its own play and pause button | M2 | todo | "Nothing playing" otherwise |
-| Tile: Focus (time left, paused, or "Start a timer") | M2 | todo | |
-| Tile: Files ("N on the shelf", or "Empty" and a drop hint) | M2 | todo | always the same place |
+| Tile per page: Agents (working count, or all done, or quiet) | M2 | done | |
+| Tile: Music (cover, title, artist) with its own play and pause button | M2 | wip | "Nothing playing" otherwise |
+| Tile: Focus (time left, paused, or "Start a timer") | M2 | done | |
+| Tile: Files ("N on the shelf", or "Empty" and a drop hint) | M2 | done | always the same place |
 | Up to four connector cards under the tiles | M4 | todo | |
 | Accessory batteries row, lowest first, with a bar; low in red; charging bolt | M4 | todo | |
-| One-line day: next prayer, top app today, glasses of water | M2 | todo | each only when present |
-| To-do line: "Tasks today n/m done" and the next task with its time; click goes to Notes | M2 | todo | |
-| Quick control: system volume slider | M2 | todo | |
-| Quick control: mute and unmute | M2 | todo | |
-| Quick control: microphone mute for every app | M2 | todo | |
-| Quick control: power mode Efficiency, Balanced, Performance | M2 | todo | |
-| Quick control: CPU and memory readings | M2 | todo | |
+| One-line day: next prayer, top app today, glasses of water | M2 | wip | each only when present |
+| To-do line: "Tasks today n/m done" and the next task with its time; click goes to Notes | M2 | done | |
+| Quick control: system volume slider | M2 | wip | |
+| Quick control: mute and unmute | M2 | wip | |
+| Quick control: microphone mute for every app | M2 | wip | |
+| Quick control: power mode Efficiency, Balanced, Performance | M2 | wip | |
+| Quick control: CPU and memory readings | M2 | done | |
 
 ---
 
@@ -241,20 +241,20 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Now playing from Windows media controls: Spotify, a browser, any player | M2 | todo | |
-| Cover, title, artist | M2 | todo | |
-| Wavy, seekable progress bar | M2 | todo | position extrapolated between updates |
-| Previous, play or pause, next | M2 | todo | disabled when the player cannot |
-| Volume slider (system volume) | M2 | todo | |
-| Player and Lyrics views | M2 | todo | |
-| Timed lyrics from LRCLIB; only title, artist, album and length are sent | M2 | todo | `music.lyrics` |
-| The island shows the line being sung | M2 | todo | |
-| Real sound wave in the island from the audio level | M2 | todo | |
-| Apps: each app's own volume and mute (like Windows' volume mixer) | M2 | todo | "No app is playing sound" empty state |
-| Music on and off | M2 | todo | `music.enabled` |
+| Now playing from Windows media controls: Spotify, a browser, any player | M2 | wip | |
+| Cover, title, artist | M2 | wip | |
+| Wavy, seekable progress bar | M2 | wip | position extrapolated between updates |
+| Previous, play or pause, next | M2 | wip | disabled when the player cannot |
+| Volume slider (system volume) | M2 | wip | |
+| Player and Lyrics views | M2 | wip | |
+| Timed lyrics from LRCLIB; only title, artist, album and length are sent | M2 | wip | `music.lyrics` |
+| The island shows the line being sung | M2 | wip | |
+| Real sound wave in the island from the audio level | M2 | wip | |
+| Apps: each app's own volume and mute (like Windows' volume mixer) | M2 | done | "No app is playing sound" empty state |
+| Music on and off | M2 | wip | `music.enabled` |
 | Island moves an agent to the split pill while music shows | M2 | todo | |
-| Music pauses at prayer time when set | M2 | todo | `prayer.pauseMusic` |
-| Empty state "Nothing is playing. Start music in any app" | M2 | todo | |
+| Music pauses at prayer time when set | M2 | wip | `prayer.pauseMusic` |
+| Empty state "Nothing is playing. Start music in any app" | M2 | done | |
 
 ---
 
@@ -262,14 +262,14 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Drop files from Explorer on the island to keep them on the shelf | M2 | todo | works while the island is resting or medium |
-| Drag a file from the shelf into any app | M2 | todo | OLE drag-out |
-| Click a shelf file to open it; Enter on the keyboard | M2 | todo | |
-| Show in folder and Remove from shelf per file | M2 | todo | |
-| Clear all with undo | M2 | todo | |
-| Empty drop zone "Drop files here" with its hint | M2 | todo | |
-| Snip: Windows' snipping overlay; the snip lands on the shelf (Pictures\Pebble) | M2 | todo | |
-| Snip: the text OCR reads goes to the clipboard list | M2 | todo | Windows OCR |
+| Drop files from Explorer on the island to keep them on the shelf | M2 | wip | works while the island is resting or medium |
+| Drag a file from the shelf into any app | M2 | wip | OLE drag-out |
+| Click a shelf file to open it; Enter on the keyboard | M2 | wip | |
+| Show in folder and Remove from shelf per file | M2 | wip | |
+| Clear all with undo | M2 | wip | |
+| Empty drop zone "Drop files here" with its hint | M2 | wip | |
+| Snip: Windows' snipping overlay; the snip lands on the shelf (Pictures\Pebble) | M2 | wip | |
+| Snip: the text OCR reads goes to the clipboard list | M2 | wip | Windows OCR |
 | Phone button on the Files page | M6 | todo | see "Phone drop" |
 
 ---
@@ -278,18 +278,18 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Last 25 copied texts and pictures, in memory only, never on disk | M2 | todo | |
-| Click an item to copy it again ("Copied" shows briefly) | M2 | todo | |
-| Pin an item to keep it at the top; unpin | M2 | todo | |
-| Remove one item, with undo | M2 | todo | |
-| Clear the list, with undo | M2 | todo | |
-| Filter: All, Text, Pictures | M2 | todo | |
-| Pictures shown with a thumbnail and size | M2 | todo | |
-| Copies marked private by password managers are skipped | M2 | todo | exclusion formats |
-| Keys and tokens show only their ends | M2 | todo | |
-| Each item shows its age | M2 | todo | |
-| Off state: "Clipboard history is off" with an Open Settings button | M2 | todo | `clipboard.enabled` |
-| Empty state explains it | M2 | todo | |
+| Last 25 copied texts and pictures, in memory only, never on disk | M2 | done | |
+| Click an item to copy it again ("Copied" shows briefly) | M2 | wip | |
+| Pin an item to keep it at the top; unpin | M2 | wip | |
+| Remove one item, with undo | M2 | done | |
+| Clear the list, with undo | M2 | wip | |
+| Filter: All, Text, Pictures | M2 | wip | |
+| Pictures shown with a thumbnail and size | M2 | wip | |
+| Copies marked private by password managers are skipped | M2 | wip | exclusion formats |
+| Keys and tokens show only their ends | M2 | wip | |
+| Each item shows its age | M2 | done | |
+| Off state: "Clipboard history is off" with an Open Settings button | M2 | wip | `clipboard.enabled` |
+| Empty state explains it | M2 | done | |
 
 ---
 
@@ -297,17 +297,17 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Notes list with the first line as title ("Empty note" when blank) | M2 | todo | |
-| Note editor saved as you type to `notes.json` | M2 | todo | |
-| New note and Delete note, with undo | M2 | todo | |
-| Notes and To-do switch; To-do shows "done/total" | M2 | todo | |
-| Add a task (up to 300 characters) with an optional time | M2 | todo | |
-| Daily repeat for a task | M2 | todo | |
-| Tick a task done; delete with undo | M2 | todo | |
-| Reminder at the due time on the island (Done or In 10 min) | M2 | todo | |
-| Reminder also as a Windows notification | M2 | todo | "A task is due" |
-| Daily tasks come back the next day | M2 | todo | |
-| Empty states for notes and tasks | M2 | todo | |
+| Notes list with the first line as title ("Empty note" when blank) | M2 | done | |
+| Note editor saved as you type to `notes.json` | M2 | done | |
+| New note and Delete note, with undo | M2 | wip | |
+| Notes and To-do switch; To-do shows "done/total" | M2 | done | |
+| Add a task (up to 300 characters) with an optional time | M2 | done | |
+| Daily repeat for a task | M2 | wip | |
+| Tick a task done; delete with undo | M2 | wip | |
+| Reminder at the due time on the island (Done or In 10 min) | M2 | done | checked live: the line, Done and In 10 min |
+| Reminder also as a Windows notification | M2 | wip | "A task is due"; needs the installed Start-menu shortcut (a dev build in a sandbox has none) |
+| Daily tasks come back the next day | M2 | wip | |
+| Empty states for notes and tasks | M2 | done | |
 
 ---
 
@@ -315,20 +315,20 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Focus presets, custom minutes (1–600), Start | M2 | todo | |
-| Pause, resume, stop | M2 | todo | |
-| Round counter "Round n of total" with a long mark; 5 min break, 15 min long break | M2 | todo | |
-| "Round done, well focused!" / "Break over" with "Another round" and "Rounds today" | M2 | todo | |
-| Ring round Pip and the island line show the time | M2 | todo | |
-| Chime and "Focus time is over" notification at the end; Pip cheers | M2 | todo | |
-| Focus sounds rain, deep, waves, made by Pebble; stop on breaks | M2 | todo | `music.focusSound` |
-| Focus guard: while a focus timer runs, opening a listed site or app shows a calm screen | M2 | todo | off by default |
-| Focus guard: screen dims, a circle breathes (4 s in, 4 s out) with Pip blinking in the middle | M2 | todo | |
-| Focus guard: after one breath, "Go back" (window minimised) or "Open {site} anyway" | M2 | todo | Esc goes back |
-| Focus guard: "Open anyway" is left alone for `snoozeMinutes` (default 5, 1–120) | M2 | todo | |
-| Focus guard: sites list, a word in a browser tab title or a program name | M2 | todo | default youtube, tiktok, instagram, reddit, netflix, twitch, facebook |
+| Focus presets, custom minutes (1–600), Start | M2 | done | |
+| Pause, resume, stop | M2 | wip | |
+| Round counter "Round n of total" with a long mark; 5 min break, 15 min long break | M2 | wip | |
+| "Round done, well focused!" / "Break over" with "Another round" and "Rounds today" | M2 | wip | |
+| Ring round Pip and the island line show the time | M2 | wip | |
+| Chime and "Focus time is over" notification at the end; Pip cheers | M2 | wip | |
+| Focus sounds rain, deep, waves, made by Pebble; stop on breaks | M2 | wip | `music.focusSound` |
+| Focus guard: while a focus timer runs, opening a listed site or app shows a calm screen | M2 | done | checked live: Notepad listed, a round running, the calm screen came up |
+| Focus guard: screen dims, a circle breathes (4 s in, 4 s out) with Pip blinking in the middle | M2 | done |  |
+| Focus guard: after one breath, "Go back" (window minimised) or "Open {site} anyway" | M2 | wip | Go back checked live (Notepad minimised); Open anyway and Esc not yet |
+| Focus guard: "Open anyway" is left alone for `snoozeMinutes` (default 5, 1–120) | M2 | wip | unit tested in pebble-extras; not checked live |
+| Focus guard: sites list, a word in a browser tab title or a program name | M2 | done | program name checked live; tab titles go through the same decide() |
 | Named timers from Pip's page: "timer 10m pasta" counts down on the island | M2 | todo | |
-| Timer end: peek "Time's up", chime and Windows notification | M2 | todo | |
+| Timer end: peek "Time's up", chime and Windows notification | M2 | wip | |
 | "timers" lists running timers with Stop | M2 | todo | |
 
 ---
@@ -337,22 +337,22 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Drink-water reminder every N minutes (15–240, default 60) within your hours | M2 | todo | off by default |
-| Stand-up reminder after N minutes of sitting (15–180, default 45) | M2 | todo | |
-| Hours window From and To (default 9 to 21) | M2 | todo | |
-| Time away from the PC counts as a break; never while away | M2 | todo | |
-| Water reminder buttons Drank and Later; "Water today: n" on Home | M2 | todo | |
-| Prayer times worked out on this PC (adhan port) from your city | M2 | todo | tests ported |
-| 12 calculation methods | M2 | todo | Muslim World League, Egyptian, Karachi, Umm al-Qura, Dubai, Moonsighting, ISNA, Kuwait, Qatar, Singapore, Tehran, Diyanet |
-| Asr: Standard or Hanafi | M2 | todo | |
-| City lookup with Find (only the name goes to Open-Meteo), stores lat and lng | M2 | todo | Weather connector uses it too |
-| Next prayer on Home and as a resting chip | M2 | todo | |
-| At each prayer: a peek "It's time to pray", a chime, and a notification "Prayer time in {city}" | M2 | todo | `prayer.notify` |
-| Pause music at prayer time | M2 | todo | |
-| Prayer times recalculated after waking from sleep | M2 | todo | |
-| Screen time: how long each app is in front today, counted on this PC only, only while you are there | M2 | todo | `screentime.json`, today only |
-| Screen time: a game full screen still counts | M2 | todo | |
-| Top app today on Home with its tooltip listing the others | M2 | todo | `screenTime.enabled` |
+| Drink-water reminder every N minutes (15–240, default 60) within your hours | M2 | wip | off by default |
+| Stand-up reminder after N minutes of sitting (15–180, default 45) | M2 | wip | |
+| Hours window From and To (default 9 to 21) | M2 | wip | |
+| Time away from the PC counts as a break; never while away | M2 | wip | |
+| Water reminder buttons Drank and Later; "Water today: n" on Home | M2 | wip | |
+| Prayer times worked out on this PC (adhan port) from your city | M2 | wip | tests ported |
+| 12 calculation methods | M2 | wip | Muslim World League, Egyptian, Karachi, Umm al-Qura, Dubai, Moonsighting, ISNA, Kuwait, Qatar, Singapore, Tehran, Diyanet |
+| Asr: Standard or Hanafi | M2 | wip | |
+| City lookup with Find (only the name goes to Open-Meteo), stores lat and lng | M2 | wip | Weather connector uses it too; find_city is in pebble-prayer; the Find box comes with the Settings window (M5) |
+| Next prayer on Home and as a resting chip | M2 | wip | |
+| At each prayer: a peek "It's time to pray", a chime, and a notification "Prayer time in {city}" | M2 | wip | `prayer.notify` |
+| Pause music at prayer time | M2 | wip | |
+| Prayer times recalculated after waking from sleep | M2 | wip | |
+| Screen time: how long each app is in front today, counted on this PC only, only while you are there | M2 | wip | `screentime.json`, today only |
+| Screen time: a game full screen still counts | M2 | wip | |
+| Top app today on Home with its tooltip listing the others | M2 | wip | `screenTime.enabled` |
 
 ---
 
@@ -471,7 +471,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | GPU usage as Task Manager reads it | M4 | todo | performance counters |
 | GPU temperature from the driver (WDDM 2.4+) | M4 | todo | |
 | CPU temperature from an ACPI thermal zone, only believable values (30 to 110 degrees) | M4 | todo | |
-| CPU and memory use readings | M2 | todo | |
+| CPU and memory use readings | M2 | done | |
 | Accessory batteries: Bluetooth devices that report a battery (mice, keyboards, headphones) | M4 | todo | |
 | Accessory batteries: game controllers (Xbox and others) | M4 | todo | |
 | Accessory batteries: Razer wireless devices through the receiver | M4 | todo | HID feature report |
@@ -490,9 +490,9 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Peeks switch (Settings → General → Notifications) | M4 | todo | `features.peeks` |
 | Peeks are skipped in test scenes | M4 | todo | |
 | Disk space: peek and notification when the Windows drive is under 8% or 5 GB free, at most once a day | M4 | todo | |
-| Mic mute shortcut Ctrl+Alt+M mutes the microphone for every app | M2 | todo | `micShortcut` |
-| Wi-Fi and Bluetooth switches (radios) | M2 | todo | |
-| Power mode read and set | M2 | todo | |
+| Mic mute shortcut Ctrl+Alt+M mutes the microphone for every app | M2 | wip | `micShortcut` |
+| Wi-Fi and Bluetooth switches (radios) | M2 | wip | |
+| Power mode read and set | M2 | wip | |
 | Rest level: tucked pauses everything except agents; a question brings the island back | M4 | todo | |
 | Rest level: away (as long as Pip takes to fall asleep) or a full-screen game pauses the same, except music | M4 | todo | `features.rest.away`, `games` |
 | Rest level: on battery pauses connectors and PC readings | M4 | todo | `features.rest.battery` |
@@ -591,7 +591,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Step 6: "All set" with Pip's name field | M5 | todo | Pip happy |
 | Tour: Next, Back, Skip, Start, "Step n of N" dots | M5 | todo | headings take focus on each step |
 | Tour: Pip drawn in the window, mood changes per step | M5 | todo | |
-| Focus guard window | M2 | todo | see "Focus and timers" |
+| Focus guard window | M2 | done | see "Focus and timers" |
 | Pip gallery window | M5 | todo | |
 | "Phone drop" and other Windows notifications use Pebble Native's app id and a Start menu shortcut | M1 | wip | needed for toasts |
 
@@ -678,12 +678,12 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Sleep detection from system idle time; wake on resume | M1 | todo | no idle or resume check yet |
 | Display added or removed re-places the island | M6 | todo | |
 | Foreground window, drag position and full-screen watchers | M4 | todo | |
-| Windows services (replace `native/*.cs`): audio and mixer, media, windows, capture, OCR, radios, power mode, sensors, accessory batteries, keyboard layout, Caps Lock, mic mute, speech, dictation, UI Automation, SendInput typing | M2 | todo | M2 to M4 as each feature lands |
+| Windows services (replace `native/*.cs`): audio and mixer, media, windows, capture, OCR, radios, power mode, sensors, accessory batteries, keyboard layout, Caps Lock, mic mute, speech, dictation, UI Automation, SendInput typing | M2 | wip | M2 to M4 as each feature lands |
 | Hook commands `PebbleNative.exe hook window`, `reply`, `status`, `relay` answer in milliseconds | M1 | done | hub cli.rs |
 | `pebble` CLI on PATH (`notify`, `ask`) | M1 | todo | `PebbleNative.exe notify`/`ask` work, but nothing puts `pebble` on PATH |
 | MCP server (`PebbleNative.exe mcp`) with `notify` and `ask_user` | M1 | wip | hub cli.rs `mcp` |
 | Browser and VS Code extension packages | M6 | todo | reused unchanged |
-| History file (`history.json`), today's summary (`today.json`), notes, screen time, key and secrets files | M2 | todo | |
+| History file (`history.json`), today's summary (`today.json`), notes, screen time, key and secrets files | M2 | wip | |
 | Electron dev tooling (`npm run dev`, `npm run app`, electron-builder, `app-update.yml`) | Later | n/a | replaced by cargo and the Native installer |
 
 ---

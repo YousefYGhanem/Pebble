@@ -63,8 +63,50 @@ pub fn day_time(ms: i64) -> String {
     format!("{day} {}", clock_time(ms))
 }
 
+/// "Friday 4 December": the weekday, day and month, in the user's language.
+pub fn long_date(ms: i64) -> String {
+    use windows::Win32::Globalization::GetDateFormatEx;
+    let t = system_time(ms);
+    let mut buf = [0u16; 64];
+    let n = unsafe { GetDateFormatEx(None, Default::default(), Some(&t), windows::core::w!("dddd d MMMM"), Some(&mut buf), None) };
+    if n > 1 { String::from_utf16_lossy(&buf[..n as usize - 1]) } else { String::new() }
+}
+
+/// Minutes the local clock is ahead of UTC at ms (daylight saving included).
+pub fn utc_offset_minutes(ms: i64) -> i32 {
+    let t = system_time(ms);
+    let (y, m, d) = civil(ms.div_euclid(86_400_000));
+    // the local wall time as if it were UTC, minus the real UTC instant
+    let local_days = days_from_civil(t.wYear as i64, t.wMonth as u32, t.wDay as u32);
+    let utc_days = days_from_civil(y, m, d);
+    let local_min = local_days * 1440 + t.wHour as i64 * 60 + t.wMinute as i64;
+    let utc_min = utc_days * 1440 + ms.rem_euclid(86_400_000) / 60_000;
+    (local_min - utc_min) as i32
+}
+
+/// Days since 1970-01-01 of a calendar date (the inverse of `civil`).
+pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (m as i64 + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn civil_round_trips_and_offset_is_sane() {
+        for days in [-1000, 0, 11_016, 20_000, 20_791] {
+            let (y, m, d) = super::civil(days);
+            assert_eq!(super::days_from_civil(y, m, d), days);
+        }
+        let off = super::utc_offset_minutes(super::now_ms());
+        assert!((-14 * 60..=14 * 60).contains(&off));
+    }
+
     #[test]
     fn iso() {
         assert_eq!(super::iso(0), "1970-01-01T00:00:00.000Z");

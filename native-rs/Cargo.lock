@@ -485,7 +485,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-agents"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "pebble-core",
@@ -500,13 +500,16 @@ dependencies = [
 
 [[package]]
 name = "pebble-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "embed-resource",
  "pebble-agents",
  "pebble-core",
+ "pebble-extras",
  "pebble-hub",
  "pebble-island",
+ "pebble-prayer",
+ "pebble-shell",
  "pebble-state",
  "pebble-ui",
  "pebble-update",
@@ -517,7 +520,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "serde",
@@ -527,8 +530,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pebble-extras"
+version = "0.2.0"
+dependencies = [
+ "pebble-core",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "pebble-hub"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pebble-core",
  "pebble-state",
@@ -540,7 +555,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-island"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pebble-core",
  "pebble-state",
@@ -550,8 +565,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "pebble-prayer"
+version = "0.2.0"
+dependencies = [
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "pebble-shell"
+version = "0.2.0"
+dependencies = [
+ "windows 0.101.0",
+ "windows-core 0.101.0",
+]
+
+[[package]]
 name = "pebble-sign"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.3.4",
@@ -560,7 +591,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-state"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "serde",
@@ -569,7 +600,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -583,7 +614,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-update"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ed25519-dalek",
  "semver",
@@ -594,7 +625,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-win"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "windows 0.101.0",
 ]

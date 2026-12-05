@@ -1,0 +1,14 @@
+[package]
+name = "pebble-prayer"
+description = "Pebble Native: prayer times (a port of the adhan library, MIT) and the city lookup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+# Windows' own TLS (schannel), as pebble-update
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+
+[lints]
+workspace = true

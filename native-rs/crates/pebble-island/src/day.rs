@@ -1,0 +1,238 @@
+// "Your day": what the Home, Music, Files, Clipboard, Notes and Focus pages show, filled in by the app from its
+// services (media, audio, shelf, clipboard, notes, timers, prayer…), and what those pages ask the app to do.
+// The island stays free of the services themselves: it only draws this and sends back `Do`.
+use pebble_ui::gfx::Image;
+
+/// The open island's pages, in the order of the page row (PAGES in pages.ts; Pip's page and Widgets come later).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum PageId { #[default] Home, Agents, Music, Files, Clipboard, Notes, Focus }
+
+impl PageId {
+    pub const ALL: [PageId; 7] = [PageId::Home, PageId::Agents, PageId::Music, PageId::Files, PageId::Clipboard, PageId::Notes, PageId::Focus];
+    /// its i18n key (`i.page.{key}`) and the name Settings uses
+    pub fn key(self) -> &'static str {
+        match self {
+            PageId::Home => "home", PageId::Agents => "agents", PageId::Music => "music", PageId::Files => "files",
+            PageId::Clipboard => "clipboard", PageId::Notes => "notes", PageId::Focus => "focus",
+        }
+    }
+    pub fn icon(self) -> &'static str { self.key() }
+    /// a gap before it in the page row: you and the agents · what you play and keep · your own things
+    pub fn group_start(self) -> bool { matches!(self, PageId::Music | PageId::Notes) }
+}
+
+/// What plays now (Windows' media session).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Media {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    /// the player's app id ("Spotify.exe", "SpotifyAB.SpotifyMusic_…!Spotify")
+    pub app: String,
+    pub playing: bool,
+    pub can_previous: bool,
+    pub can_next: bool,
+    pub can_seek: bool,
+    pub position_ms: i64,
+    pub duration_ms: i64,
+    /// when position_ms was read (ms): the position moves on from there while it plays
+    pub at_ms: i64,
+}
+
+impl Media {
+    /// The position now, moved on since it was read while playing.
+    pub fn position_now(&self, now: i64) -> i64 {
+        let p = if self.playing { self.position_ms + (now - self.at_ms).max(0) } else { self.position_ms };
+        if self.duration_ms > 0 { p.clamp(0, self.duration_ms) } else { p.max(0) }
+    }
+    /// The player in words ("Spotify", "Edge"), like MusicPage's sourceOf.
+    pub fn source(&self) -> String {
+        const SOURCES: &[(&str, &str)] = &[("spotify", "Spotify"), ("msedge", "Edge"), ("edge", "Edge"), ("chrome", "Chrome"), ("firefox", "Firefox"),
+            ("brave", "Brave"), ("opera", "Opera"), ("applemusic", "Apple Music"), ("apple", "Apple Music"), ("zune", "Media Player"),
+            ("mediaplayer", "Media Player"), ("music.ui", "Media Player"), ("vlc", "VLC"), ("youtube", "YouTube"), ("deezer", "Deezer"), ("tidal", "TIDAL")];
+        let low = self.app.to_lowercase();
+        if let Some((_, name)) = SOURCES.iter().find(|(k, _)| low.contains(k)) { return name.to_string() }
+        let tail = self.app.rsplit('!').next().unwrap_or(&self.app);
+        let tail = tail.strip_suffix(".exe").or_else(|| tail.strip_suffix(".EXE")).unwrap_or(tail);
+        tail.chars().take(16).collect()
+    }
+}
+
+/// One app's own volume (Windows' volume mixer).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AppSound { pub name: String, pub pid: u32, pub volume: f32, pub muted: bool }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Power { Efficiency, Balanced, Performance }
+
+impl Power {
+    pub const ALL: [Power; 3] = [Power::Efficiency, Power::Balanced, Power::Performance];
+    pub fn key(self) -> &'static str { match self { Power::Efficiency => "efficiency", Power::Balanced => "balanced", Power::Performance => "performance" } }
+}
+
+/// A file kept on the shelf.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShelfFile { pub path: String, pub name: String, pub size: u64, pub icon: Option<Image> }
+
+/// A copied text or picture, newest first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clip {
+    pub id: u64,
+    /// the text (keys and tokens already shortened to their ends), or None for a picture
+    pub text: Option<String>,
+    pub thumb: Option<Image>,
+    /// a picture's size in words ("640 × 480")
+    pub size: String,
+    pub pinned: bool,
+    pub at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Note { pub id: String, pub text: String, pub at: i64 }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Task { pub id: String, pub text: String, pub due: Option<i64>, pub daily: bool, pub done: bool }
+
+/// A focus round or break that runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Focus { pub left_s: i64, pub total_s: i64, pub paused: bool, pub on_break: bool, pub round: u32, pub rounds: u32 }
+
+/// A round or a break just ended: offer the next one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FocusDone { pub was_break: bool, pub round_s: i64, pub today: u32, pub long_break_due: bool }
+
+/// A reminder on the island's line with its two answers: a to-do (Done / In 10 min), water (Drank / Later), standing up.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reminder { pub icon: &'static str, pub title: String, pub sub: String, pub yes: String, pub no: String }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Timer { pub id: u64, pub name: String, pub ends_at: i64 }
+
+/// Everything the day's pages show.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Day {
+    pub music_on: bool,
+    pub media: Option<Media>,
+    pub cover: Option<Image>,
+    /// timed lyrics: (ms, line); empty when there are none
+    pub lyrics: Vec<(i64, String)>,
+    /// the sound's level now, 0–1 (the island's wave)
+    pub level: f32,
+    /// the system volume 0–1 and mute
+    pub volume: Option<(f32, bool)>,
+    pub apps: Vec<AppSound>,
+    pub mic_muted: Option<bool>,
+    pub power: Option<Power>,
+    pub cpu: u8,
+    pub ram: u8,
+    pub wifi: Option<bool>,
+    pub bluetooth: Option<bool>,
+    pub shelf: Vec<ShelfFile>,
+    pub clipboard_on: bool,
+    pub clips: Vec<Clip>,
+    pub notes: Vec<Note>,
+    pub tasks: Vec<Task>,
+    pub focus: Option<Focus>,
+    pub focus_done: Option<FocusDone>,
+    /// "off", "rain", "deep", "waves"
+    pub focus_sound: String,
+    pub timers: Vec<Timer>,
+    /// the next prayer: its i18n key ("fajr") and time
+    pub prayer: Option<(String, i64)>,
+    /// screen time today: (app, seconds), most first
+    pub screen: Vec<(String, u64)>,
+    pub glasses: u32,
+    /// "Update to {version}"
+    pub update: Option<String>,
+    /// an undo offer: what just happened ("Note deleted"), until it times out
+    pub undo: Option<String>,
+    pub reminder: Option<Reminder>,
+}
+
+impl Day {
+    /// Today's tasks: (done, total).
+    pub fn tasks_today(&self) -> (usize, usize) { (self.tasks.iter().filter(|t| t.done).count(), self.tasks.len()) }
+    /// The next task with a time, not done yet.
+    pub fn next_task(&self) -> Option<&Task> { self.tasks.iter().filter(|t| !t.done && t.due.is_some()).min_by_key(|t| t.due) }
+    /// The lyric line sung at `pos` (a quarter second early reads better), if any.
+    pub fn lyric_at(&self, pos: i64) -> Option<usize> { self.lyrics.iter().rposition(|(t, _)| *t <= pos + 250) }
+    /// Music plays and Pebble shows it.
+    pub fn playing(&self) -> bool { self.music_on && self.media.as_ref().is_some_and(|m| m.playing) }
+}
+
+/// What a page asks the app to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Do {
+    MediaToggle, MediaPrevious, MediaNext, Seek(i64),
+    Volume(f32), Mute(bool),
+    AppVolume(u32, f32), AppMute(u32, bool),
+    MicToggle,
+    Power(Power),
+    /// (wifi: else bluetooth, on)
+    Radio(bool, bool),
+    /// Windows' own list of networks (true) or devices (false)
+    RadioList(bool),
+    Settings,
+    Update,
+    ShelfOpen(String), ShelfReveal(String), ShelfRemove(String), ShelfClear, ShelfDrag(String),
+    Snip,
+    ClipCopy(u64), ClipPin(u64), ClipRemove(u64), ClipClear,
+    NoteNew, NoteDelete(String), NoteSave(String, String),
+    TaskAdd { text: String, due: Option<i64>, daily: bool }, TaskToggle(String), TaskRemove(String),
+    FocusStart { seconds: i64, on_break: bool }, FocusPause, FocusResume, FocusStop, FocusSound(String),
+    TimerStop(u64),
+    /// the reminder's answer: yes (Done, Drank) or no (In 10 min, Later)
+    Remind(bool),
+    Undo,
+}
+
+/// A choice that only changes what a page shows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum View { Lyrics(bool), Mixer, ClipKind(u8), Todo(bool), Note(String), Minutes(i64), Daily }
+
+/// The pages' own state (what each shows), kept by the island between frames.
+#[derive(Clone, Debug, Default)]
+pub struct Views {
+    pub lyrics: bool,
+    pub mixer: bool,
+    /// 0 all, 1 text, 2 pictures
+    pub clip_kind: u8,
+    pub todo: bool,
+    pub note: Option<String>,
+    /// the note the editor holds and when it last told the app (to save half a second after you stop)
+    pub editing: Option<String>,
+    pub minutes: i64,
+    pub daily: bool,
+    /// "Copied" shows on this item until then (island seconds)
+    pub copied: Option<(u64, f32)>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_moves_on_while_playing_and_names_its_player() {
+        let mut m = Media { position_ms: 10_000, duration_ms: 12_000, at_ms: 1_000, playing: true, app: "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify".into(), ..Media::default() };
+        assert_eq!(m.position_now(2_000), 11_000);
+        assert_eq!(m.position_now(99_000), 12_000, "never past the end");
+        m.playing = false;
+        assert_eq!(m.position_now(99_000), 10_000);
+        assert_eq!(m.source(), "Spotify");
+        m.app = "foobar2000.exe".into();
+        assert_eq!(m.source(), "foobar2000");
+    }
+
+    #[test]
+    fn lyrics_and_tasks() {
+        let d = Day { lyrics: vec![(0, "a".into()), (5_000, "b".into())], tasks: vec![
+            Task { id: "1".into(), text: "x".into(), due: Some(9), daily: false, done: false },
+            Task { id: "2".into(), text: "y".into(), due: Some(5), daily: false, done: true },
+            Task { id: "3".into(), text: "z".into(), due: None, daily: false, done: false },
+        ], ..Day::default() };
+        assert_eq!(d.lyric_at(4_800), Some(1), "a quarter second early");
+        assert_eq!(d.lyric_at(1_000), Some(0));
+        assert_eq!(d.tasks_today(), (1, 3));
+        assert_eq!(d.next_task().map(|t| t.id.as_str()), Some("1"));
+    }
+}

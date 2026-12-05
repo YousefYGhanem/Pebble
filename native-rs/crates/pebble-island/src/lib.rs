@@ -1,5 +1,7 @@
 //! The island: its outline, Pip, its modes and pages.
 pub mod agents;
+pub mod day;
+pub mod pages;
 pub mod icons;
 pub mod island;
 pub mod modes;

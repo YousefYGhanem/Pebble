@@ -15,12 +15,16 @@ pub struct Item {
     /// in app px, relative to the window
     pub frame: Frame,
     pub clickable: bool,
+    /// a toggle (a pressed button, a checkbox) and whether it is on
+    pub toggled: Option<bool>,
+    /// what a slider or a field shows ("40%", "1:23")
+    pub value: Option<String>,
     pub children: Vec<Item>,
 }
 
 impl Item {
     pub fn new(id: u64, role: Role, label: &str, frame: Frame) -> Item {
-        Item { id, role, label: label.into(), frame, clickable: false, children: vec![] }
+        Item { id, role, label: label.into(), frame, clickable: false, toggled: None, value: None, children: vec![] }
     }
     pub fn button(id: u64, label: &str, frame: Frame) -> Item { Item { clickable: true, ..Item::new(id, Role::Button, label, frame) } }
     pub fn with(mut self, children: Vec<Item>) -> Item { self.children = children; self }
@@ -35,6 +39,8 @@ pub fn tree(root: &Item, focus: u64, scale: f32) -> TreeUpdate {
         let s = scale as f64;
         n.set_bounds(Rect { x0: f.x as f64 * s, y0: f.y as f64 * s, x1: (f.x + f.w) as f64 * s, y1: (f.y + f.h) as f64 * s });
         if item.clickable { n.add_action(Action::Click); n.add_action(Action::Focus); }
+        if let Some(on) = item.toggled { n.set_toggled(if on { accesskit::Toggled::True } else { accesskit::Toggled::False }); }
+        if let Some(v) = &item.value { n.set_value(v.clone()); }
         n.set_children(item.children.iter().map(|c| NodeId(c.id)).collect::<Vec<_>>());
         out.push((NodeId(item.id), n));
         for c in &item.children { add(c, scale, out); }

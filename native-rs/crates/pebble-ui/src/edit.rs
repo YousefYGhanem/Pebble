@@ -19,6 +19,8 @@ pub struct Edit {
     /// the IME's text being composed at the caret, not yet part of `text`
     pub composing: String,
     pub max_len: Option<usize>,
+    /// keeps line breaks; Enter starts a new line, Home and End work per line
+    pub multiline: bool,
     undo: Vec<(String, usize)>,
     redo: Vec<(String, usize)>,
 }
@@ -42,9 +44,11 @@ impl Edit {
         self.redo.clear();
     }
 
-    /// Replaces the selection with s (typing, pasting, an IME's result). Line breaks become spaces: fields are one line.
+    /// Replaces the selection with s (typing, pasting, an IME's result). Line breaks become spaces unless multiline.
     pub fn insert(&mut self, s: &str) -> Effect {
-        let s: String = s.chars().map(|c| if c == '\r' || c == '\n' || c == '\t' { ' ' } else { c }).filter(|c| !c.is_control()).collect();
+        let s = if self.multiline { s.replace("\r\n", "\n") } else { s.to_string() };
+        let s: String = s.chars().map(|c| match c { '\n' if self.multiline => '\n', '\r' | '\n' | '\t' => ' ', c => c })
+            .filter(|c| *c == '\n' || !c.is_control()).collect();
         let (a, b) = self.selection();
         let room = self.max_len.map_or(usize::MAX, |m| m.saturating_sub(self.text.chars().count() - self.text[a..b].chars().count()));
         let s: String = s.chars().take(room).collect();
@@ -97,12 +101,15 @@ impl Edit {
             Key::Right if a != b && !shift => self.go(b, false),
             Key::Left => self.go(self.prev(self.caret, ctrl), shift),
             Key::Right => self.go(self.next(self.caret, ctrl), shift),
+            Key::Home if self.multiline && !ctrl => self.go(self.text[..self.caret].rfind('\n').map_or(0, |i| i + 1), shift),
+            Key::End if self.multiline && !ctrl => self.go(self.text[self.caret..].find('\n').map_or(self.text.len(), |i| self.caret + i), shift),
             Key::Home => self.go(0, shift),
             Key::End => self.go(self.text.len(), shift),
             Key::Backspace if a != b => self.remove(a, b),
             Key::Backspace => self.remove(self.prev(a, ctrl), a),
             Key::Delete if a != b => self.remove(a, b),
             Key::Delete => self.remove(a, self.next(a, ctrl)),
+            Key::Enter if self.multiline => self.insert("\n"),
             Key::Enter => Effect::Submit,
             Key::Escape => Effect::Cancel,
             Key::A if ctrl => { self.anchor = 0; self.caret = self.text.len(); Effect::Changed }
@@ -187,5 +194,24 @@ mod tests {
         short.insert("defgh");
         assert_eq!(short.text, "abcde");
         assert_eq!(short.key(Key::Enter, false, false), Effect::Submit);
+    }
+
+    #[test]
+    fn multiline_keeps_lines_and_moves_per_line() {
+        let mut e = Edit { multiline: true, ..Edit::default() };
+        e.insert("one\r\ntwo");
+        assert_eq!(e.text, "one\ntwo");
+        assert_eq!(e.key(Key::Home, false, false), Effect::Changed);
+        assert_eq!(e.caret, 4, "the start of the second line");
+        e.key(Key::Left, false, false);
+        e.key(Key::Home, false, false);
+        assert_eq!(e.caret, 0);
+        e.key(Key::End, false, false);
+        assert_eq!(e.caret, 3, "the end of the first line");
+        e.key(Key::Enter, false, false);
+        assert_eq!(e.text, "one\n\ntwo");
+        let mut one = Edit::default();
+        one.insert("a\nb");
+        assert_eq!(one.text, "a b", "a one-line field still flattens");
     }
 }
