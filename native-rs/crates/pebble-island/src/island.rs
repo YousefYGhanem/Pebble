@@ -354,7 +354,8 @@ impl Island {
     }
 
     fn page_for_open(&self) -> PageId {
-        if self.sessions.iter().any(|s| matches!(s.status, Status::Running | Status::Question)) { return PageId::Agents }
+        // working, asking, or done/stopped and not looked at yet (as Electron)
+        if self.sessions.iter().any(|s| matches!(s.status, Status::Running | Status::Question) || matches!(s.status, Status::Done | Status::Error) && s.seen_at.is_none()) { return PageId::Agents }
         if self.day.music_on && self.day.media.as_ref().is_some_and(|m| m.playing) { return PageId::Music }
         if self.activity().is_some() { return PageId::Widgets }
         if self.day.focus.is_some() { return PageId::Focus }
