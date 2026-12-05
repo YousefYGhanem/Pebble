@@ -3,6 +3,9 @@
 //
 //   PebbleNative.exe                 start (or tell the running one to open its island)
 //   PebbleNative.exe --quit          quit the running one
+//   PebbleNative.exe --settings[=tab] open Settings (on a section: general, island, look, pip, …)
+//   PebbleNative.exe --welcome       the welcome tour (it also opens by itself on the first start)
+//   PebbleNative.exe --after <pid>   start once that process has ended (Restart)
 //   PebbleNative.exe --shots <dir>   every view as a PNG, at 2x, for each built-in theme
 //   PebbleNative.exe --field-test    a window with one text field (typing, emoji, IMEs)
 //   PebbleNative.exe --version
@@ -14,8 +17,11 @@ mod day;
 mod devtools;
 mod guard;
 mod hotkeys;
+mod icon;
 mod instance;
 mod pc;
+mod pip;
+mod settings;
 mod talk;
 mod tray;
 
@@ -56,6 +62,10 @@ const WM_GONE: u32 = WM_APP + 7;
 const WM_SHOW: u32 = WM_APP + 2;
 /// settings.json or a theme changed on disk
 const WM_SETTINGS: u32 = WM_APP + 3;
+/// a second launch asks for Settings (wparam: the section's index + 1, 0 = where it was)
+const WM_OPEN_SETTINGS: u32 = WM_APP + 9;
+/// WM_OPEN_SETTINGS with this wparam: the welcome tour (a section is its index + 1)
+const WELCOME: usize = 100;
 /// a screen reader pressed an item (wparam: its id)
 const WM_A11Y: u32 = WM_APP + 4;
 /// an update is downloaded and verified (the updater thread)
@@ -116,6 +126,8 @@ struct App {
     calm: Option<guard::Calm>,
     pc: pc::Pc,
     connectors: std::sync::Arc<pebble_connectors::Host>,
+    pip: pip::Pip,
+    prefs: settings::Prefs,
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -146,6 +158,7 @@ impl App {
     fn changed(&mut self) {
         self.effects();
         self.day_watch();
+        self.tour_watch();
         self.kick();
         self.a11y.update(&self.island.a11y(), self.island.a11y_focus(), self.scale);
         unsafe {
@@ -168,11 +181,16 @@ impl App {
         unsafe { if GetForegroundWindow() == self.win.hwnd && IsWindow(Some(prev)).as_bool() { let _ = SetForegroundWindow(prev); } }
     }
 
-    fn bind_shortcuts(&self) {
+    fn bind_shortcuts(&mut self) {
         let g = &self.store.settings.general;
-        for (id, keys) in [(hotkeys::TOGGLE, &g.toggle_shortcut), (hotkeys::TUCK, &g.tuck_shortcut), (hotkeys::ALLOW, &g.allow_shortcut), (hotkeys::DENY, &g.deny_shortcut), (hotkeys::MIC, &g.mic_shortcut), (hotkeys::BUDDY, &g.buddy_shortcut), (hotkeys::VOICE, &g.voice_shortcut), (hotkeys::QUICK, &g.quick_shortcut), (hotkeys::STRIP, &g.strip_shortcut)] {
-            if !hotkeys::bind(self.win.hwnd, id, keys) { warn!("shortcuts", "{keys} is taken by another app (or not a shortcut Windows can register)"); }
+        let mut taken = vec![];
+        for (name, (id, keys)) in ["toggleShortcut", "tuckShortcut", "allowShortcut", "denyShortcut", "micShortcut", "buddyShortcut", "voiceShortcut", "quickShortcut", "stripShortcut"].iter().zip( [(hotkeys::TOGGLE, &g.toggle_shortcut), (hotkeys::TUCK, &g.tuck_shortcut), (hotkeys::ALLOW, &g.allow_shortcut), (hotkeys::DENY, &g.deny_shortcut), (hotkeys::MIC, &g.mic_shortcut), (hotkeys::BUDDY, &g.buddy_shortcut), (hotkeys::VOICE, &g.voice_shortcut), (hotkeys::QUICK, &g.quick_shortcut), (hotkeys::STRIP, &g.strip_shortcut)]) {
+            if !hotkeys::bind(self.win.hwnd, id, keys) {
+                warn!("shortcuts", "{keys} is taken by another app (or not a shortcut Windows can register)");
+                if !keys.is_empty() { taken.push(name.to_string()); }
+            }
         }
+        self.prefs.taken = taken;
     }
 
     /// Frames at 60 Hz while something moves; none otherwise.
@@ -210,10 +228,12 @@ impl App {
         self.bind_shortcuts();
         self.connectors_context();
         self.push_day();
+        self.settings_push();
         self.changed();
     }
 
     fn quit(&mut self) {
+        for w in [self.prefs.win.take(), self.prefs.welcome.take(), self.prefs.gallery.take()].into_iter().flatten() { w.close(); }
         self.island.bye();
         self.changed();
     }
@@ -289,6 +309,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 app.schedule_blink();
             }
             WM_SHOW => app.toggle(),
+            WM_OPEN_SETTINGS if wp.0 == WELCOME => app.welcome_open(),
+            WM_OPEN_SETTINGS => app.settings_open(wp.0.checked_sub(1).and_then(|i| pebble_settings::Tab::ALL.get(i).copied())),
             WM_CLOSE => app.quit(),
             agents::WM_MSG => app.drain(),
             WM_HOTKEY => match wp.0 as i32 {
@@ -351,6 +373,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             },
             WM_COMMAND => match wp.0 & 0xffff {
                 tray::OPEN => app.toggle(),
+                tray::SETTINGS => app.settings_open(None),
                 tray::ISSUE => unsafe {
                     ShellExecuteW(None, w!("open"), w!("https://github.com/YousefYGhanem/Pebble/issues/new?labels=native"), None, None, SW_SHOWNORMAL);
                 },
@@ -557,6 +580,17 @@ Change the test, not the timer.".into(), look: None },
         island.settle();
         surface.draw(&gfx, 2.0, |c| island.render(c))?;
         surface.save_png(&dir.join(format!("{id}-resting-chips.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
+        // Pip in a crown and a lavender look, on a hot resting island (embers)
+        let mut dressed = settings.clone();
+        (dressed.pip.outfit, dressed.pip.look) = ("crown".into(), "lavender".into());
+        let mut island = Island::new(dressed, pebble_core::theme::built_in(id).unwrap(), w);
+        island.set_pip(100, vec![]);
+        island.set_state(vec![], usage.clone(), vec![], now);
+        island.set_day(d::Day { cpu: 92, media: None, focus: None, ..day.clone() });
+        island.step(0.0, 10.0, now);
+        island.settle();
+        surface.draw(&gfx, 2.0, |c| island.render(c))?;
+        surface.save_png(&dir.join(format!("{id}-resting-pip.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         for (name, dd) in lines {
             let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
             island.set_state(vec![], usage.clone(), vec![], now);
@@ -567,7 +601,22 @@ Change the test, not the timer.".into(), look: None },
             surface.save_png(&dir.join(format!("{id}-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
     }
-    Ok(())
+    // Settings' sections, the welcome tour and the gallery (default theme, 1x)
+    let view = pebble_settings::View { version: format!("{VERSION} (experimental)"), ..Default::default() };
+    for tab in pebble_settings::Tab::ALL { pebble_settings::shot(view.clone(), tab, 960.0, 1400.0, 1.0, "", &[], &dir.join(format!("settings-{}.png", tab.key())))?; }
+    for step in 0..pebble_settings::tour::STEPS { pebble_settings::shot_tour(view.clone(), pebble_settings::Kind::Welcome, step, 580.0, 620.0, 1.0, &dir.join(format!("welcome-{step}.png")))?; }
+    pebble_settings::shot_tour(view, pebble_settings::Kind::Gallery, 0, 900.0, 1400.0, 1.0, &dir.join("gallery.png"))
+}
+
+/// Restart: the new process waits here until the old one has ended (it holds the single-instance lock until then).
+fn wait_for(pid: u32) {
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+    unsafe {
+        if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            WaitForSingleObject(h, 15_000);
+            let _ = CloseHandle(h);
+        }
+    }
 }
 
 fn main() -> Result<()> {
@@ -579,10 +628,21 @@ fn main() -> Result<()> {
         Some("--shots") => return shots(std::path::Path::new(args.get(1).map_or("shots", String::as_str))),
         Some("--field-test") => return devtools::field_test(),
         Some("--quit") => { if let Some(h) = instance::running() { instance::tell(h, WM_CLOSE) } return Ok(()) }
+        Some("--after") => if let Some(pid) = args.get(1).and_then(|p| p.parse::<u32>().ok()) { wait_for(pid) },
         _ => {}
     }
+    // --settings or --settings=island: Settings opens (in the running one, or once this one has started)
+    let settings_arg = args.iter().find_map(|a| a.strip_prefix("--settings")).map(|t| t.trim_start_matches('=').to_string());
+    let settings_tab = settings_arg.as_deref().and_then(pebble_settings::Tab::from_key);
+    let welcome_arg = args.iter().any(|a| a == "--welcome");
     let Some(_lock) = instance::claim() else {
-        if let Some(h) = instance::running() { instance::tell(h, WM_SHOW) }
+        if let Some(h) = instance::running() {
+            match &settings_arg {
+                _ if welcome_arg => instance::tell_with(h, WM_OPEN_SETTINGS, WELCOME),
+                Some(_) => instance::tell_with(h, WM_OPEN_SETTINGS, settings_tab.and_then(|t| pebble_settings::Tab::ALL.iter().position(|x| *x == t)).map_or(0, |i| i + 1)),
+                None => instance::tell(h, WM_SHOW),
+            }
+        }
         return Ok(());
     };
     let dir = store::data_dir();
@@ -621,15 +681,23 @@ fn main() -> Result<()> {
     let seed = (Instant::now().elapsed().as_nanos() as u32) ^ std::process::id().wrapping_mul(2_654_435_761) | 1;
     APP.with(|cell| {
         let today = day::Today::start(&dir);
-        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir) };
+        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default() };
+        app.prefs.port = app.agents.install().port as i64;
+        // Start with Windows follows what is saved (the installer or another copy may have changed the Run key)
+        if pebble_win::startup::is_on() != app.store.settings.general.start_with_windows && let Err(e) = pebble_win::startup::set(app.store.settings.general.start_with_windows) {
+            warn!("startup", "{e}");
+        }
         app.connectors_context();
         app.present();
         app.schedule_blink();
         app.bind_shortcuts();
         app.push_state();
         app.push_day();
+        app.push_pip();
         app.push_chat();
         app.kick();
+        if settings_arg.is_some() { app.settings_open(settings_tab); }
+        if welcome_arg || !app.store.settings.general.welcomed { app.welcome_open(); }
         *cell.borrow_mut() = Some(app);
     });
 

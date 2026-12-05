@@ -2,7 +2,6 @@
 // goes on. Messages come back to the island window as WM_TRAY; menu picks as WM_COMMAND with the item's id.
 use pebble_core::t;
 use windows::Win32::Foundation::{HWND, POINT};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
@@ -12,6 +11,7 @@ pub const OPEN: usize = 1;
 pub const ISSUE: usize = 2;
 pub const QUIT: usize = 3;
 pub const UPDATE: usize = 4;
+pub const SETTINGS: usize = 5;
 
 fn copy(dst: &mut [u16], s: &str) {
     let n = dst.len() - 1;
@@ -24,11 +24,8 @@ fn data(hwnd: HWND) -> NOTIFYICONDATAW {
 
 /// icon: "lavender", "cream" or "graphite" (Settings → General)
 pub fn add(hwnd: HWND, icon: &str, tip: &str) {
-    let id = match icon { "cream" => 102, "graphite" => 103, _ => 101 };
     unsafe {
-        let module = GetModuleHandleW(None).unwrap_or_default();
-        let (cx, cy) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
-        let hicon = LoadImageW(Some(module.into()), PCWSTR(id as usize as *const u16), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR).map(|h| HICON(h.0)).unwrap_or_default();
+        let hicon = crate::icon::app_icon(icon, GetSystemMetrics(SM_CXSMICON));
         let mut d = data(hwnd);
         d.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
         d.uCallbackMessage = WM_TRAY;
@@ -37,6 +34,18 @@ pub fn add(hwnd: HWND, icon: &str, tip: &str) {
         let _ = Shell_NotifyIconW(NIM_ADD, &d);
         d.Anonymous.uVersion = NOTIFYICON_VERSION_4;
         let _ = Shell_NotifyIconW(NIM_SETVERSION, &d);
+    }
+}
+
+/// The tray icon follows Settings → General → App icon.
+pub fn set_icon(hwnd: HWND, icon: &str) {
+    unsafe {
+        let hicon = crate::icon::app_icon(icon, GetSystemMetrics(SM_CXSMICON));
+        let mut d = data(hwnd);
+        d.uFlags = NIF_ICON;
+        d.hIcon = hicon;
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &d);
+        let _ = DestroyIcon(hicon); // the shell keeps its own copy
     }
 }
 
@@ -58,6 +67,7 @@ pub fn menu(hwnd: HWND, update: Option<&str>) {
     unsafe {
         let Ok(m) = CreatePopupMenu() else { return };
         let open = wide(t("m.tray.open", &[]));
+        let settings = wide(t("m.tray.settings", &[]));
         let issue = wide("Report a problem…".into()); // shortcut: English only until the Native strings join en.json in M5
         let quit = wide(t("m.tray.quit", &[]));
         let restart = wide(t("m.tray.update", &[("version", update.unwrap_or_default())]));
@@ -66,6 +76,7 @@ pub fn menu(hwnd: HWND, update: Option<&str>) {
             let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         }
         let _ = AppendMenuW(m, MF_STRING, OPEN, PCWSTR(open.as_ptr()));
+        let _ = AppendMenuW(m, MF_STRING, SETTINGS, PCWSTR(settings.as_ptr()));
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         let _ = AppendMenuW(m, MF_STRING, ISSUE, PCWSTR(issue.as_ptr()));
         let _ = AppendMenuW(m, MF_STRING, QUIT, PCWSTR(quit.as_ptr()));

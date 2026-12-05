@@ -182,7 +182,8 @@ pub enum Do {
     Radio(bool, bool),
     /// Windows' own list of networks (true) or devices (false)
     RadioList(bool),
-    Settings,
+    /// open Settings on a section ("" = where it was)
+    Settings(&'static str),
     Update,
     ShelfOpen(String), ShelfReveal(String), ShelfRemove(String), ShelfClear, ShelfDrag(String),
     Snip,

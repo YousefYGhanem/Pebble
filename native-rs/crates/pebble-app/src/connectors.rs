@@ -51,6 +51,7 @@ impl App {
             if notify { self.toast(&n.title, &n.text, None, Some("connectors")); }
         }
         self.push_day();
+        self.settings_push();
         self.changed();
     }
 

@@ -314,8 +314,7 @@ impl App {
                 td.job(move || if !radios::set(k, on).unwrap_or(false) { radios::open_settings(k) });
             }
             Do::RadioList(wifi) => td.job(move || if wifi { radios::open_wifi_list() } else { radios::open_bluetooth_list() }),
-            // shortcut: settings.json opens in its editor until the Settings window (M5)
-            Do::Settings => { let f = td.dir.join("settings.json"); if let Err(e) = pebble_shell::open::open(&f) { warn!("settings", "could not open: {e}"); } }
+            Do::Settings(tab) => self.settings_open(pebble_settings::Tab::from_key(tab)),
             Do::Update => unsafe { let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(self.win.hwnd), windows::Win32::UI::WindowsAndMessaging::WM_COMMAND, windows::Win32::Foundation::WPARAM(crate::tray::UPDATE), windows::Win32::Foundation::LPARAM(0)); },
             Do::ShelfOpen(p) => { if let Err(e) = pebble_shell::open::open(Path::new(&p)) { warn!("shelf", "could not open: {e}"); } }
             Do::ShelfReveal(p) => { let _ = pebble_shell::open::show_in_folder(Path::new(&p)); }

@@ -34,6 +34,9 @@ pub fn t(key: &str, vars: &[(&str, &str)]) -> String {
 /// The words for key, or None (a connector's own name, for example).
 pub fn t_or(key: &str) -> Option<&'static str> { words().get(key).map(String::as_str) }
 
+/// Every key (Settings' search looks through the words).
+pub fn keys() -> impl Iterator<Item = &'static str> { words().keys().map(String::as_str) }
+
 #[cfg(test)]
 mod tests {
     use super::*;

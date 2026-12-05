@@ -91,7 +91,7 @@ impl Calm {
             }
             let s = t % 3.4;
             let open = if s < 0.14 { (1.0 - 2.0 * (s / 0.14)).abs() } else { 1.0 };
-            pip::draw(c, &PipLook { x: cx, y: cy + 4.0, size: 40.0, mood: Mood::Idle, color: text, body, visor, open, wink: false, look_x: 0.0, look_y: 0.0, t, squash: 0.0, outfit: None })?;
+            pip::draw(c, &PipLook { x: cx, y: cy + 4.0, size: 40.0, mood: Mood::Idle, color: text, body, visor, open, wink: false, look_x: 0.0, look_y: 0.0, t, squash: 0.0, outfit: None, custom: None })?;
             let title = c.gfx.text("A breath first.", &font(26.0).semibold(), w)?;
             c.text(&title, cx - title.width / 2.0, cy + 132.0, text.alpha(fade));
             let ht = c.gfx.text(&hint, &font(16.0), w)?;

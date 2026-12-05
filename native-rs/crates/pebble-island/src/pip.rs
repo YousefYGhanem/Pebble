@@ -29,13 +29,15 @@ pub struct PipLook<'a> {
     /// jelly squash: >0 wider and lower
     pub squash: f32,
     pub outfit: Option<&'a str>,
+    /// your own outfit (an SVG from the outfits folder), drawn instead of a built-in
+    pub custom: Option<&'a SvgOutfit>,
 }
 
 impl Default for PipLook<'_> {
     fn default() -> Self {
         PipLook {
             x: 0.0, y: 0.0, size: 16.0, mood: Mood::Idle, color: Color::rgb(0x53, 0xe4, 0xff), body: Color::rgb(0xec, 0xe9, 0xf6),
-            visor: Color::rgb(0x15, 0x15, 0x1c), open: 1.0, wink: false, look_x: 0.0, look_y: 0.0, t: 0.0, squash: 0.0, outfit: None,
+            visor: Color::rgb(0x15, 0x15, 0x1c), open: 1.0, wink: false, look_x: 0.0, look_y: 0.0, t: 0.0, squash: 0.0, outfit: None, custom: None,
         }
     }
 }
@@ -61,9 +63,10 @@ pub fn draw(c: &mut Canvas, p: &PipLook) -> Result<()> {
         eyes(c, p, w, vy, vh)?;
         brows(c, p, w, vy, vh)?;
         if p.mood == Mood::Sleepy { zzz(c, p, s, w, h)?; }
-        match p.outfit {
-            Some(o) => outfit(c, o, s, w, h)?,
-            None => gem(c, p.color, s, h)?,
+        match (p.custom, p.outfit) {
+            (Some(svg), _) => svg.draw(c, w, h)?,
+            (None, Some(o)) => outfit(c, o, s, w, h)?,
+            _ => gem(c, p.color, s, h)?,
         }
         Ok(())
     })
@@ -240,9 +243,169 @@ fn outfit(c: &mut Canvas, id: &str, s: f32, w: f32, h: f32) -> Result<()> {
             cone(c, h, w * 0.44, s * 0.6, 0.0, Color::rgb(0x7c, 0x5c, 0xff))?;
             c.circle(0.0, -h / 2.0 - s * 0.6, s * 0.08, Color::rgb(0xf2, 0xc9, 0x4c));
         }
-        _ => {} // your own SVG outfits come in M5
+        _ => {}
     }
     Ok(())
+}
+
+// ---------- looks and outfits (shared/pip.ts) ----------
+
+/// Pip's colours: the theme's, one of the app icons', or your own (`pip.look`), in Electron's order.
+pub const LOOKS: &[&str] = &["theme", "lavender", "cream", "graphite", "custom"];
+
+/// (body, visor) for a look (pipColors); a custom colour that doesn't parse falls back to the theme's.
+pub fn colors(look: &str, body: &str, visor: &str, tokens: &pebble_core::theme::Tokens) -> (Color, Color) {
+    let theme = (tokens.color(&tokens.pip_body), tokens.color(&tokens.pip_visor));
+    match look {
+        "custom" => (Color::parse(body).unwrap_or(theme.0), Color::parse(visor).unwrap_or(theme.1)),
+        "lavender" => (Color::rgb(0xe4, 0xdc, 0xff), Color::rgb(0x1c, 0x17, 0x30)),
+        "cream" => (Color::rgb(0xf1, 0xe4, 0xcf), Color::rgb(0x1d, 0x16, 0x28)),
+        "graphite" => (Color::rgb(0x4a, 0x49, 0x58), Color::rgb(0x08, 0x07, 0x0e)),
+        _ => theme,
+    }
+}
+
+/// The built-in outfits in Electron's order: (id, finished tasks that unlock it; None = worn in its season).
+pub const OUTFITS: &[(&str, Option<u32>)] = &[
+    ("glasses", Some(10)), ("cap", Some(25)), ("headphones", Some(50)), ("crown", Some(100)),
+    ("witch", None), ("santa", None), ("party", None),
+];
+
+/// A seasonal outfit's dates, inclusive: (month, day) to (month, day); party crosses new year.
+fn season(id: &str) -> Option<((u32, u32), (u32, u32))> {
+    match id { "witch" => Some(((10, 24), (10, 31))), "santa" => Some(((12, 1), (12, 26))), "party" => Some(((12, 31), (1, 1))), _ => None }
+}
+
+/// `id` is in season on (month, day).
+pub fn in_season(id: &str, (m, d): (u32, u32)) -> bool {
+    let Some(((m1, d1), (m2, d2))) = season(id) else { return false };
+    let (v, from, to) = (m * 100 + d, m1 * 100 + d1, m2 * 100 + d2);
+    if from <= to { v >= from && v <= to } else { v >= from || v <= to }
+}
+
+/// Built-in outfits you can wear: earned by tasks, or in season on (month, day).
+pub fn wearable(done: u32, date: (u32, u32)) -> Vec<&'static str> {
+    OUTFITS.iter().filter(|(id, tasks)| tasks.is_some_and(|n| done >= n) || in_season(id, date)).map(|(id, _)| *id).collect()
+}
+
+/// The outfit to draw for `pip.outfit`: "none"; "auto" = the season's, else nothing; or an id you may wear (a built-in
+/// you earned or in season, or one of your own).
+pub fn outfit_for(setting: &str, done: u32, date: (u32, u32), custom: &[String]) -> Option<String> {
+    match setting {
+        "none" => None,
+        "auto" => OUTFITS.iter().find(|(id, _)| in_season(id, date)).map(|(id, _)| id.to_string()),
+        s if custom.iter().any(|c| c == s) || wearable(done, date).contains(&s) => Some(s.to_string()),
+        _ => None,
+    }
+}
+
+/// Your own outfit: the shapes of an SVG file, drawn on Pip's head like Electron's drawImage. Paths, circles, ellipses,
+/// rects, polygons, polylines and lines with fill, stroke and opacity, inherited from groups.
+/// shortcut: no transforms, gradients, text or CSS classes; rasterize with D2D's SVG document if people's files need them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SvgOutfit {
+    /// viewBox: x, y, width, height
+    pub view: [f32; 4],
+    #[allow(clippy::type_complexity)]
+    shapes: Vec<(String, Option<Color>, Option<(Color, f32)>)>,
+}
+
+fn attrs(tag: &str) -> Vec<(String, String)> {
+    let mut out = vec![];
+    let mut rest = tag;
+    while let Some(eq) = rest.find('=') {
+        let name = rest[..eq].split_whitespace().last().unwrap_or("").to_string();
+        let after = rest[eq + 1..].trim_start();
+        let Some(q) = after.chars().next().filter(|c| *c == '"' || *c == '\'') else { break };
+        let Some(end) = after[1..].find(q) else { break };
+        let value = &after[1..1 + end];
+        if name == "style" {
+            for decl in value.split(';') { if let Some((k, v)) = decl.split_once(':') { out.push((k.trim().into(), v.trim().into())); } }
+        } else { out.push((name, value.into())); }
+        rest = &after[end + 2..];
+    }
+    out
+}
+
+fn paint(v: &str) -> Option<Option<Color>> {
+    let v = v.trim();
+    Some(match v {
+        "none" | "transparent" => None,
+        "white" => Some(Color::rgb(255, 255, 255)),
+        _ => Some(Color::parse(v).unwrap_or(Color::rgb(0, 0, 0))), // shortcut: CSS names and rgb() draw black
+    })
+}
+
+impl SvgOutfit {
+    /// Reads an SVG file's text; None when it has nothing drawable.
+    pub fn parse(svg: &str) -> Option<SvgOutfit> {
+        let num = |a: &[(String, String)], k: &str| a.iter().rev().find(|(n, _)| n == k).and_then(|(_, v)| v.trim().trim_end_matches("px").parse::<f32>().ok());
+        let mut view = None;
+        let mut stack: Vec<Vec<(String, String)>> = vec![vec![]];
+        let mut shapes = vec![];
+        for part in svg.split('<').skip(1) {
+            let Some(end) = part.find('>') else { continue };
+            let tag = &part[..end];
+            if let Some(close) = tag.strip_prefix('/') {
+                if close.trim() == "g" && stack.len() > 1 { stack.pop(); }
+                continue;
+            }
+            let name: String = tag.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+            let own = attrs(&tag[name.len()..]);
+            let mut a: Vec<(String, String)> = stack.last().cloned().unwrap_or_default();
+            a.retain(|(k, _)| !matches!(k.as_str(), "d" | "x" | "y" | "width" | "height" | "cx" | "cy" | "r" | "rx" | "ry" | "points" | "x1" | "y1" | "x2" | "y2" | "opacity"));
+            let parent_opacity = num(stack.last().map_or(&[][..], |v| v.as_slice()), "opacity").unwrap_or(1.0);
+            a.extend(own);
+            let g = |k: &str| num(&a, k).unwrap_or(0.0);
+            let d = match name.as_str() {
+                "svg" => {
+                    let vb: Vec<f32> = a.iter().find(|(k, _)| k == "viewBox").map(|(_, v)| v.split([' ', ',']).filter_map(|n| n.parse().ok()).collect()).unwrap_or_default();
+                    view = if vb.len() == 4 { Some([vb[0], vb[1], vb[2], vb[3]]) } else { num(&a, "width").zip(num(&a, "height")).map(|(w, h)| [0.0, 0.0, w, h]) };
+                    a.retain(|(k, _)| k != "width" && k != "height");
+                    stack.push(a);
+                    continue;
+                }
+                "g" => { if !tag.ends_with('/') { a.push(("opacity".into(), (parent_opacity * num(&a, "opacity").unwrap_or(1.0)).to_string())); stack.push(a); } continue }
+                "path" => a.iter().rev().find(|(k, _)| k == "d").map(|(_, v)| v.clone()).unwrap_or_default(),
+                "circle" | "ellipse" => {
+                    let (cx, cy) = (g("cx"), g("cy"));
+                    let (rx, ry) = if name == "circle" { (g("r"), g("r")) } else { (g("rx"), g("ry")) };
+                    format!("M{} {}A{rx} {ry} 0 1 0 {} {}A{rx} {ry} 0 1 0 {} {}Z", cx - rx, cy, cx + rx, cy, cx - rx, cy)
+                }
+                "rect" => format!("M{} {}h{}v{}h{}Z", g("x"), g("y"), g("width"), g("height"), -g("width")),
+                "line" => format!("M{} {}L{} {}", g("x1"), g("y1"), g("x2"), g("y2")),
+                "polygon" | "polyline" => {
+                    let pts = a.iter().rev().find(|(k, _)| k == "points").map(|(_, v)| v.clone()).unwrap_or_default();
+                    format!("M{}{}", pts, if name == "polygon" { "Z" } else { "" })
+                }
+                _ => continue,
+            };
+            if d.trim().is_empty() { continue }
+            let alpha = parent_opacity * num(&a, "opacity").unwrap_or(1.0);
+            let get = |k: &str| a.iter().rev().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+            let default_fill = if name == "line" || name == "polyline" { None } else { Some(Color::rgb(0, 0, 0)) };
+            let fill = get("fill").map_or(default_fill, |v| paint(v).flatten()).map(|c| c.alpha(alpha * num(&a, "fill-opacity").unwrap_or(1.0)));
+            let stroke = get("stroke").and_then(|v| paint(v).flatten()).map(|c| (c.alpha(alpha * num(&a, "stroke-opacity").unwrap_or(1.0)), num(&a, "stroke-width").unwrap_or(1.0)));
+            shapes.push((d, fill, stroke));
+        }
+        let view = view.filter(|v| v[2] > 0.0 && v[3] > 0.0)?;
+        (!shapes.is_empty()).then_some(SvgOutfit { view, shapes })
+    }
+
+    /// On the head, a little over the top: as wide as Pip (w·1.05), its height from the picture's shape.
+    fn draw(&self, c: &mut Canvas, w: f32, h: f32) -> Result<()> {
+        let [vx, vy, vw, vh] = self.view;
+        let ow = w * 1.05;
+        let (k, oh) = (ow / vw, ow * vh / vw);
+        c.with(Affine::translate(-ow / 2.0, -h / 2.0 - oh * 0.75).then(Affine::scale(k, k)).then(Affine::translate(-vx, -vy)), |c| {
+            for (d, fill, stroke) in &self.shapes {
+                let p = pebble_ui::svg::path(c.gfx, d)?;
+                if let Some(f) = fill { c.fill(&p, *f); }
+                if let Some((s, sw)) = stroke { c.stroke(&p, *s, *sw); }
+            }
+            Ok(())
+        })
+    }
 }
 
 fn luminance(c: Color) -> f32 {
@@ -267,6 +430,40 @@ mod tests {
         assert_eq!(resting_eyes(Color::rgb(0xf3, 0xf3, 0xf6), dark), Color::rgb(0xf3, 0xf3, 0xf6));
         assert_eq!(resting_eyes(Color::rgb(0x1d, 0x18, 0x30), dark), Color::rgb(0xf3, 0xf3, 0xf6)); // Mist's text on a dark visor
         assert_eq!(resting_eyes(Color::rgb(0xee, 0xee, 0xee), Color::rgb(0xff, 0xff, 0xff)), Color::rgb(0x15, 0x15, 0x1c));
+    }
+
+    #[test]
+    fn outfits_follow_tasks_and_seasons() {
+        assert_eq!(wearable(9, (6, 1)), Vec::<&str>::new());
+        assert_eq!(wearable(25, (6, 1)), ["glasses", "cap"]);
+        assert_eq!(wearable(0, (1, 1)), ["party"]); // the party crosses new year
+        assert!(in_season("party", (12, 31)) && in_season("witch", (10, 24)) && !in_season("witch", (11, 1)));
+        assert_eq!(outfit_for("auto", 0, (12, 5), &[]).as_deref(), Some("santa"));
+        assert_eq!(outfit_for("auto", 500, (6, 1), &[]), None);
+        assert_eq!(outfit_for("crown", 99, (6, 1), &[]), None);
+        assert_eq!(outfit_for("crown", 100, (6, 1), &[]).as_deref(), Some("crown"));
+        assert_eq!(outfit_for("bow", 0, (6, 1), &["bow".into()]).as_deref(), Some("bow"));
+        assert_eq!(outfit_for("none", 0, (12, 5), &[]), None);
+    }
+
+    #[test]
+    fn looks_pick_colours() {
+        let tok = pebble_core::theme::built_in("graphite").unwrap().tokens;
+        assert_eq!(colors("cream", "", "", &tok), (Color::rgb(0xf1, 0xe4, 0xcf), Color::rgb(0x1d, 0x16, 0x28)));
+        assert_eq!(colors("custom", "#ff0000", "nope", &tok).0, Color::rgb(255, 0, 0));
+        assert_eq!(colors("theme", "#ff0000", "", &tok).0, tok.color(&tok.pip_body));
+    }
+
+    #[test]
+    fn reads_an_svg_outfit() {
+        let o = SvgOutfit::parse(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><g fill="#f00" opacity="0.5"><circle cx="5" cy="5" r="4"/><rect x="1" y="1" width="2" height="3" style="fill:none;stroke:#00f;stroke-width:2"/></g><path d="M0 0L4 4"/></svg>"##).unwrap();
+        assert_eq!(o.view, [0.0, 0.0, 40.0, 20.0]);
+        assert_eq!(o.shapes.len(), 3);
+        assert_eq!(o.shapes[0].1, Some(Color::rgb(255, 0, 0).alpha(0.5)));
+        assert_eq!(o.shapes[1].1, None);
+        assert_eq!(o.shapes[1].2, Some((Color::rgb(0, 0, 255).alpha(0.5), 2.0)));
+        assert_eq!(o.shapes[2].1, Some(Color::rgb(0, 0, 0)));
+        assert!(SvgOutfit::parse("<svg width='10' height='10'></svg>").is_none());
     }
 
 }

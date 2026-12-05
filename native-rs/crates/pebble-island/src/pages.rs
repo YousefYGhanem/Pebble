@@ -31,17 +31,24 @@ pub struct Ctx<'a> {
     pub chat: &'a crate::chat::Chat,
 }
 
+/// The pages in the row: all but the hidden ones (Home and Agents always stay), and the current one.
+pub fn shown_pages(page: PageId, hidden: &[String]) -> Vec<PageId> {
+    PageId::ALL.into_iter().filter(|p| *p == page || matches!(p, PageId::Home | PageId::Agents) || !hidden.iter().any(|h| h == p.key())).collect()
+}
+
 /// The page row: an icon per page, the current one an accent pill with its name. Returns its height.
-pub fn nav(ui: &mut Ui, x: f32, y: f32, w: f32, page: PageId, badges: &[PageId]) -> Result<f32> {
+/// hidden: pages you hid in Settings (`island.hiddenPages`; the current page always shows).
+pub fn nav(ui: &mut Ui, x: f32, y: f32, w: f32, page: PageId, badges: &[PageId], hidden: &[String]) -> Result<f32> {
     let pal = ui.pal;
+    let pages = shown_pages(page, hidden);
     let font = pal.font(0.86).semibold();
-    let widths: Vec<f32> = PageId::ALL.iter().map(|p| -> Result<f32> {
+    let widths: Vec<f32> = pages.iter().map(|p| -> Result<f32> {
         Ok(if *p == page { ui.layout(&t(&format!("i.page.{}", p.key()), &[]), &font, 160.0)?.width + 15.0 + 28.0 } else { 32.0 })
     }).collect::<Result<_>>()?;
     let total: f32 = widths.iter().sum::<f32>() + 4.0 * (widths.len() as f32 - 1.0) + 24.0;
     // centred in the room left of Pip's corner
     let mut cx = x + PAD + ((w - 2.0 * PAD - PIP_ROOM) - total).max(0.0) / 2.0;
-    for (p, bw) in PageId::ALL.iter().zip(widths) {
+    for (p, bw) in pages.iter().zip(widths) {
         if p.group_start() { cx += 12.0; }
         let f = Frame { x: cx, y, w: bw, h: 28.0 };
         let name = t(&format!("i.page.{}", p.key()), &[]);
@@ -123,7 +130,7 @@ fn home(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Session])
     ui.c.text(&big, x, y, pal.text);
     ui.text(&pebble_core::time::long_date(cx.now), &pal.font(0.95), x + big.width + 10.0, y + big.baseline - pal.size * 0.95 * 0.95, 260.0, pal.muted)?;
     let mut rx = x + w - PIP_ROOM - 32.0;
-    ui.icon_button("settings", &t("i.home.settings", &[]), rx, y, 32.0, Style::Normal, Action::Do(Do::Settings))?;
+    ui.icon_button("settings", &t("i.home.settings", &[]), rx, y, 32.0, Style::Normal, Action::Do(Do::Settings("")))?;
     for (wifi, on) in [(false, d.bluetooth), (true, d.wifi)] {
         let Some(on) = on else { continue };
         rx -= 38.0;
@@ -448,7 +455,7 @@ fn clipboard(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
         let h = empty(ui, "clipboard", &t("i.clip.off", &[]), x, cy, w)?;
         let label = t("i.chat.openSettings", &[]);
         let bw = ui.layout(&label, &pal.font(0.93), 220.0)?.width + 16.0;
-        ui.button(&label, None, x + (w - bw) / 2.0, cy + h - 6.0, bw, Style::Ghost, Action::Do(Do::Settings))?;
+        ui.button(&label, None, x + (w - bw) / 2.0, cy + h - 6.0, bw, Style::Ghost, Action::Do(Do::Settings("extras")))?;
         return Ok(cy + h + 30.0 - y);
     }
     if d.clips.is_empty() { return Ok(cy - y + empty(ui, "clipboard", &t("i.clip.empty", &[]), x, cy, w)?) }
@@ -638,5 +645,13 @@ mod tests {
         assert_eq!(super::size(3 * 1_048_576 + 1), "3.0 MB");
         assert_eq!(super::span(30), "1 min");
         assert_eq!(super::span(3_700), "1 h 2 min");
+    }
+
+    #[test]
+    fn hidden_pages_leave_the_row() {
+        use crate::day::PageId::*;
+        let hidden = ["music".to_string(), "notes".into(), "home".into()];
+        assert_eq!(super::shown_pages(Agents, &hidden), [Home, Agents, Chat, Files, Clipboard, Focus, Widgets]);
+        assert!(super::shown_pages(Music, &hidden).contains(&Music)); // the current page stays
     }
 }
