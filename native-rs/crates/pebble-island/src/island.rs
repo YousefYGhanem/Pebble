@@ -166,13 +166,25 @@ impl Island {
 
     pub fn mode(&self) -> Mode {
         if self.phase != Phase::Normal { return Mode::Resting }
-        modes::mode_for(self.tucked, self.open, &self.shown(), self.peek.is_some())
+        modes::mode_for(self.tucked, self.open, &self.shown(), self.peek.is_some() || self.line(&[]) != Line::Quiet)
+    }
+
+    /// What the one-line island shows, most pressing first (an agent's line beats a timer, focus and music).
+    fn line(&self, shown: &[Session]) -> Line {
+        if self.peek.is_some() { return Line::Peek }
+        if self.day.reminder.is_some() { return Line::Reminder }
+        if shown.first().is_some_and(|s| s.status != Status::Ready) { return Line::Agent }
+        if !self.day.timers.is_empty() { return Line::Timer }
+        if self.day.focus.is_some() { return Line::Focus }
+        if self.day.playing() { return Line::Music }
+        Line::Quiet
     }
 
     fn target(&self) -> Rect {
         let mode = self.mode();
         let t = modes::size_for(mode, &self.settings.island, self.content_h);
         if mode == Mode::Medium && self.peek.is_some() { return Rect { w: t.w.max(340.0), h: t.h.max(52.0), r: 26.0 } }
+        if mode == Mode::Medium && self.day.reminder.is_some() { return Rect { w: t.w.max(440.0), h: t.h.max(52.0), r: 26.0 } }
         if mode == Mode::Medium && self.settings.island.compact == "minimal" { return Rect { w: t.w.min(200.0), ..t } }
         t
     }
@@ -216,7 +228,11 @@ impl Island {
     }
 
     /// The day's pages changed (media, shelf, notes…).
-    pub fn set_day(&mut self, day: Day) { self.day = day; }
+    pub fn set_day(&mut self, day: Day) {
+        let was = self.mode();
+        self.day = day;
+        if self.mode() != was { self.retarget(); }
+    }
 
     /// The Music page is on screen (the app reads the sound's level 30 times a second only then).
     pub fn music_showing(&self) -> bool { self.open && !self.tucked && self.page_id == PageId::Music }
@@ -316,7 +332,7 @@ impl Island {
         let mode = self.mode();
         if let Some(since) = self.hover_since {
             if mode == Mode::Tucked && t - since > 0.5 { self.tucked = false; self.hover_since = None; self.retarget(); }
-            else if self.settings.island.open_on == "hover" && matches!(mode, Mode::Resting | Mode::Medium) && self.peek.is_none() && t - since > 0.35 {
+            else if self.settings.island.open_on == "hover" && matches!(mode, Mode::Resting | Mode::Medium) && self.peek.is_none() && self.day.reminder.is_none() && t - since > 0.35 {
                 self.open_now(); self.hover_since = None; self.retarget();
             } else if !matches!(mode, Mode::Tucked | Mode::Resting | Mode::Medium) || t - since > 0.6 { self.hover_since = None; }
         }
@@ -335,7 +351,7 @@ impl Island {
             || (!self.reduced() && self.mood() == Mood::Dizzy)
             || self.press.is_some()
             // the sound wave moves with the music
-            || (!self.reduced() && self.mode() == Mode::Open && self.page_id == PageId::Music && self.day.media.as_ref().is_some_and(|m| m.playing))
+            || (!self.reduced() && self.day.playing() && match self.mode() { Mode::Open => self.page_id == PageId::Music, Mode::Medium => self.line(&self.shown()) == Line::Music, _ => false })
     }
 
     /// Something shows a clock that moves each second (a turn's timer).
@@ -809,6 +825,55 @@ impl Island {
             if let Some(v) = value { ui.c.text(&v, x + w - 56.0 - v.width, y + (h - v.height) / 2.0, pal.text); }
             return Ok(())
         }
+        let mid = y + h / 2.0;
+        let clock = |s: i64| { let s = s.max(0); if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) } };
+        match self.line(shown) {
+            Line::Reminder => {
+                let r = self.day.reminder.as_ref().unwrap();
+                ui.c.circle(x + 31.0, mid, 15.0, pal.s3);
+                crate::icons::draw(ui.c, r.icon, x + 24.5, mid - 6.5, 13.0, pal.done)?;
+                let font = pal.font(0.93).semibold();
+                let (yw, nw) = (ui.layout(&r.yes, &font, 160.0)?.width + 28.0, ui.layout(&r.no, &pal.font(0.93), 160.0)?.width + 28.0);
+                let bx = x + w - 56.0 - nw;
+                ui.button(&r.no, None, bx, mid - 15.0, nw, Style::Normal, Action::Do(Do::Remind(false)))?;
+                ui.button(&r.yes, None, bx - 8.0 - yw, mid - 15.0, yw, Style::Likely, Action::Do(Do::Remind(true)))?;
+                let tw = bx - 16.0 - yw - (x + 56.0);
+                ui.text(&r.title, &pal.font(1.0).semibold(), x + 56.0, mid - 17.0, tw, pal.text)?;
+                ui.text(&r.sub, &pal.font(0.82), x + 56.0, mid + 1.0, tw, pal.muted)?;
+                return Ok(())
+            }
+            Line::Timer | Line::Focus => {
+                let text = match (&self.line(shown), self.day.timers.first(), &self.day.focus) {
+                    (Line::Timer, Some(tm), _) => {
+                        let more = if self.day.timers.len() > 1 { format!("  +{}", self.day.timers.len() - 1) } else { String::new() };
+                        let name = if tm.name.is_empty() { t("i.timer.name", &[]) } else { tm.name.clone() };
+                        format!("{name} · {}{more}", clock((tm.ends_at - self.now_ms + 999) / 1000))
+                    }
+                    (_, _, Some(f)) => format!("{} · {}", t("i.page.focus", &[]), if f.paused { t("i.focus.paused", &[]) } else { clock(f.left_s) }),
+                    _ => String::new(),
+                };
+                crate::icons::draw(ui.c, "focus", x + 16.0, mid - 7.0, 14.0, pal.accent)?;
+                let tl = ui.layout(&text, &pal.font(1.0).semibold(), w - 40.0 - 56.0)?;
+                ui.c.text(&tl, x + 40.0, mid - tl.height / 2.0, pal.text);
+                return Ok(())
+            }
+            Line::Music => {
+                let m = self.day.media.as_ref().unwrap();
+                match &self.day.cover { Some(img) => ui.c.image(img, x + 12.0, mid - 13.0, 26.0, 26.0, 7.0, 1.0)?, None => crate::icons::draw(ui.c, "music", x + 16.0, mid - 7.0, 14.0, pal.muted)? }
+                let pos = m.position_now(self.now_ms);
+                let text = match self.day.lyric_at(pos).map(|i| self.day.lyrics[i].1.trim()).filter(|l| !l.is_empty()) {
+                    Some(l) => l.to_string(),
+                    None if m.artist.is_empty() => m.title.clone(),
+                    None => format!("{} · {}", m.title, m.artist),
+                };
+                let wave_x = x + w - 56.0 - 30.0;
+                let tl = ui.layout(&text, &pal.font(0.95), wave_x - 10.0 - (x + 46.0))?;
+                ui.c.text(&tl, x + 46.0, mid - tl.height / 2.0, pal.text);
+                pages::wave(ui, wave_x, mid - 8.0, 5, 16.0, self.day.level, self.t, self.reduced())?;
+                return Ok(())
+            }
+            _ => {}
+        }
         let Some(top) = shown.first() else { return Ok(()) };
         crate::ui::status_mark(ui.c, top.status, x + 16.0, y + h / 2.0 - 5.0, 10.0, pal)?;
         if self.settings.island.compact == "minimal" { return Ok(()) } // the small island keeps its signs only
@@ -866,6 +931,10 @@ impl Island {
         Ok(cy + 30.0 + 14.0 - y)
     }
 }
+
+/// What the medium line shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Line { Quiet, Peek, Reminder, Agent, Timer, Focus, Music }
 
 /// "14:30" today as Unix ms, or tomorrow when that time has passed; None when empty or not a time.
 fn due_at(text: &str, now: i64) -> Option<i64> {

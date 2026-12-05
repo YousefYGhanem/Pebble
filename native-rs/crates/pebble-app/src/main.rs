@@ -159,7 +159,7 @@ impl App {
 
     fn bind_shortcuts(&self) {
         let g = &self.store.settings.general;
-        for (id, keys) in [(hotkeys::TOGGLE, &g.toggle_shortcut), (hotkeys::TUCK, &g.tuck_shortcut), (hotkeys::ALLOW, &g.allow_shortcut), (hotkeys::DENY, &g.deny_shortcut)] {
+        for (id, keys) in [(hotkeys::TOGGLE, &g.toggle_shortcut), (hotkeys::TUCK, &g.tuck_shortcut), (hotkeys::ALLOW, &g.allow_shortcut), (hotkeys::DENY, &g.deny_shortcut), (hotkeys::MIC, &g.mic_shortcut)] {
             if !hotkeys::bind(self.win.hwnd, id, keys) { warn!("shortcuts", "{keys} is taken by another app (or not a shortcut Windows can register)"); }
         }
     }
@@ -283,6 +283,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 hotkeys::TUCK => { app.island.tuck(); app.changed(); }
                 hotkeys::ALLOW => app.answer_by_key(true),
                 hotkeys::DENY => app.answer_by_key(false),
+                hotkeys::MIC => { app.mic_by_key(); app.changed(); }
                 _ => {}
             },
             WM_A11Y => { app.island.press(wp.0 as u64); app.changed(); }
@@ -459,6 +460,20 @@ fn shots(dir: &std::path::Path) -> Result<()> {
             island.settle();
             surface.draw(&gfx, 2.0, |c| island.render(c))?;
             surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
+        }
+        let lines = [
+            ("line-music", d::Day { focus: None, ..day.clone() }),
+            ("line-focus", day.clone()),
+            ("line-reminder", d::Day { reminder: Some(d::Reminder { icon: "water", title: "Drink water".into(), sub: "Time for a glass of water".into(), yes: "Drank".into(), no: "Later".into() }), ..day.clone() }),
+        ];
+        for (name, dd) in lines {
+            let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
+            island.set_state(vec![], usage.clone(), vec![], now);
+            island.set_day(dd);
+            island.step(0.0, 10.0, now);
+            island.settle();
+            surface.draw(&gfx, 2.0, |c| island.render(c))?;
+            surface.save_png(&dir.join(format!("{id}-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
     }
     Ok(())

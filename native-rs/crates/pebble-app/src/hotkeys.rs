@@ -7,6 +7,7 @@ pub const TOGGLE: i32 = 1;
 pub const TUCK: i32 = 2;
 pub const ALLOW: i32 = 3;
 pub const DENY: i32 = 4;
+pub const MIC: i32 = 5;
 
 /// (modifiers, virtual key), or None for something RegisterHotKey can't take.
 pub fn parse(accel: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {

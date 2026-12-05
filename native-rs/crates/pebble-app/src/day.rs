@@ -54,6 +54,11 @@ const UNDO_FOR: Duration = Duration::from_secs(6);
 /// What Undo brings back.
 enum Undone { Note, Todo, Files(Vec<(usize, PathBuf)>), Clips(Vec<clip::Item>) }
 
+/// What the reminder on the island's line is about.
+enum Remind { Task(String), Water, Stand }
+/// A reminder stays on the line this long unanswered.
+const REMIND_FOR: Duration = Duration::from_secs(600);
+
 pub struct Today {
     dir: PathBuf,
     jobs: Sender<Job>,
@@ -74,6 +79,7 @@ pub struct Today {
     screen: Screen,
     well: wellness::State,
     undo: Option<(Undone, String, Instant)>,
+    remind: Option<(Remind, String, Instant)>,
     /// the next prayer's time, to notice when it comes
     prayer: Option<(String, i64)>,
     minute: i64,
@@ -154,7 +160,7 @@ impl Today {
             dir: dir.to_path_buf(), jobs: tx, np: None, track: String::new(), cover: None, lyrics: Default::default(), sound: Sound::default(),
             apps: vec![], clips: History::default(), thumbs: HashMap::new(), shelf: vec![], snip: None,
             notes: Notes::load(dir), todos: Todos::load(dir), focus: focus::Focus::default(), timers: Timers::default(),
-            screen: Screen::load(dir, now, l), well: wellness::fresh(now, l), undo: None, prayer: None, minute: 0, fg: String::new(),
+            screen: Screen::load(dir, now, l), well: wellness::fresh(now, l), undo: None, remind: None, prayer: None, minute: 0, fg: String::new(),
         }
     }
 
@@ -206,6 +212,11 @@ impl App {
             glasses: td.well.glasses,
             update: crate::UPDATE.lock().unwrap().as_ref().map(|u| u.0.clone()),
             undo: td.undo.as_ref().map(|u| u.1.clone()),
+            reminder: td.remind.as_ref().map(|(r, sub, _)| match r {
+                Remind::Task(_) => d::Reminder { icon: "task", title: t("m.todoDue", &[]), sub: sub.clone(), yes: t("i.todo.done", &[]), no: t("i.todo.snooze", &[]) },
+                Remind::Water => d::Reminder { icon: "water", title: t("well.water", &[]), sub: sub.clone(), yes: t("i.well.drank", &[]), no: t("i.well.later", &[]) },
+                Remind::Stand => d::Reminder { icon: "stand", title: t("well.stand", &[]), sub: sub.clone(), yes: t("i.todo.done", &[]), no: t("i.well.later", &[]) },
+            }),
         };
         self.island.set_day(day);
     }
@@ -338,6 +349,14 @@ impl App {
                 self.focus_sound();
             }
             Do::TimerStop(id) => if let Some(x) = td.timers.running().iter().find(|x| id64(&x.id) == id).map(|x| x.id.clone()) { td.timers.stop(&x); },
+            Do::Remind(yes) => if let Some((r, _, _)) = td.remind.take() {
+                let w = self.store.settings.wellness.clone();
+                match r {
+                    Remind::Task(id) => { if yes { td.todos.toggle(&id, now); } else { td.todos.snooze(&id, pebble_extras::todos::SNOOZE_MINUTES, now); } self.save_todos(); }
+                    Remind::Water => td.well = wellness::answer(&td.well, wellness::Kind::Water, yes, now, &w),
+                    Remind::Stand => td.well = wellness::answer(&td.well, wellness::Kind::Stand, yes, now, &w),
+                }
+            },
             Do::Undo => if let Some((what, _, _)) = td.undo.take() {
                 match what {
                     Undone::Note => { td.notes.undo_delete(); self.save_notes(); }
@@ -348,6 +367,14 @@ impl App {
             },
         }
         self.push_day();
+    }
+
+    /// The mic shortcut: every microphone muted or on, and a peek that says which.
+    pub fn mic_by_key(&mut self) {
+        let Some(muted) = self.today.sound.mic else { return };
+        self.day_do(Do::MicToggle);
+        let sub = if muted { t("i.peek.micSub", &[]) } else { t("i.peek.micOff", &[]) };
+        self.island.show_peek(Peek { icon: if muted { "mic" } else { "micoff" }, title: t("i.peek.micTitle", &[]), sub, value: String::new(), ring: 0.0, warn: !muted });
     }
 
     fn save_notes(&self) { if let Err(e) = self.today.notes.save() { warn!("notes", "not saved: {e}"); } }
@@ -401,11 +428,12 @@ impl App {
         let (now, l) = (now_ms(), local());
         let mut changed = self.today.focus.timer.is_some() || !self.today.timers.running().is_empty();
         if self.today.undo.as_ref().is_some_and(|u| u.2.elapsed() >= UNDO_FOR) { self.today.undo = None; changed = true; }
+        if self.today.remind.as_ref().is_some_and(|r| r.2.elapsed() >= REMIND_FOR) { self.today.remind = None; changed = true; }
         for id in self.today.todos.due(now) {
             let text = self.today.todos.list.iter().find(|x| x.id == id).map(|x| x.text.clone()).unwrap_or_default();
             self.chime();
-            self.peek("task", t("m.todoDue", &[]), text.clone());
             self.toast(&t("m.todoDue", &[]), &text, None, Some("extras"));
+            self.today.remind = Some((Remind::Task(id), text, Instant::now()));
             self.save_todos();
             changed = true;
         }
@@ -444,8 +472,8 @@ impl App {
         let (kind, st) = wellness::check(&self.today.well, now, idle, &s.wellness, l);
         self.today.well = st;
         match kind {
-            Some(wellness::Kind::Water) => { self.chime(); self.peek("water", t("well.water", &[]), t("i.well.water", &[])); }
-            Some(wellness::Kind::Stand) => { self.chime(); self.peek("stand", t("well.stand", &[]), t("i.well.stand", &[])); }
+            Some(wellness::Kind::Water) => { self.chime(); self.today.remind = Some((Remind::Water, t("i.well.water", &[]), Instant::now())); }
+            Some(wellness::Kind::Stand) => { self.chime(); self.today.remind = Some((Remind::Stand, t("i.well.stand", &[]), Instant::now())); }
             None => {}
         }
         // screen time: the app in front, counted while you're there

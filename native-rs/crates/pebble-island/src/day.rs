@@ -101,6 +101,10 @@ pub struct Focus { pub left_s: i64, pub total_s: i64, pub paused: bool, pub on_b
 #[derive(Clone, Debug, PartialEq)]
 pub struct FocusDone { pub was_break: bool, pub round_s: i64, pub today: u32, pub long_break_due: bool }
 
+/// A reminder on the island's line with its two answers: a to-do (Done / In 10 min), water (Drank / Later), standing up.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reminder { pub icon: &'static str, pub title: String, pub sub: String, pub yes: String, pub no: String }
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Timer { pub id: u64, pub name: String, pub ends_at: i64 }
 
@@ -142,6 +146,7 @@ pub struct Day {
     pub update: Option<String>,
     /// an undo offer: what just happened ("Note deleted"), until it times out
     pub undo: Option<String>,
+    pub reminder: Option<Reminder>,
 }
 
 impl Day {
@@ -151,6 +156,8 @@ impl Day {
     pub fn next_task(&self) -> Option<&Task> { self.tasks.iter().filter(|t| !t.done && t.due.is_some()).min_by_key(|t| t.due) }
     /// The lyric line sung at `pos` (a quarter second early reads better), if any.
     pub fn lyric_at(&self, pos: i64) -> Option<usize> { self.lyrics.iter().rposition(|(t, _)| *t <= pos + 250) }
+    /// Music plays and Pebble shows it.
+    pub fn playing(&self) -> bool { self.music_on && self.media.as_ref().is_some_and(|m| m.playing) }
 }
 
 /// What a page asks the app to do.
@@ -174,6 +181,8 @@ pub enum Do {
     TaskAdd { text: String, due: Option<i64>, daily: bool }, TaskToggle(String), TaskRemove(String),
     FocusStart { seconds: i64, on_break: bool }, FocusPause, FocusResume, FocusStop, FocusSound(String),
     TimerStop(u64),
+    /// the reminder's answer: yes (Done, Drank) or no (In 10 min, Later)
+    Remind(bool),
     Undo,
 }
 
