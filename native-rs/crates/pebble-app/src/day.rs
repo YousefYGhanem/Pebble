@@ -177,7 +177,8 @@ impl App {
             position_ms: n.position_ms, duration_ms: n.duration_ms, at_ms: n.updated_at_ms,
         });
         let focus = td.focus.timer.map(|tm| {
-            let (round, rounds) = match td.focus.status(now, l) { Some(focus::Status::Round { n, total }) => (n, total), _ => (td.focus.in_cycle(now, l) + 1, focus::ROUNDS) };
+            // the island counts rounds from 0
+            let (round, rounds) = (td.focus.in_cycle(now, l), focus::ROUNDS);
             d::Focus { left_s: i64::from(td.focus.left(now).unwrap_or(0)), total_s: i64::from(tm.seconds), paused: tm.left.is_some(), on_break: tm.is_break, round, rounds }
         });
         let focus_done = td.focus.offer(now, l).map(|o| d::FocusDone {

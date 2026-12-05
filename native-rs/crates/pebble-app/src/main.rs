@@ -401,6 +401,31 @@ fn shots(dir: &std::path::Path) -> Result<()> {
     };
     let usage = vec![(Agent::Claude, Usage { five_hour: Some(Window { used: 62.0, resets_at: now + 2 * 3_600_000 }), seven_day: Some(Window { used: 81.0, resets_at: now + 3 * 86_400_000 }), ..Default::default() })];
     // (name, sessions, open, tab)
+    use pebble_island::day::{self as d, PageId};
+    let task = |id: &str, text: &str, due: Option<i64>, done: bool| d::Task { id: id.into(), text: text.into(), due, daily: false, done };
+    let day = d::Day {
+        music_on: true,
+        media: Some(d::Media { title: "Blue in Green".into(), artist: "Miles Davis".into(), album: "Kind of Blue".into(), app: "Spotify.exe".into(), playing: true,
+            can_previous: true, can_next: true, can_seek: true, position_ms: 94_000, duration_ms: 337_000, at_ms: now }),
+        lyrics: vec![(80_000, "(piano)".into()), (92_000, "a quiet line, sung low".into()), (101_000, "the next one waits".into())],
+        level: 0.6, volume: Some((0.42, false)), mic_muted: Some(false), power: Some(d::Power::Balanced), cpu: 12, ram: 48, wifi: Some(true), bluetooth: Some(false),
+        shelf: vec![d::ShelfFile { path: r"C:\Users\you\Downloads\report.pdf".into(), name: "report.pdf".into(), size: 482_113, icon: None },
+            d::ShelfFile { path: r"C:\Users\you\Pictures\Pebble\Snip.png".into(), name: "Snip 2026-12-04 11.58.png".into(), size: 91_204, icon: None }],
+        clipboard_on: true,
+        clips: vec![d::Clip { id: 1, text: Some("cargo test -p pebble-island".into()), thumb: None, size: String::new(), pinned: true, at: now - 60_000 },
+            d::Clip { id: 2, text: Some("sk-a••••••mnop".into()), thumb: None, size: String::new(), pinned: false, at: now - 300_000 },
+            d::Clip { id: 3, text: Some("Meet at 4 in the small room".into()), thumb: None, size: String::new(), pinned: false, at: now - 900_000 }],
+        notes: vec![d::Note { id: "n1".into(), text: "Release notes 0.2.0\nHome, Music, Files, Clipboard, Notes, Focus".into(), at: now - 120_000 },
+            d::Note { id: "n2".into(), text: "Groceries\nmilk, dates, bread".into(), at: now - 86_400_000 }],
+        tasks: vec![task("t1", "Send the invoice", Some(now + 3_600_000), false), task("t2", "Water the plants", None, true), task("t3", "Call the bank", None, false)],
+        focus: Some(d::Focus { left_s: 1112, total_s: 1500, paused: false, on_break: false, round: 1, rounds: 4 }),
+        focus_sound: "rain".into(),
+        prayer: Some(("asr".into(), now + 2 * 3_600_000)),
+        screen: vec![("Code".into(), 7_380), ("Chrome".into(), 3_100)],
+        glasses: 3,
+        ..Default::default()
+    };
+    let pages = [("home", PageId::Home), ("music", PageId::Music), ("files", PageId::Files), ("clipboard", PageId::Clipboard), ("notes", PageId::Notes), ("focus", PageId::Focus)];
     let views: [(&str, Vec<Session>, bool, &str); 7] = [
         ("resting", vec![], false, ""),
         ("medium", vec![running.clone()], false, ""),
@@ -423,6 +448,17 @@ fn shots(dir: &std::path::Path) -> Result<()> {
             island.settle();
             surface.draw(&gfx, 2.0, |c| island.render(c))?;
             surface.save_png(&dir.join(format!("{id}-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
+        }
+        for (name, page) in pages {
+            let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
+            island.set_state(vec![], usage.clone(), vec![], now);
+            island.set_day(day.clone());
+            island.open_page(page);
+            island.step(0.0, 10.0, now);
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; }
+            island.settle();
+            surface.draw(&gfx, 2.0, |c| island.render(c))?;
+            surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
     }
     Ok(())
