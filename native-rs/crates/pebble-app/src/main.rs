@@ -263,6 +263,9 @@ impl App {
 
 /// Theme "auto" with Windows' high contrast on is the built-in high-contrast theme.
 fn high_contrast(store: &mut Store) {
+    // "auto" follows Windows' light or dark app mode
+    let dark = pebble_win::sysinfo::apps_dark();
+    if store.prefers_dark != dark { store.prefers_dark = dark; store.load(); }
     if store.settings.theme == "auto" && pebble_win::sysinfo::high_contrast() && let Some(t) = pebble_core::theme::built_in("high-contrast") { store.theme = t; }
 }
 
@@ -395,7 +398,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => { app.prev_fg = None; app.island.field_cancel(); app.changed(); }
             WM_SETTINGS => app.reload(),
             WM_SETTINGCHANGE if wp.0 == SPI_SETHIGHCONTRAST.0 as usize => app.retheme(),
-            WM_SETTINGCHANGE => { app.island.refresh_system_motion(); app.changed(); }
+            WM_SETTINGCHANGE => { app.island.refresh_system_motion(); app.retheme(); }
             WM_POWERBROADCAST if wp.0 == PBT_APMRESUMEAUTOMATIC as usize => app.resumed(),
             WM_UPDATE => {
                 if let (1, Some(v)) = (wp.0, updates::ready()) {
