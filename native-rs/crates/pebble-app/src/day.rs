@@ -80,6 +80,7 @@ pub struct Today {
     well: wellness::State,
     undo: Option<(Undone, String, Instant)>,
     remind: Option<(Remind, String, Instant)>,
+    guard: pebble_extras::guard::Guard,
     /// the next prayer's time, to notice when it comes
     prayer: Option<(String, i64)>,
     minute: i64,
@@ -160,7 +161,7 @@ impl Today {
             dir: dir.to_path_buf(), jobs: tx, np: None, track: String::new(), cover: None, lyrics: Default::default(), sound: Sound::default(),
             apps: vec![], clips: History::default(), thumbs: HashMap::new(), shelf: vec![], snip: None,
             notes: Notes::load(dir), todos: Todos::load(dir), focus: focus::Focus::default(), timers: Timers::default(),
-            screen: Screen::load(dir, now, l), well: wellness::fresh(now, l), undo: None, remind: None, prayer: None, minute: 0, fg: String::new(),
+            screen: Screen::load(dir, now, l), well: wellness::fresh(now, l), undo: None, remind: None, guard: Default::default(), prayer: None, minute: 0, fg: String::new(),
         }
     }
 
@@ -377,6 +378,9 @@ impl App {
         self.island.show_peek(Peek { icon: if muted { "mic" } else { "micoff" }, title: t("i.peek.micTitle", &[]), sub: t("i.peek.micSub", &[]), value, ring: 1.0, warn: !muted });
     }
 
+    pub fn today_focusing(&self) -> bool { self.today.focus.focusing() }
+    pub fn today_guard(&mut self) -> &mut pebble_extras::guard::Guard { &mut self.today.guard }
+
     fn save_notes(&self) { if let Err(e) = self.today.notes.save() { warn!("notes", "not saved: {e}"); } }
     fn save_todos(&self) { if let Err(e) = self.today.todos.save() { warn!("to-do", "not saved: {e}"); } }
 
@@ -457,6 +461,7 @@ impl App {
             self.toast(&t("m.timerDone", &[]), &name, None, Some("extras"));
             changed = true;
         }
+        self.guard_look();
         let minute = now / 60_000;
         if minute != self.today.minute {
             self.today.minute = minute;

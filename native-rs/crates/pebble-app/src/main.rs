@@ -11,6 +11,7 @@ mod agents;
 mod clipboard;
 mod day;
 mod devtools;
+mod guard;
 mod hotkeys;
 mod instance;
 mod tray;
@@ -105,6 +106,8 @@ struct App {
     prev_fg: Option<HWND>,
     tracking: bool,
     today: day::Today,
+    /// the focus guard's calm screen, while it is up
+    calm: Option<guard::Calm>,
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -520,6 +523,7 @@ fn main() -> Result<()> {
             hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default()
         });
     }
+    guard::register();
     let gfx = Gfx::new()?;
     let (pos, scale, w, h) = placement(view::window_width(&store.settings));
     let win = Layered::new(&gfx, instance::CLASS, w!("Pebble Native"), pos, w, h)?;
@@ -540,7 +544,7 @@ fn main() -> Result<()> {
     let seed = (Instant::now().elapsed().as_nanos() as u32) ^ std::process::id().wrapping_mul(2_654_435_761) | 1;
     APP.with(|cell| {
         let today = day::Today::start(&dir);
-        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today };
+        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None };
         app.present();
         app.schedule_blink();
         app.bind_shortcuts();
