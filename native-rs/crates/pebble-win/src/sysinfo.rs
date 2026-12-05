@@ -50,6 +50,16 @@ pub fn memory() -> Memory {
     Memory { total: m.ullTotalPhys, available: m.ullAvailPhys.min(m.ullTotalPhys) }
 }
 
+/// Windows' high contrast mode is on (Settings → Accessibility → Contrast themes).
+pub fn high_contrast() -> bool {
+    use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    use windows::Win32::UI::WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS};
+    let mut hc = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    // SAFETY: hc is a HIGHCONTRASTW with its size set, as the call needs
+    unsafe { windows::Win32::UI::WindowsAndMessaging::SystemParametersInfoW(SPI_GETHIGHCONTRAST, hc.cbSize, Some((&mut hc as *mut HIGHCONTRASTW).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) }.is_ok()
+        && hc.dwFlags.0 & HCF_HIGHCONTRASTON.0 != 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

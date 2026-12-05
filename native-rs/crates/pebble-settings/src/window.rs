@@ -394,6 +394,10 @@ impl Inner {
     }
 
     fn update_a11y(&mut self) {
+        // a new tour step: its heading takes focus, so a screen reader reads the step from the top
+        if self.kind == Kind::Welcome && self.focus.is_none() {
+            self.focus = self.hits.iter().find(|h| h.role == Role::Heading).map(Hit::id);
+        }
         let tree: Vec<_> = self.hits.iter().map(|h| (h.label.clone(), h.toggled, h.value.clone())).collect();
         if tree == self.tree { return }
         self.tree = tree;

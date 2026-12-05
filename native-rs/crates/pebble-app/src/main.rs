@@ -9,6 +9,8 @@
 //   PebbleNative.exe --shots <dir>   every view as a PNG, at 2x, for each built-in theme
 //   PebbleNative.exe --field-test    a window with one text field (typing, emoji, IMEs)
 //   PebbleNative.exe --version
+//   PebbleNative.exe --uninstall-hooks   take Pebble Native out of every agent and shell (the uninstaller runs it)
+//   PebbleNative.exe --user-path add|remove <dir>   the install folder on the user's PATH (so `pebble` works)
 #![windows_subsystem = "windows"]
 mod agents;
 mod chatapps;
@@ -137,6 +139,7 @@ impl App {
         self.day_watch();
         self.tour_watch();
         self.phone_watch();
+        self.tray_tip();
         self.kick();
         self.a11y.update(&self.island.a11y(), self.island.a11y_focus(), self.scale);
         unsafe {
@@ -200,6 +203,7 @@ impl App {
 
     fn reload(&mut self) {
         self.store.load();
+        high_contrast(&mut self.store);
         self.island.set_theme(self.store.settings.clone(), self.store.theme.clone());
         self.place();
         updates::set_on(self.store.settings.general.updates);
@@ -209,6 +213,27 @@ impl App {
         self.connectors_context();
         self.push_day();
         self.settings_push();
+        self.changed();
+    }
+
+    /// Windows' high contrast was switched: the theme follows (only while the setting is "auto").
+    fn retheme(&mut self) {
+        self.store.load();
+        high_contrast(&mut self.store);
+        self.island.set_theme(self.store.settings.clone(), self.store.theme.clone());
+        self.settings_push();
+        self.changed();
+    }
+
+    /// Woke from sleep: the screens may have changed, the day's checks (prayer times, reminders) run now, the PC's
+    /// readings are taken again and plan usage is asked for again (Electron's powerMonitor 'resume' only re-planned prayer).
+    fn resumed(&mut self) {
+        info!("app", "woke from sleep");
+        self.place();
+        self.day_tick();
+        self.pc_tick();
+        agents::post(agents::Msg::Poll(agents::Poll::Claude));
+        agents::post(agents::Msg::Poll(agents::Poll::Codex));
         self.changed();
     }
 
@@ -233,6 +258,35 @@ impl App {
     /// The mouse position in app px.
     fn point(&self, lp: LPARAM) -> (f32, f32) {
         ((lp.0 & 0xffff) as i16 as f32 / self.scale, ((lp.0 >> 16) & 0xffff) as i16 as f32 / self.scale)
+    }
+}
+
+/// Theme "auto" with Windows' high contrast on is the built-in high-contrast theme.
+fn high_contrast(store: &mut Store) {
+    if store.settings.theme == "auto" && pebble_win::sysinfo::high_contrast() && let Some(t) = pebble_core::theme::built_in("high-contrast") { store.theme = t; }
+}
+
+/// `PebbleNative.exe notify` and `ask` print where they were started from: this exe has no console of its own, so it
+/// joins its parent's, for any of the three standard handles the parent did not redirect.
+fn attach_console() {
+    use windows::Win32::Foundation::GENERIC_WRITE;
+    use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
+    unsafe {
+        if AttachConsole(ATTACH_PARENT_PROCESS).is_err() { return } // no console to join (an agent's pipes, Explorer)
+        for std in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            if GetStdHandle(std).is_ok_and(|h| !h.is_invalid() && !h.0.is_null()) { continue } // redirected: leave it
+            if let Ok(h) = CreateFileW(w!("CONOUT$"), GENERIC_WRITE.0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None) { let _ = SetStdHandle(std, h); }
+        }
+    }
+}
+
+/// Uninstalling: Pebble Native out of every agent's config and of the shells' start-up files.
+fn uninstall_hooks() {
+    for e in pebble_agents::remove_all() { eprintln!("{e}"); }
+    let docs = settings::documents();
+    for sh in pebble_agents::terminals::shells(&docs) {
+        if let Err(e) = pebble_agents::terminals::remove(&pebble_agents::terminals::profile_file(sh, &docs)) { eprintln!("{sh:?}: {e}"); }
     }
 }
 
@@ -340,6 +394,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             // clicked elsewhere: the field lets go of the keyboard
             WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => { app.prev_fg = None; app.island.field_cancel(); app.changed(); }
             WM_SETTINGS => app.reload(),
+            WM_SETTINGCHANGE if wp.0 == SPI_SETHIGHCONTRAST.0 as usize => app.retheme(),
+            WM_POWERBROADCAST if wp.0 == PBT_APMRESUMEAUTOMATIC as usize => app.resumed(),
             WM_UPDATE => {
                 if let (1, Some(v)) = (wp.0, updates::ready()) {
                     tray::notice(hwnd, "Pebble Native", &pebble_core::t("m.tray.update", &[("version", &v)]));
@@ -351,12 +407,16 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
             tray::WM_TRAY => match (lp.0 & 0xffff) as u32 {
                 WM_LBUTTONUP => app.toggle(),
-                WM_CONTEXTMENU | WM_RBUTTONUP => tray::menu(hwnd, updates::ready().as_deref()),
+                WM_CONTEXTMENU | WM_RBUTTONUP => tray::menu(hwnd, updates::ready().as_deref(), app.island.tucked, app.store.settings.features.toasts, app.store.settings.features.sound),
                 _ => {}
             },
             WM_COMMAND => match wp.0 & 0xffff {
                 tray::OPEN => app.toggle(),
                 tray::SETTINGS => app.settings_open(None),
+                tray::TUCK => { app.island.tuck(); app.changed(); }
+                // saved as Settings does (and the other switches' words stay): features.toasts / features.sound
+                tray::TOASTS => { let on = !app.store.settings.features.toasts; app.save(&serde_json::json!({ "features": { "toasts": on } })); }
+                tray::SOUNDS => { let on = !app.store.settings.features.sound; app.save(&serde_json::json!({ "features": { "sound": on } })); }
                 // as Electron: Settings → Advanced, where Report a problem fills in the issue
                 tray::ISSUE => app.settings_open(Some(pebble_settings::Tab::Advanced)),
                 tray::QUIT => app.quit(),
@@ -604,12 +664,20 @@ fn wait_for(pid: u32) {
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(args.first().map(String::as_str), Some("notify" | "ask" | "cli" | "--version")) { attach_console(); }
     // hooks, the CLI and the MCP server: the same exe, run by agents and scripts
     if let Some(code) = pebble_hub::cli::run(&args) { std::process::exit(code) }
     match args.first().map(String::as_str) {
         Some("--version") => { println!("{VERSION}"); return Ok(()) }
         Some("--shots") => return shots(std::path::Path::new(args.get(1).map_or("shots", String::as_str))),
         Some("--field-test") => return devtools::field_test(),
+        Some("--uninstall-hooks") => { uninstall_hooks(); return Ok(()) }
+        Some("--user-path") => {
+            let (add, dir) = (args.get(1).map(String::as_str) == Some("add"), args.get(2).map_or("", String::as_str));
+            if dir.is_empty() { return Ok(()) }
+            if let Err(e) = pebble_win::userpath::set(add, dir) { eprintln!("PATH: {e}"); }
+            return Ok(())
+        }
         Some("--quit") => { if let Some(h) = instance::running() { instance::tell(h, WM_CLOSE) } return Ok(()) }
         Some("--after") => if let Some(pid) = args.get(1).and_then(|p| p.parse::<u32>().ok()) { wait_for(pid) },
         _ => {}
@@ -633,7 +701,8 @@ fn main() -> Result<()> {
     info!("app", "Pebble Native {VERSION} starting");
     pebble_diag::crash::install_panic_hook();
     if pebble_diag::crash::run_marker(&dir) { warn!("app", "the last run didn't end through Quit"); }
-    let store = Store::open(&dir).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
+    let mut store = Store::open(&dir).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
+    high_contrast(&mut store);
 
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -650,7 +719,7 @@ fn main() -> Result<()> {
     let (pos, scale, w, h) = screens::placement(&store.settings, view::window_width(&store.settings), view::WINDOW_HEIGHT);
     let win = Layered::new(&gfx, instance::CLASS, w!("Pebble Native"), pos, w, h)?;
     let hwnd = win.hwnd;
-    tray::add(hwnd, &store.settings.general.icon, "Pebble Native (beta)");
+    tray::add(hwnd, &store.settings.general.icon, &tray::tip(0, 0, false));
     if instance::electron_pebble_runs() {
         tray::notice(hwnd, "Pebble is running too", "Pebble Native and Pebble both sit at the top of the screen. Quit one of them from its tray icon.");
     }

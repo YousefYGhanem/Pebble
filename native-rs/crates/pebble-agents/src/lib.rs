@@ -68,6 +68,13 @@ pub fn adapters(c: &Install) -> Vec<Adapter> {
     ]
 }
 
+/// Uninstalling: Native's entries out of every agent's config (what `PebbleNative.exe --uninstall-hooks` runs). Each
+/// remove only touches Native's own entries and does nothing where there is no file. Returns the failures, named.
+pub fn remove_all() -> Vec<String> {
+    let none = Install { port: 0, token: String::new(), exe: PathBuf::new() };
+    adapters(&none).into_iter().filter_map(|a| (a.remove)().err().map(|e| format!("{}: {e}", a.name))).collect()
+}
+
 /// The ids of background sessions in `claude agents --json` (each entry: sessionId, kind 'interactive' or another).
 pub fn background_ids(json: &str) -> Vec<String> {
     let Ok(serde_json::Value::Array(list)) = serde_json::from_str(json) else { return vec![] };

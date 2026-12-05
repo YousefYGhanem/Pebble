@@ -12,6 +12,7 @@ pub mod power;
 pub mod radios;
 pub mod sound;
 pub mod startup;
+pub mod userpath;
 pub mod sysinfo;
 // M3 (Pip's page): capturing a window, speech, dictation, the colour under the mouse.
 pub mod capture;

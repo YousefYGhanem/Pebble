@@ -34,7 +34,7 @@ pub enum Ev {
     Diag(Vec<(String, Option<bool>, String)>),
 }
 
-fn documents() -> PathBuf {
+pub(crate) fn documents() -> PathBuf {
     // shortcut: %USERPROFILE%\Documents; a folder moved elsewhere (OneDrive) needs SHGetKnownFolderPath
     std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join("Documents")
 }
@@ -129,7 +129,7 @@ impl App {
         w.island_did(did);
     }
 
-    fn save(&mut self, patch: &Value) {
+    pub(crate) fn save(&mut self, patch: &Value) {
         let before = self.store.settings.clone();
         match self.store.update(patch) {
             Ok(()) => {

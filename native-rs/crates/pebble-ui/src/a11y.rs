@@ -1,7 +1,7 @@
 // Screen readers (Narrator, NVDA) and UI Automation see the custom-drawn UI through AccessKit: each view describes what
 // it shows as a small tree of items with names and roles; buttons can be pressed from the screen reader.
 use crate::layout::Frame;
-pub use accesskit::Role;
+pub use accesskit::{Live, Role};
 use accesskit::{Action, ActionHandler, ActionRequest, ActivationHandler, Node, NodeId, Rect, TreeId, TreeInfo, TreeUpdate};
 use accesskit_windows::SubclassingAdapter;
 use std::sync::{Arc, Mutex};
@@ -19,12 +19,16 @@ pub struct Item {
     pub toggled: Option<bool>,
     /// what a slider or a field shows ("40%", "1:23")
     pub value: Option<String>,
+    /// a live region: a screen reader reads a change of its label by itself (polite waits, assertive interrupts)
+    pub live: Option<Live>,
+    /// the keyboard shortcut that does what the item does ("Ctrl+Alt+Y")
+    pub shortcut: Option<String>,
     pub children: Vec<Item>,
 }
 
 impl Item {
     pub fn new(id: u64, role: Role, label: &str, frame: Frame) -> Item {
-        Item { id, role, label: label.into(), frame, clickable: false, toggled: None, value: None, children: vec![] }
+        Item { id, role, label: label.into(), frame, clickable: false, toggled: None, value: None, live: None, shortcut: None, children: vec![] }
     }
     pub fn button(id: u64, label: &str, frame: Frame) -> Item { Item { clickable: true, ..Item::new(id, Role::Button, label, frame) } }
     pub fn with(mut self, children: Vec<Item>) -> Item { self.children = children; self }
@@ -41,6 +45,8 @@ pub fn tree(root: &Item, focus: u64, scale: f32) -> TreeUpdate {
         if item.clickable { n.add_action(Action::Click); n.add_action(Action::Focus); }
         if let Some(on) = item.toggled { n.set_toggled(if on { accesskit::Toggled::True } else { accesskit::Toggled::False }); }
         if let Some(v) = &item.value { n.set_value(v.clone()); }
+        if let Some(l) = item.live { n.set_live(l); }
+        if let Some(k) = &item.shortcut { n.set_keyboard_shortcut(k.clone()); }
         n.set_children(item.children.iter().map(|c| NodeId(c.id)).collect::<Vec<_>>());
         out.push((NodeId(item.id), n));
         for c in &item.children { add(c, scale, out); }

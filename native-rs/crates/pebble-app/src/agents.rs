@@ -24,6 +24,10 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 /// something came through the channel
 pub const WM_MSG: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 6;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// A toast tag (a click on it) that opens Settings -> Advanced, where Diagnostics is, instead of the island.
+pub const OPEN_DIAGNOSTICS: &str = "settings:advanced";
+/// `claude agents --json` gets this long (Electron has none; a hung one would leave a process behind)
+const CLAUDE_AGENTS_LIMIT: Duration = Duration::from_secs(20);
 
 #[allow(clippy::large_enum_variant)] // a few a second, as the hub's own Event
 pub enum Msg { Hub(Event), Expand(Option<String>), Poll(Poll), Day(crate::day::Sys), Talk(crate::talk::Ev), Pc(crate::pc::Ev), Connectors, Outfits, Prefs(crate::settings::PrefsMsg), Phone(crate::phone::Ev), ChatApps(pebble_chatapps::Event) }
@@ -59,6 +63,9 @@ pub struct Agents {
     later: Vec<(Instant, Later)>,
     done_batch: Vec<Session>,
     codex_last: String,
+    /// hub sessions working, waiting for you; and the tray tooltip as shown
+    counts: (usize, usize),
+    tip: String,
 }
 
 impl Agents {
@@ -95,7 +102,7 @@ impl Agents {
         });
         let mut a = Agents {
             hub, history, history_file, rx, install: pebble_agents::Install { port, token, exe }, dsh: None,
-            alerted: HashMap::new(), checked_bg: HashSet::new(), later: vec![], done_batch: vec![], codex_last: String::new(),
+            alerted: HashMap::new(), checked_bg: HashSet::new(), later: vec![], done_batch: vec![], codex_last: String::new(), counts: (0, 0), tip: crate::tray::tip(0, 0, false),
         };
         a.apply(settings);
         a
@@ -150,6 +157,26 @@ pub(crate) fn agent_name(s: &Session) -> String {
     match &s.provider { Some(p) => format!("{base} ({p})"), None => base }
 }
 
+/// What cmd prints on stdout; after `limit` the command and everything it started are killed (taskkill /T: cmd.exe is
+/// only the shell around `claude`).
+fn output_within(mut cmd: std::process::Command, limit: Duration) -> Result<String, String> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    let mut out = child.stdout.take().ok_or("no output pipe")?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || { let mut b = Vec::new(); let _ = out.read_to_end(&mut b); let _ = tx.send(b); });
+    match rx.recv_timeout(limit) {
+        Ok(b) => { let _ = child.wait(); Ok(String::from_utf8_lossy(&b).into_owned()) }
+        Err(_) => {
+            let _ = std::process::Command::new("taskkill").args(["/PID", &child.id().to_string(), "/T", "/F"]).creation_flags(CREATE_NO_WINDOW).output();
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(format!("took longer than {} s, stopped", limit.as_secs()))
+        }
+    }
+}
+
 fn one_line(text: &str) -> String { text.split_whitespace().collect::<Vec<_>>().join(" ") }
 
 /// A background session, opened in a new terminal: `claude attach` takes the job id (the id's first 8 characters);
@@ -167,8 +194,15 @@ impl App {
     pub fn push_state(&mut self) {
         let Some(h) = &self.agents.hub else { return };
         let mut sessions = h.sessions();
+        self.agents.counts = (sessions.iter().filter(|s| s.status == pebble_state::Status::Running).count(), sessions.iter().filter(|s| s.ask.is_some()).count());
         sessions.extend(self.chat.sessions());
         self.island.set_state(sessions, h.usage(), self.agents.history.clone(), pebble_core::time::now_ms());
+    }
+
+    /// The tray's tooltip follows the sessions and the tuck (NIM_MODIFY only when the words change).
+    pub fn tray_tip(&mut self) {
+        let tip = crate::tray::tip(self.agents.counts.0, self.agents.counts.1, self.island.tucked);
+        if tip != self.agents.tip { crate::tray::set_tip(self.win.hwnd, &tip); self.agents.tip = tip; }
     }
 
     /// A Windows notification; a click opens the island on that session. kind: which Settings → Notifications switch.
@@ -258,6 +292,7 @@ impl App {
                 });
             },
             Msg::Hub(Event::Usage(agent, prev, next)) => { self.push_state(); self.usage_alert(agent, prev.as_ref(), &next); }
+            Msg::Expand(Some(t)) if t == OPEN_DIAGNOSTICS => self.settings_open(Some(pebble_settings::Tab::Advanced)),
             Msg::Expand(id) => self.island.expand(id.as_deref()),
             Msg::Poll(p) => self.poll(p, hub),
             Msg::Day(m) => self.day_msg(m),
@@ -327,10 +362,11 @@ impl App {
     fn check_background(&mut self) {
         let Some(h) = self.agents.hub.clone() else { return };
         for s in h.sessions() { if s.agent == Agent::Claude && s.window_pid.is_none() { self.agents.checked_bg.insert(s.id); } }
-        // shortcut: no 20 s time limit on `claude agents`; a hung one keeps only this thread
         let _ = std::thread::Builder::new().name("claude-agents".into()).spawn(move || {
-            match std::process::Command::new("cmd.exe").raw_arg("/c claude agents --json").creation_flags(CREATE_NO_WINDOW).output() {
-                Ok(o) => for id in pebble_agents::background_ids(&String::from_utf8_lossy(&o.stdout)) { h.mark_background(&id); },
+            let mut cmd = std::process::Command::new("cmd.exe");
+            cmd.raw_arg("/c claude agents --json").creation_flags(CREATE_NO_WINDOW);
+            match output_within(cmd, CLAUDE_AGENTS_LIMIT) {
+                Ok(out) => for id in pebble_agents::background_ids(&out) { h.mark_background(&id); },
                 Err(e) => warn!("agents", "claude agents: {e}"),
             }
         });
@@ -402,6 +438,27 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    fn cmd(args: &str) -> std::process::Command {
+        use std::os::windows::process::CommandExt;
+        let mut c = std::process::Command::new("cmd.exe");
+        c.raw_arg(args).creation_flags(super::CREATE_NO_WINDOW);
+        c
+    }
+
+    #[test]
+    fn a_command_that_ends_gives_its_output() {
+        let out = super::output_within(cmd("/c echo [1]"), std::time::Duration::from_secs(10)).unwrap();
+        assert_eq!(out.trim(), "[1]");
+    }
+
+    #[test]
+    fn a_command_that_hangs_is_stopped_at_the_limit() {
+        let t = std::time::Instant::now();
+        let r = super::output_within(cmd("/c ping -n 30 127.0.0.1"), std::time::Duration::from_secs(1));
+        assert!(r.is_err());
+        assert!(t.elapsed() < std::time::Duration::from_secs(10));
+    }
+
     #[test]
     fn replies_are_one_line() { assert_eq!(super::one_line("  fix it\n\n and   test "), "fix it and test"); }
 }

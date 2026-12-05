@@ -62,7 +62,8 @@ impl App {
                             pebble_drop::DropError::PortBusy => t("m.dropPortBusy", &[]).replace("47902", &pebble_drop::PORT.to_string()),
                             _ => t("m.dropFailed", &[]),
                         };
-                        self.toast(&t("m.drop", &[]), &body, None, Some("extras"));
+                        // a click opens Settings -> Advanced, where Diagnostics shows what holds the port
+                        self.toast(&t("m.drop", &[]), &body, Some(crate::agents::OPEN_DIAGNOSTICS), Some("extras"));
                     }
                 }
             }

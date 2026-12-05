@@ -299,114 +299,7 @@ pub fn outfit_for(setting: &str, done: u32, date: (u32, u32), custom: &[String])
     }
 }
 
-/// Your own outfit: the shapes of an SVG file, drawn on Pip's head like Electron's drawImage. Paths, circles, ellipses,
-/// rects, polygons, polylines and lines with fill, stroke and opacity, inherited from groups.
-/// shortcut: no transforms, gradients, text or CSS classes; rasterize with D2D's SVG document if people's files need them.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SvgOutfit {
-    /// viewBox: x, y, width, height
-    pub view: [f32; 4],
-    #[allow(clippy::type_complexity)]
-    shapes: Vec<(String, Option<Color>, Option<(Color, f32)>)>,
-}
-
-fn attrs(tag: &str) -> Vec<(String, String)> {
-    let mut out = vec![];
-    let mut rest = tag;
-    while let Some(eq) = rest.find('=') {
-        let name = rest[..eq].split_whitespace().last().unwrap_or("").to_string();
-        let after = rest[eq + 1..].trim_start();
-        let Some(q) = after.chars().next().filter(|c| *c == '"' || *c == '\'') else { break };
-        let Some(end) = after[1..].find(q) else { break };
-        let value = &after[1..1 + end];
-        if name == "style" {
-            for decl in value.split(';') { if let Some((k, v)) = decl.split_once(':') { out.push((k.trim().into(), v.trim().into())); } }
-        } else { out.push((name, value.into())); }
-        rest = &after[end + 2..];
-    }
-    out
-}
-
-fn paint(v: &str) -> Option<Option<Color>> {
-    let v = v.trim();
-    Some(match v {
-        "none" | "transparent" => None,
-        "white" => Some(Color::rgb(255, 255, 255)),
-        _ => Some(Color::parse(v).unwrap_or(Color::rgb(0, 0, 0))), // shortcut: CSS names and rgb() draw black
-    })
-}
-
-impl SvgOutfit {
-    /// Reads an SVG file's text; None when it has nothing drawable.
-    pub fn parse(svg: &str) -> Option<SvgOutfit> {
-        let num = |a: &[(String, String)], k: &str| a.iter().rev().find(|(n, _)| n == k).and_then(|(_, v)| v.trim().trim_end_matches("px").parse::<f32>().ok());
-        let mut view = None;
-        let mut stack: Vec<Vec<(String, String)>> = vec![vec![]];
-        let mut shapes = vec![];
-        for part in svg.split('<').skip(1) {
-            let Some(end) = part.find('>') else { continue };
-            let tag = &part[..end];
-            if let Some(close) = tag.strip_prefix('/') {
-                if close.trim() == "g" && stack.len() > 1 { stack.pop(); }
-                continue;
-            }
-            let name: String = tag.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-            let own = attrs(&tag[name.len()..]);
-            let mut a: Vec<(String, String)> = stack.last().cloned().unwrap_or_default();
-            a.retain(|(k, _)| !matches!(k.as_str(), "d" | "x" | "y" | "width" | "height" | "cx" | "cy" | "r" | "rx" | "ry" | "points" | "x1" | "y1" | "x2" | "y2" | "opacity"));
-            let parent_opacity = num(stack.last().map_or(&[][..], |v| v.as_slice()), "opacity").unwrap_or(1.0);
-            a.extend(own);
-            let g = |k: &str| num(&a, k).unwrap_or(0.0);
-            let d = match name.as_str() {
-                "svg" => {
-                    let vb: Vec<f32> = a.iter().find(|(k, _)| k == "viewBox").map(|(_, v)| v.split([' ', ',']).filter_map(|n| n.parse().ok()).collect()).unwrap_or_default();
-                    view = if vb.len() == 4 { Some([vb[0], vb[1], vb[2], vb[3]]) } else { num(&a, "width").zip(num(&a, "height")).map(|(w, h)| [0.0, 0.0, w, h]) };
-                    a.retain(|(k, _)| k != "width" && k != "height");
-                    stack.push(a);
-                    continue;
-                }
-                "g" => { if !tag.ends_with('/') { a.push(("opacity".into(), (parent_opacity * num(&a, "opacity").unwrap_or(1.0)).to_string())); stack.push(a); } continue }
-                "path" => a.iter().rev().find(|(k, _)| k == "d").map(|(_, v)| v.clone()).unwrap_or_default(),
-                "circle" | "ellipse" => {
-                    let (cx, cy) = (g("cx"), g("cy"));
-                    let (rx, ry) = if name == "circle" { (g("r"), g("r")) } else { (g("rx"), g("ry")) };
-                    format!("M{} {}A{rx} {ry} 0 1 0 {} {}A{rx} {ry} 0 1 0 {} {}Z", cx - rx, cy, cx + rx, cy, cx - rx, cy)
-                }
-                "rect" => format!("M{} {}h{}v{}h{}Z", g("x"), g("y"), g("width"), g("height"), -g("width")),
-                "line" => format!("M{} {}L{} {}", g("x1"), g("y1"), g("x2"), g("y2")),
-                "polygon" | "polyline" => {
-                    let pts = a.iter().rev().find(|(k, _)| k == "points").map(|(_, v)| v.clone()).unwrap_or_default();
-                    format!("M{}{}", pts, if name == "polygon" { "Z" } else { "" })
-                }
-                _ => continue,
-            };
-            if d.trim().is_empty() { continue }
-            let alpha = parent_opacity * num(&a, "opacity").unwrap_or(1.0);
-            let get = |k: &str| a.iter().rev().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
-            let default_fill = if name == "line" || name == "polyline" { None } else { Some(Color::rgb(0, 0, 0)) };
-            let fill = get("fill").map_or(default_fill, |v| paint(v).flatten()).map(|c| c.alpha(alpha * num(&a, "fill-opacity").unwrap_or(1.0)));
-            let stroke = get("stroke").and_then(|v| paint(v).flatten()).map(|c| (c.alpha(alpha * num(&a, "stroke-opacity").unwrap_or(1.0)), num(&a, "stroke-width").unwrap_or(1.0)));
-            shapes.push((d, fill, stroke));
-        }
-        let view = view.filter(|v| v[2] > 0.0 && v[3] > 0.0)?;
-        (!shapes.is_empty()).then_some(SvgOutfit { view, shapes })
-    }
-
-    /// On the head, a little over the top: as wide as Pip (w·1.05), its height from the picture's shape.
-    fn draw(&self, c: &mut Canvas, w: f32, h: f32) -> Result<()> {
-        let [vx, vy, vw, vh] = self.view;
-        let ow = w * 1.05;
-        let (k, oh) = (ow / vw, ow * vh / vw);
-        c.with(Affine::translate(-ow / 2.0, -h / 2.0 - oh * 0.75).then(Affine::scale(k, k)).then(Affine::translate(-vx, -vy)), |c| {
-            for (d, fill, stroke) in &self.shapes {
-                let p = pebble_ui::svg::path(c.gfx, d)?;
-                if let Some(f) = fill { c.fill(&p, *f); }
-                if let Some((s, sw)) = stroke { c.stroke(&p, *s, *sw); }
-            }
-            Ok(())
-        })
-    }
-}
+pub use crate::svg::SvgOutfit;
 
 fn luminance(c: Color) -> f32 {
     let lin = |v: f32| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
@@ -454,16 +347,5 @@ mod tests {
         assert_eq!(colors("theme", "#ff0000", "", &tok).0, tok.color(&tok.pip_body));
     }
 
-    #[test]
-    fn reads_an_svg_outfit() {
-        let o = SvgOutfit::parse(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><g fill="#f00" opacity="0.5"><circle cx="5" cy="5" r="4"/><rect x="1" y="1" width="2" height="3" style="fill:none;stroke:#00f;stroke-width:2"/></g><path d="M0 0L4 4"/></svg>"##).unwrap();
-        assert_eq!(o.view, [0.0, 0.0, 40.0, 20.0]);
-        assert_eq!(o.shapes.len(), 3);
-        assert_eq!(o.shapes[0].1, Some(Color::rgb(255, 0, 0).alpha(0.5)));
-        assert_eq!(o.shapes[1].1, None);
-        assert_eq!(o.shapes[1].2, Some((Color::rgb(0, 0, 255).alpha(0.5), 2.0)));
-        assert_eq!(o.shapes[2].1, Some(Color::rgb(0, 0, 0)));
-        assert!(SvgOutfit::parse("<svg width='10' height='10'></svg>").is_none());
-    }
 
 }
