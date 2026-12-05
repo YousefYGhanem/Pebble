@@ -9,7 +9,8 @@ namespace Pebble.Native;
 //   selftest                         checks every capability, prints a JSON report
 static class Program
 {
-    public const string Version = "0.6.0";
+    // set from package.json by scripts/build-native.mjs (-p:Version)
+    public static readonly string Version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
     static async Task<int> Main(string[] args)
     {
