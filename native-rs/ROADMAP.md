@@ -91,7 +91,7 @@ Each milestone ends with tests passing, a live check on this PC, screenshots, an
 | **M3 Pip's page** | chat with every provider and streaming; instant answers (the whole `pebble-quick`); explain and summarize; Look at a window; read aloud (Windows voices and Piper natural voices); dictation | **native-v0.3.0** |
 | **M4 Connectors and PC** | all 11 connectors; the Widgets page, chips and live activities; the game strip (GPU, temperatures, Ctrl+Alt+G) and game mode; accessory batteries and their peeks; device, Caps Lock, keyboard, mute and network peeks; low disk warning; rest levels (away, games, battery) | **native-v0.4.0** |
 | **M5 Settings and Pip** | every Settings tab and its search; the welcome tour; themes and the theme editor; Pip's looks, outfits (including your own SVG), skins (embers, frost, vines) and achievements; shortcuts; Import from Pebble | **native-v0.5.0** |
-| **M6 The rest** | phone drop (QR, firewall, troubleshooting steps); the chat apps bridge (browser extension, Claude app); Fix in Word; diagnostics; the updater's UI; minimal island, positions, floating style, multi-monitor; confetti, hearts, waves and every remaining effect | **native-v0.6.0** (beta) |
+| **M6 The rest** | phone drop (QR, firewall, troubleshooting steps); the chat apps bridge (browser extension, Claude app); Fix in Word; diagnostics; Report a problem (added in Pebble after 0.5.3, see below); the updater's UI; minimal island, positions, floating style, multi-monitor; confetti, hearts, waves and every remaining effect | **native-v0.6.0** (beta) |
 | **M7 Ready** | parity audit against Pebble 0.5.3 (`PARITY.md`, every feature ticked); performance pass against the budgets; accessibility pass (Narrator, keyboard only, contrast themes); a week of daily use; fixes. Then Yousef decides: Native becomes Pebble, or stays experimental | **native-v1.0.0-rc** |
 | **Later** | Arabic and right to left (DirectWrite bidi, mirrored layouts, `ar.json`), other languages, the Microsoft Store (MSIX) and winget, code signing | — |
 
@@ -114,7 +114,15 @@ Each milestone ends with tests passing, a live check on this PC, screenshots, an
 
 - **GitHub:** pre-releases tagged `native-v0.N.0` with `PebbleNative-Setup-0.N.0.exe` and notes: what's in, what's missing, known issues.
 - **Website:** a "Pebble Native (experimental)" section with its own download button, the latest pre-release, a clear experimental badge, and the list of what isn't there yet. Updated with each release, in English for now.
-- **Feedback:** a GitHub issue label `native`, and a "Report a problem" link in Native's tray menu.
+- **Feedback:** a GitHub issue label `native`, and a "Report a problem" link in Native's tray menu (from M6, the full Report a problem section below).
+
+## Changes to Pebble after 0.5.3
+
+Pebble keeps getting new features while Native is built. Each one is added here, to the milestone it fits, with a row in `PARITY.md`. One that lands after its milestone is finished goes to `CHANGES-QUEUE.md` instead, to be done in the next milestone.
+
+| Change in Pebble | Milestone | What Native needs |
+| --- | --- | --- |
+| **Report a problem** (Settings → Advanced, and the tray) | M6 | Choose a kind (crash, slow or stutters, something doesn't work, other) and describe it. Optionally add the diagnostics and the last 60 log lines, with the user folder written as `~`. It opens GitHub's problem form (`.github/ISSUE_TEMPLATE/problem.yml`) filled in through the link, kept under 7,500 characters by dropping the oldest log lines. Nothing is sent from the app. Native's version says "Pebble Native x.y.z" and adds the `native` label. Also: a crashed window reloads by itself (at most once every 10 s); crashes, uncaught errors and a run that didn't end through Quit go in the log. |
 
 ## Risks
 

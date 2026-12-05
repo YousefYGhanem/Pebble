@@ -4,6 +4,8 @@ export interface TrayActions {
   toggleIsland(): void
   toggleTuck(): void
   openSettings(): void
+  /** Settings → Advanced → Report a problem */
+  reportProblem(): void
   /** the menu's words, in your language */
   t(key: string, vars?: Record<string, string | number>): string
   /** a downloaded update: its version, to offer "Restart to update" */
@@ -31,6 +33,7 @@ export function buildTray(a: TrayActions, icon: string) {
     ...a.switches.map(s => ({ label: s.label, type: 'checkbox' as const, checked: s.checked, click: s.click })),
     { type: 'separator' },
     { label: a.t('m.tray.settings'), click: a.openSettings },
+    { label: a.t('m.tray.report'), click: a.reportProblem },
     { label: a.t('m.tray.quit'), click: () => app.quit() }
   ]))
 }

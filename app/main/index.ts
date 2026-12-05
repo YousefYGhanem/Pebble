@@ -56,6 +56,7 @@ if (process.windowsStore) app.setPath('userData', path.join(app.getPath('home'),
 const userData = app.getPath('userData')
 const logFile = initLog(path.join(userData, 'logs'))
 const log = logger('app')
+const RUNNING = path.join(userData, 'running')
 
 // `Pebble.exe --quit`: ends the running Pebble (through its single-instance lock) and never starts one itself.
 if (process.argv.includes('--quit')) { app.requestSingleInstanceLock(); app.exit(0) }
@@ -100,6 +101,11 @@ if (captureDir) {
     app.exit(0)
   })
 } else if (!app.requestSingleInstanceLock()) app.exit(0)
+else {
+  // a run that doesn't end through Quit leaves this file behind: the log says so (for Settings → Report a problem)
+  if (fs.existsSync(RUNNING)) log.error('the last run did not quit normally (a crash, a killed process, or Windows shutting down)')
+  try { fs.writeFileSync(RUNNING, String(process.pid)) } catch {}
+}
 
 /** secrets on this PC, encrypted for your Windows account (DPAPI) */
 const vault = {
@@ -509,7 +515,7 @@ function refreshTray() {
   const u = updater.status
   const f = store.settings.features
   buildTray({
-    toggleIsland, toggleTuck, openSettings: () => settingsWin.open(), t: tr, tucked,
+    toggleIsland, toggleTuck, openSettings: () => settingsWin.open(), reportProblem: () => settingsWin.open(false, 'report'), t: tr, tucked,
     update: u.state === 'ready' ? { version: u.version, install: () => updater.install() } : undefined,
     switches: [
       { label: tr('m.tray.notifications'), checked: f.toasts, click: () => store.update({ features: { toasts: !f.toasts } }) },
@@ -783,11 +789,20 @@ app.on('second-instance', (_e, argv) => {
   if (arg === undefined) toggleIsland()
   else playScene(arg in SCENES ? (arg as Scene) : null)
 })
+app.on('child-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') log.error('process gone', d.type, d.reason, d.exitCode) })
+process.on('uncaughtExceptionMonitor', err => log.error('uncaught', err))
 app.on('window-all-closed', () => {}) // the island lives in the tray; only Quit ends Pebble
-app.on('will-quit', () => { hub.close(); drop.stop(); connectors.stopAll(); fullscreen.stop(); native.stop(); globalShortcut.unregisterAll() })
+app.on('will-quit', () => { fs.rmSync(RUNNING, { force: true }); hub.close(); drop.stop(); connectors.stopAll(); fullscreen.stop(); native.stop(); globalShortcut.unregisterAll() })
 
 app.on('web-contents-created', (_e, wc) => {
   wc.on('will-navigate', e => e.preventDefault())
+  // a crashed page (the island, Settings) comes back by itself, unless it crashes again within 10 s
+  let crashed = 0
+  wc.on('render-process-gone', (_e, d) => {
+    if (d.reason === 'clean-exit') return
+    log.error(`page crashed: ${wc.getURL().split('/').slice(-2).join('/')}`, d.reason, d.exitCode)
+    if (Date.now() - crashed > 10000 && !wc.isDestroyed()) { crashed = Date.now(); wc.reload() }
+  })
   wc.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) void shell.openExternal(url); return { action: 'deny' } })
 })
 

@@ -3,7 +3,7 @@
   // sends the whole view back after each change, so what you see is always what is saved.
   import { applyTheme } from '../theme'
   import { LANGUAGES, setLanguage, t, tOr } from '../i18n.svelte'
-  import { accelerator, inAppNotes, THEME_COLORS, type SettingsAction, type SettingsView } from '../../shared/settings-ui'
+  import { accelerator, inAppNotes, PROBLEM_KINDS, THEME_COLORS, type ProblemKind, type SettingsAction, type SettingsView } from '../../shared/settings-ui'
   import { CHIPS, DEFAULTS, PRAYER_METHODS, STRIP_ITEMS } from '../../shared/settings'
   import { WORDS } from '../../shared/i18n'
   import { SCENES, type Scene } from '../../shared/island'
@@ -22,7 +22,12 @@
   /** the natural voices' engine (an optional download) */
   const engine = $derived(v?.voiceEngine?.state ?? 'missing')
   window.settingsApi.onView(next => {
-    if (next.openTab && next.openTab.n !== tabAsked) { tabAsked = next.openTab.n; tab = next.openTab.tab }
+    if (next.openTab && next.openTab.n !== tabAsked) {
+      tabAsked = next.openTab.n
+      // 'report' (the tray's Report a problem…): the Advanced tab, at its section, ready to type
+      tab = next.openTab.tab === 'report' ? 'advanced' : next.openTab.tab
+      if (next.openTab.tab === 'report') setTimeout(() => { problemBox?.scrollIntoView({ block: 'center' }); problemBox?.focus() }, 60)
+    }
     v = next; applyTheme(next.theme); setLanguage(next.settings.general.language) })
   window.settingsApi.ready()
 
@@ -75,7 +80,7 @@
   const HOME: Record<string, Tab> = {
     general: 'general', update: 'general', notify: 'general', rest: 'general', island: 'island', size: 'island', chip: 'island',
     look: 'look', colors: 'look', motion: 'look', icon: 'look', pipLook: 'pip', pip: 'pip', agents: 'agents', terminals: 'agents',
-    chat: 'chat', apps: 'chat', quick: 'chat', strip: 'strip', extras: 'extras', guard: 'extras', well: 'day', prayer: 'day', connectors: 'connectors', advanced: 'advanced', diag: 'advanced'
+    chat: 'chat', apps: 'chat', quick: 'chat', strip: 'strip', extras: 'extras', guard: 'extras', well: 'day', prayer: 'day', connectors: 'connectors', advanced: 'advanced', diag: 'advanced', report: 'advanced'
   }
   /** words that are states, not settings (shown only sometimes: nothing to go to) */
   const NOT_FOUND = new Set(['colors.custom', 'colors.revert', 'connectors.on', 'connectors.off', 'connectors.attention', 'connectors.starting', 'general.taken', 'general.reset', 'size.reset', 'advanced.restartNow', 'advanced.historyCleared'])
@@ -144,6 +149,9 @@
     const m = v.chatModels
     if (!m || (m.provider !== v.settings.chat.provider && !m.loading)) act({ do: 'chat.models' })
   })
+  // Report a problem: what you write stays here until it opens on GitHub
+  let problem = $state({ kind: 'broken' as ProblemKind, text: '', diagnostics: true, log: true })
+  let problemBox = $state<HTMLTextAreaElement>()
   const diagnosis = $derived(v?.diagnostics && v.diagnostics !== 'running' ? v.diagnostics : null)
 </script>
 
@@ -634,10 +642,24 @@
             {#if diagnosis}<button onclick={() => act({ do: 'copyDiagnostics' })}>{t('diag.copy')}</button>{/if}
           </div>
         </section>
+        <h2>{t('report.title')} <span class="muted">· {t('report.hint')}</span></h2>
+        <section>
+          <div class="row"><span>{t('report.kind')}</span>
+            <div class="seg">
+              {#each PROBLEM_KINDS as k}
+                <button class:on={problem.kind === k} aria-pressed={problem.kind === k} onclick={() => (problem.kind = k)}>{t(`report.${k}`)}</button>
+              {/each}
+            </div></div>
+          <label class="col"><span>{t('report.what')}<small>{t('report.whatHint')}</small></span>
+            <textarea bind:this={problemBox} bind:value={problem.text} rows="4" maxlength="2000"></textarea></label>
+          <label class="row"><span>{t('report.diagnostics')}<small>{t('report.diagnosticsHint')}</small></span><input type="checkbox" class="switch" bind:checked={problem.diagnostics} /></label>
+          <label class="row"><span>{t('report.log')}<small>{t('report.logHint')}</small></span><input type="checkbox" class="switch" bind:checked={problem.log} /></label>
+          <div class="row"><span class="muted">{t('report.github')}</span>
+            <button class="go" disabled={!problem.text.trim() || v.diagnostics === 'running'} onclick={() => act({ do: 'report', ...problem })}>{t(v.diagnostics === 'running' && problem.diagnostics ? 'diag.running' : 'report.open')}</button></div>
+        </section>
         <section class="actions">
           <button onclick={() => act({ do: 'open', what: 'settings' })}>{t('advanced.settings')}</button>
           <button onclick={() => act({ do: 'open', what: 'log' })}>{t('advanced.log')}</button>
-          <button onclick={() => act({ do: 'open', what: 'bug' })}>{t('advanced.bug')}</button>
           <button onclick={clearHistory}>{clearing ? `${t('advanced.historyCleared')} · ${t('i.common.undo')}` : t('advanced.history')}</button>
         </section>
         <!-- apart from the everyday buttons, so a slip does not end Pebble -->
@@ -724,6 +746,8 @@
   .seg { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--text) 7%, transparent); }
   .seg button { background: none; padding: 6px 12px; }
   .seg button.on { background: var(--accent); color: var(--on-accent); }
+  button.go { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.go:disabled { opacity: 0.45; }
   .key { min-width: 180px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
   .key.rec { outline: 2px solid var(--accent); }
   .outfits { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0 4px; }

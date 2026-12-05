@@ -568,7 +568,8 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Advanced: Test mode scene picker and "Off (real sessions)" | M5 | todo | |
 | Advanced: port for agents (47911) with restart note | M5 | todo | `server.port` 1024–65535 |
 | Advanced: Edit settings.json, Open log, Clear history, Restart, Quit | M5 | todo | |
-| Advanced: Report a bug link | M5 | todo | |
+| Advanced: Report a problem (kind, description, diagnostics and recent log with the user folder hidden, GitHub problem form; tray item opens it) | M6 | todo | added after 0.5.3; see ROADMAP "Changes to Pebble after 0.5.3" |
+| Crashes: a crashed window reloads by itself; crashes and a run that didn't end through Quit go in the log | M6 | todo | added after 0.5.3 |
 | Advanced: Diagnostics (Check now, running state, Copy report) | M6 | todo | see App → Diagnostics |
 | What's new tab with the release notes, "latest" tag, every earlier release | M6 | todo | opens after an update |
 | Import from Pebble: settings, notes, to-dos, themes, outfits, history, once | M5 | todo | Native-only |
