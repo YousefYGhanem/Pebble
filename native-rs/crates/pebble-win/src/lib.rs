@@ -3,6 +3,7 @@
 pub mod process;
 pub mod toast;
 pub mod window;
+pub mod word;
 pub mod audio;
 pub mod idle;
 pub mod media;

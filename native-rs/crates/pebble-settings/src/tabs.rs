@@ -47,6 +47,18 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
                 ui.keys(Frame { x: f.x + f.w - 190.0, y: f.y, w: 190.0, h: 30.0 }, key, &label, &shown)?;
             }
             ui.end()?;
+            // updates
+            ui.h2(&t("update.title"), Some(&v.version))?;
+            ui.card()?;
+            ui.switch_row(&t("update.auto"), Some(&t("update.autoHint")), v.settings.general.updates, toggle("general.updates"))?;
+            let (state, version, percent, error) = &v.update;
+            let line = tv(&format!("update.{state}"), &[("version", version), ("percent", &percent.to_string()), ("error", error)]);
+            let button = match state.as_str() { "ready" => Some((t("update.install"), Act::InstallUpdate, false)), "off" => None,
+                busy => Some((t("update.check"), Act::CheckUpdate, busy == "checking" || busy == "downloading")) };
+            let bw = match &button { Some((l, _, _)) => ui.button_size(l)?, None => 0.0 };
+            let f = ui.row(&line, None, None, bw, 30.0)?;
+            if let Some((l, a, off)) = button { ui.button(f.x, f.y, &l, On::Act(a), state == "ready", off)?; }
+            ui.end()?;
             ui.link(&t("general.welcome"), On::Act(Act::Welcome))?;
             if !v.settings.general.tips_seen.is_empty() { ui.link(&t("general.tipsAgain"), On::Act(set("general.tipsSeen", json!([]))))?; }
 
@@ -288,6 +300,25 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             ui.switch_row(&t("quick.tools"), Some(&t("quick.toolsHint")), q.tools, toggle("quick.tools"))?;
             ui.switch_row(&t("quick.copyToAi"), Some(&t("quick.copyToAiHint")), q.copy_to_ai, toggle("quick.copyToAi"))?;
             ui.end()?;
+
+            // the chat apps: the browser extension (load it unpacked, paste the key) and the desktop apps (beta)
+            ui.h2(&t("apps.title"), Some(&t("apps.hint")))?;
+            ui.note(&t("apps.warning"))?;
+            ui.card()?;
+            let (folder, port) = &v.chat_ext;
+            ui.row(&t("apps.browser"), Some(&t("apps.browserHint")), None, 0.0, 0.0)?;
+            let (open, copy) = (t("apps.openFolder"), t("apps.copyKey"));
+            let f = ui.row(&t("apps.folder"), Some(folder), None, ui.button_size(&open)?, 30.0)?;
+            ui.button(f.x, f.y, &open, On::Act(Act::Open("extension")), false, false)?;
+            let f = ui.row(&t("apps.key"), Some(&tv("apps.port", &[("port", &port.to_string())])), None, ui.button_size(&copy)?, 30.0)?;
+            ui.button(f.x, f.y, &copy, On::Act(Act::CopyChatKey), false, false)?;
+            let desk = &v.settings.chat_apps.desktop;
+            for app in ["claude", "chatgpt"] {
+                let on = desk.iter().any(|d| d == app);
+                let next: Vec<&str> = desk.iter().map(String::as_str).filter(|d| *d != app).chain((!on).then_some(app)).collect();
+                ui.switch_row(&t(&format!("apps.{app}")), Some(&format!("{} · {}", t("apps.desktopHint"), t("apps.emptyOnly"))), on, set("chatApps.desktop", json!(next)))?;
+            }
+            ui.end()?;
         }
         Tab::Extras => {
             ui.h1(&t("tab.extras"), None)?;
@@ -374,6 +405,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             ui.note(&t("strip.fps"))?;
         }
         Tab::Connectors => connectors(ui, v)?,
+        Tab::WhatsNew => whats_new(ui, v)?,
         Tab::Advanced => {
             ui.h1(&t("tab.advanced"), None)?;
             ui.card()?;
@@ -393,6 +425,46 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             let w = ui.button_size(label)?;
             let f = ui.row("Bring over what you set up in Pebble", Some(hint), None, w, 30.0)?;
             ui.button(f.x, f.y, label, On::Act(Act::Import), !v.imported, !v.pebble_found)?;
+            ui.end()?;
+
+            // Diagnostics
+            ui.h2(&t("diag.title"), Some(&t("diag.hint")))?;
+            ui.card()?;
+            let run = t(if v.diag_running { "diag.running" } else { "diag.run" });
+            let (rw, cw) = (ui.button_size(&run)?, ui.button_size(&t("diag.copy"))?);
+            let f = ui.row(&t("diag.hint"), None, None, rw + 8.0 + cw, 30.0)?;
+            ui.button(f.x, f.y, &run, On::Act(Act::DiagRun), true, v.diag_running)?;
+            ui.button(f.x + rw + 8.0, f.y, &t("diag.copy"), On::Act(Act::DiagCopy), false, v.diag.is_none())?;
+            for (name, ok, detail) in v.diag.iter().flatten() {
+                let (mark, color) = match ok { Some(true) => ("✓", ui.pal.done), Some(false) => ("✗", ui.pal.error), None => ("·", ui.pal.muted) };
+                let f = ui.row(name, (!detail.is_empty()).then_some(detail.as_str()), None, 20.0, 20.0)?;
+                ui.text(mark, &ui.pal.font(1.1).semibold(), f.x + 4.0, f.y, 20.0, color)?;
+            }
+            ui.end()?;
+
+            // Report a problem
+            ui.h2(&t("report.title"), Some(&t("report.hint")))?;
+            ui.card()?;
+            let kind = ["crash", "slow", "broken", "other"].into_iter().find(|k| ui.st.local.contains(&format!("report:kind:{k}"))).unwrap_or("broken");
+            let kinds: Vec<(String, &str)> = ["crash", "slow", "broken", "other"].into_iter().map(|k| (t(&format!("report.{k}")), k)).collect();
+            let kw: f32 = kinds.iter().map(|(l, _)| ui.button_size(l).unwrap_or(60.0) + 6.0).sum();
+            let f = ui.row(&t("report.kind"), None, None, kw, 30.0)?;
+            let mut kx = f.x;
+            for (l, k) in kinds {
+                kx += ui.button(kx, f.y, &l, On::Local(format!("report:kind:{k}")), k == kind, false)? + 6.0;
+                if let Some(h) = ui.hits.last_mut() { h.role = pebble_ui::a11y::Role::RadioButton; h.toggled = Some(k == kind); }
+            }
+            let f = ui.col(&t("report.what"), Some(&t("report.whatHint")), 90.0)?;
+            ui.area(f, "report.what", &t("report.what"), "", |_| None)?;
+            ui.st.seen.remove("report.what"); // what you type stays: it isn't a setting
+            for (key, label, hint) in [("report:diag", "report.diagnostics", "report.diagnosticsHint"), ("report:log", "report.log", "report.logHint")] {
+                let on = ui.st.local.contains(key);
+                let f = ui.row(&t(label), Some(&t(hint)), None, Ui::SWITCH.0, Ui::SWITCH.1)?;
+                ui.switch_on(f, on, &t(label), On::Local(key.into()), false)?;
+            }
+            let ow = ui.button_size(&t("report.open"))?;
+            let f = ui.row(&t("report.github"), None, None, ow, 30.0)?;
+            ui.button(f.x, f.y, &t("report.open"), On::Local("report:open".into()), true, false)?;
             ui.end()?;
 
             let y = ui.y + 6.0;
@@ -545,6 +617,51 @@ fn pick(ui: &mut Ui, v: &View, c: &pebble_connectors::View, fl: &pebble_connecto
             ui.hit(r, On::Act(Act::ConnectorSet(c.id.clone(), fl.key.clone(), json!(x.path))), &format!("{} {}", x.label, x.value), pebble_ui::a11y::Role::ListItem)?;
             y += 30.0;
         }
+    }
+    Ok(())
+}
+
+/// The release notes that come with Pebble Native, newest first (add each release's file here).
+pub const NOTES: &[(&str, &str)] = &[
+    ("0.6.0", include_str!("../../../release-notes/0.6.0.md")),
+    ("0.5.0", include_str!("../../../release-notes/0.5.0.md")),
+    ("0.4.0", include_str!("../../../release-notes/0.4.0.md")),
+    ("0.3.0", include_str!("../../../release-notes/0.3.0.md")),
+    ("0.2.0", include_str!("../../../release-notes/0.2.0.md")),
+    ("0.1.0", include_str!("../../../release-notes/0.1.0.md")),
+];
+
+/// "0.5.0" → (0, 5, 0)
+fn ver(s: &str) -> (u32, u32, u32) {
+    let mut n = s.split_whitespace().next().unwrap_or("").trim_start_matches('v').split('.').map(|x| x.parse().unwrap_or(0));
+    (n.next().unwrap_or(0), n.next().unwrap_or(0), n.next().unwrap_or(0))
+}
+
+/// Notes up to the version running, a button per release, the chosen one's notes.
+fn whats_new(ui: &mut Ui, v: &View) -> Result<()> {
+    ui.h1(&t("tab.whatsnew"), None)?;
+    let now = ver(&v.version);
+    let releases: Vec<_> = NOTES.iter().filter(|(r, _)| v.version.is_empty() || ver(r) <= now).collect();
+    let chosen = releases.iter().position(|(r, _)| ui.st.local.contains(&format!("release:{r}"))).unwrap_or(0);
+    let mut x = ui.x;
+    for (i, (r, _)) in releases.iter().enumerate() {
+        let label = if i == 0 { format!("{r} · {}", t("whatsnew.latest")) } else { r.to_string() };
+        x += ui.button(x, ui.y, &label, On::Local(format!("release:{r}")), i == chosen, false)? + 6.0;
+        if let Some(h) = ui.hits.last_mut() { h.role = pebble_ui::a11y::Role::Tab; h.toggled = Some(i == chosen); }
+    }
+    ui.y += 46.0;
+    let Some((r, text)) = releases.get(chosen) else { return Ok(()) };
+    ui.h2(&format!("Pebble Native {r}"), None)?;
+    for line in text.lines() {
+        let plain = line.replace("**", "").replace('`', "");
+        let trimmed = plain.trim_start();
+        if trimmed.is_empty() { ui.y += 4.0; continue }
+        if let Some(h) = trimmed.strip_prefix("### ") { ui.h2(h, None)?; continue }
+        let (indent, body) = match trimmed.strip_prefix("- ") {
+            Some(b) => (12.0 + (plain.len() - trimmed.len()) as f32 * 6.0, format!("•  {b}")),
+            None => (4.0, trimmed.to_string()),
+        };
+        ui.y += ui.text(&body, &ui.pal.font(0.95).wrapped(), ui.x + indent, ui.y, ui.w - indent - 8.0, ui.pal.text)? + 5.0;
     }
     Ok(())
 }

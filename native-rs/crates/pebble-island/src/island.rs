@@ -125,6 +125,9 @@ pub struct Island {
     window_w: f32,
     now_ms: i64,
     t: f32,
+    particles: crate::particles::Particles,
+    /// where Pip was drawn last (x, y, size): hearts fly from there
+    pip_at: (f32, f32, f32),
 }
 
 impl Island {
@@ -138,7 +141,7 @@ impl Island {
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
             pip_done: 0, custom_outfits: vec![], day_start_ms: pebble_core::time::now_ms(),
             mouse: None, hover_since: None, left_at: None, focus: None, fields: HashMap::new(), picked: BTreeMap::new(), ask_shown: None, peek: None, dropping: false,
-            content_h: 0.0, hits: vec![], effects: vec![], window_w, now_ms: pebble_core::time::now_ms(), t: 0.0,
+            content_h: 0.0, hits: vec![], effects: vec![], window_w, now_ms: pebble_core::time::now_ms(), t: 0.0, particles: Default::default(), pip_at: (0.0, 0.0, 0.0),
         };
         i.retarget();
         i
@@ -158,6 +161,7 @@ impl Island {
 
     pub fn set_theme(&mut self, settings: Settings, theme: Theme) {
         self.pal = Pal::new(&theme);
+        self.window_w = window_width(&settings); // new sizes (Settings → Island): the app resizes the window to match
         self.settings = settings;
         self.theme = theme;
         self.retarget();
@@ -258,7 +262,10 @@ impl Island {
         for s in &sessions {
             if s.status == Status::Error { self.stopped_since.entry(s.id.clone()).or_insert(now_ms); } else { self.stopped_since.remove(&s.id); }
             let before = self.last_status.get(&s.id).copied();
-            if s.status == Status::Done && before.is_some_and(|b| b != Status::Done) { self.cheer(); }
+            if s.status == Status::Done && before.is_some_and(|b| b != Status::Done) {
+                self.cheer();
+                if s.started_at.is_some_and(|at| now_ms - at > 120_000) { self.confetti(); } // a long task
+            }
             if s.ask.is_some() && before != Some(Status::Question) { self.kick(); }
         }
         self.last_status = sessions.iter().map(|s| (s.id.clone(), s.status)).collect();
@@ -347,9 +354,15 @@ impl Island {
     /// Pip's progress: finished tasks and your own outfits (id, drawing).
     pub fn set_pip(&mut self, done: u32, custom: Vec<(String, pip::SvgOutfit)>) { self.pip_done = done; self.custom_outfits = custom; }
 
-    /// An achievement was earned: Pip loves it (hearts in his eyes) and jumps.
-    // shortcut: no confetti or flying hearts yet (no particles in Native); they come with the particles
-    pub fn celebrate(&mut self) { self.love(); self.kick(); }
+    /// An achievement was earned: confetti, and Pip loves it and jumps.
+    pub fn celebrate(&mut self) { self.confetti(); self.love(); self.kick(); }
+
+    /// Confetti falls out of the island (none with reduced motion).
+    pub fn confetti(&mut self) {
+        if self.reduced() { return }
+        let b = self.bounds();
+        self.particles.confetti(self.window_w / 2.0, b.y + b.h, 70);
+    }
 
     /// The outfit Pip wears now (pip.outfit, tasks done, today's date, your own outfits).
     fn outfit(&self) -> Option<String> {
@@ -361,7 +374,11 @@ impl Island {
 
     fn kick(&mut self) { if !self.reduced() { self.kick_at = Some(self.t); } }
     fn cheer(&mut self) { self.happy_at = self.t; self.kick(); }
-    fn love(&mut self) { self.loved_at = self.t; }
+    fn love(&mut self) {
+        self.loved_at = self.t;
+        let (x, y, size) = self.pip_at;
+        if !self.reduced() && size > 0.0 { self.particles.hearts(x, y + size); }
+    }
 
     pub fn take_effects(&mut self) -> Vec<Effect> { std::mem::take(&mut self.effects) }
 
@@ -387,6 +404,7 @@ impl Island {
             sp.step(dt, response / speed, 1.0);
         }
         if self.kick_at.is_some_and(|k| t - k > 1.2) { self.kick_at = None; }
+        self.particles.step(dt);
         self.tick(t);
     }
 
@@ -413,6 +431,7 @@ impl Island {
             || matches!(self.phase, Phase::Hello | Phase::Bye) || self.hover_since.is_some() || self.left_at.is_some() || self.peek.is_some()
             || (!self.reduced() && self.mood() == Mood::Dizzy)
             || self.press.is_some()
+            || self.particles.alive()
             // the sound wave moves with the music
             || (!self.reduced() && self.day.playing() && match self.mode() { Mode::Open => self.page_id == PageId::Music, Mode::Medium => self.line(&self.shown()) == Line::Music, _ => false })
     }
@@ -777,6 +796,11 @@ impl Island {
     // ---------- drawing ----------
 
     pub fn render(&mut self, c: &mut Canvas) -> Result<()> {
+        self.render_island(c)?;
+        self.particles.draw(c)
+    }
+
+    fn render_island(&mut self, c: &mut Canvas) -> Result<()> {
         let window_w = self.window_w;
         let pal = self.pal.clone();
         let mode = self.mode();
@@ -822,6 +846,7 @@ impl Island {
             let skin = skins::skin_for(f32::from(self.day.cpu), pebble_core::time::local(self.now_ms).0, skins::day_hours(self.now_ms, self.day_start_ms));
             c.layer(&path, 1.0, |c| skins::draw(c, b, notch, skin, pip_t))??;
         }
+        if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked { self.pip_at = (px, py, size); }
         c.layer(&path, 1.0, |c| -> Result<()> {
             if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked {
                 pip::draw(c, &PipLook {

@@ -230,14 +230,16 @@ impl<'a, 'b> Ui<'a, 'b> {
 
     // ---------- controls ----------
 
-    pub fn switch(&mut self, f: Frame, on: bool, label: &str, act: Act, disabled: bool) -> Result<()> {
+    pub fn switch(&mut self, f: Frame, on: bool, label: &str, act: Act, disabled: bool) -> Result<()> { self.switch_on(f, on, label, On::Act(act), disabled) }
+    /// A switch whose click is any `On` (a choice the window keeps itself).
+    pub fn switch_on(&mut self, f: Frame, on: bool, label: &str, click: On, disabled: bool) -> Result<()> {
         let (w, h) = (40.0, 22.0);
         let (x, y) = (f.x + f.w - w, f.y + (f.h - h) / 2.0);
         let a = if disabled { 0.4 } else { 1.0 };
         self.rect(x, y, w, h, h / 2.0, if on { self.pal.accent.alpha(a) } else { self.pal.s3.alpha(a) })?;
         let knob = if on { self.pal.on_accent } else { self.pal.text.mix(self.pal.bg, 0.2) };
         self.c.circle(if on { x + w - h / 2.0 } else { x + h / 2.0 }, y + h / 2.0, h / 2.0 - 3.0, knob.alpha(a));
-        let on_click = if disabled { On::Local(String::new()) } else { On::Act(act) };
+        let on_click = if disabled { On::Local(String::new()) } else { click };
         self.hit(Frame { x, y, w, h }, on_click, label, Role::Switch)?;
         let hit = self.last();
         hit.toggled = Some(on);

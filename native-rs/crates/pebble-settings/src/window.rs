@@ -458,6 +458,15 @@ impl Inner {
             if self.clearing.take().is_none() { self.clearing = Some(Instant::now()); self.st.local.insert("clearing".into()); } else { self.st.local.remove("clearing"); }
             return;
         }
+        if let Some(kind) = k.strip_prefix("report:kind:") { self.st.local.retain(|x| !x.starts_with("report:kind:")); self.st.local.insert(format!("report:kind:{kind}")); return }
+        if k == "report:open" {
+            let kind = ["crash", "slow", "broken", "other"].into_iter().find(|x| self.st.local.contains(&format!("report:kind:{x}"))).unwrap_or("broken");
+            let text = self.st.fields.get("report.what").map(|f| f.edit.text.clone()).unwrap_or_default();
+            let (d, l) = (self.st.local.contains("report:diag"), self.st.local.contains("report:log"));
+            return self.act(Act::Report(kind.into(), text, d, l));
+        }
+        // one release's notes at a time
+        if k.starts_with("release:") { self.st.local.retain(|x| !x.starts_with("release:")); self.st.local.insert(k.to_string()); return }
         if !self.st.local.remove(k) { self.st.local.insert(k.to_string()); }
     }
 

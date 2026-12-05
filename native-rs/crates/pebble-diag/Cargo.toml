@@ -1,0 +1,22 @@
+[package]
+name = "pebble-diag"
+description = "Pebble Native: diagnostics, the self-test, Report a problem and crash bookkeeping"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pebble-core.workspace = true
+regex.workspace = true
+windows = { workspace = true, features = [
+  "Win32_Foundation", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints", "Win32_UI_Accessibility", "Wdk_System_SystemServices",
+  "Foundation", "Foundation_Collections", "Globalization", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "UI_Notifications", "Media_Control", "Media_Ocr", "Media_SpeechSynthesis", "Devices_Radios",
+] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3"

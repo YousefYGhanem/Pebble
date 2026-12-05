@@ -15,16 +15,16 @@ mod window;
 pub use window::{Kind, Window, shot, shot_tour};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Tab { #[default] General, Island, Look, Pip, Agents, Chat, Extras, Day, Strip, Connectors, Advanced }
+pub enum Tab { #[default] General, Island, Look, Pip, Agents, Chat, Extras, Day, Strip, Connectors, Advanced, WhatsNew }
 
 impl Tab {
-    pub const ALL: [Tab; 11] = [Tab::General, Tab::Island, Tab::Look, Tab::Pip, Tab::Agents, Tab::Chat, Tab::Extras, Tab::Day, Tab::Strip, Tab::Connectors, Tab::Advanced];
+    pub const ALL: [Tab; 12] = [Tab::General, Tab::Island, Tab::Look, Tab::Pip, Tab::Agents, Tab::Chat, Tab::Extras, Tab::Day, Tab::Strip, Tab::Connectors, Tab::Advanced, Tab::WhatsNew];
     /// its i18n key (`tab.{key}`) and the name `--settings=<tab>` and the island use
     pub fn key(self) -> &'static str {
         match self {
             Tab::General => "general", Tab::Island => "island", Tab::Look => "look", Tab::Pip => "pip", Tab::Agents => "agents",
             Tab::Chat => "chat", Tab::Extras => "extras", Tab::Day => "day", Tab::Strip => "strip", Tab::Connectors => "connectors",
-            Tab::Advanced => "advanced",
+            Tab::Advanced => "advanced", Tab::WhatsNew => "whatsnew",
         }
     }
     pub fn from_key(k: &str) -> Option<Tab> { Tab::ALL.into_iter().find(|t| t.key() == k) }
@@ -76,6 +76,13 @@ pub struct View {
     pub imported: bool,
     /// the port the server listens on now (a changed `server.port` waits for a restart)
     pub port_now: i64,
+    /// the updater: (state key of `update.*`, version, percent, error)
+    pub update: (String, String, u32, String),
+    /// Diagnostics: (name, ok or a note, detail), once checked; and whether a check runs
+    pub diag: Option<Vec<(String, Option<bool>, String)>>,
+    pub diag_running: bool,
+    /// the chat apps' browser extension: (its folder, the bridge's port)
+    pub chat_ext: (String, u16),
 }
 
 impl Default for View {
@@ -84,7 +91,7 @@ impl Default for View {
             settings: Settings::default(), theme: pebble_core::theme::built_in("default").expect("built in"), themes: vec![], version: String::new(),
             error: None, agents: vec![], terminals: vec![], connectors: vec![], chip_widgets: vec![], chat_keys: vec![], chat_models: None,
             voice_engine: String::new(), pick: None, displays: vec![], shortcuts_taken: vec![], pip: PipView::default(), pebble_found: false,
-            imported: false, port_now: 47911,
+            imported: false, port_now: 47911, update: ("off".into(), String::new(), 0, String::new()), diag: None, diag_running: false, chat_ext: (String::new(), 47931),
         }
     }
 }
@@ -104,6 +111,8 @@ pub enum Act {
     ConnectorPick(String, String),
     ConnectorPickClose,
     CopyWebhook(String),
+    /// the chat apps' pairing key
+    CopyChatKey,
     /// (provider, key; "" removes it)
     ChatKey(String, String),
     ChatModels,
@@ -118,6 +127,12 @@ pub enum Act {
     Import,
     Restart,
     Quit,
+    CheckUpdate,
+    InstallUpdate,
+    DiagRun,
+    DiagCopy,
+    /// Report a problem: (kind "crash" | "slow" | "broken" | "other", what happened, add the diagnostics, add the log)
+    Report(String, String, bool, bool),
 }
 
 /// `set("island.style", "notch")` → `{"island": {"style": "notch"}}`

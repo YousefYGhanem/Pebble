@@ -5,7 +5,7 @@ use crate::{Tab, View, t_or, tv};
 /// which section a word lives in, by its key's first part
 fn home(prefix: &str) -> Option<Tab> {
     Some(match prefix {
-        "general" | "notify" => Tab::General,
+        "general" | "notify" | "update" => Tab::General,
         "island" | "size" | "chip" => Tab::Island,
         "look" | "colors" | "motion" | "icon" => Tab::Look,
         "pipLook" | "pip" => Tab::Pip,

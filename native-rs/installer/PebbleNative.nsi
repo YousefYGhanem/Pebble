@@ -50,6 +50,10 @@ Section "Pebble Native"
   SetOutPath "$INSTDIR"
   File "..\target\release\${APP_EXE}"
   File "/oname=icon.ico" "..\..\build\icons\lavender.ico"
+  ; the chat apps' browser extension, loaded unpacked from here (Settings -> Pip's chat -> Open folder)
+  SetOutPath "$INSTDIR\extension"
+  File "..\..\extensions\chat\*.*"
+  SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   CreateShortcut "$SMPROGRAMS\Pebble Native.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\icon.ico"
@@ -80,6 +84,7 @@ Section "Uninstall"
   !insertmacro QuitRunning
   Delete "$INSTDIR\${APP_EXE}"
   Delete "$INSTDIR\icon.ico"
+  RMDir /r "$INSTDIR\extension"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\Pebble Native.lnk"

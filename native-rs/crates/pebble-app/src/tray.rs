@@ -68,7 +68,7 @@ pub fn menu(hwnd: HWND, update: Option<&str>) {
         let Ok(m) = CreatePopupMenu() else { return };
         let open = wide(t("m.tray.open", &[]));
         let settings = wide(t("m.tray.settings", &[]));
-        let issue = wide("Report a problem…".into()); // shortcut: English only until the Native strings join en.json in M5
+        let issue = wide(t("m.tray.report", &[]));
         let quit = wide(t("m.tray.quit", &[]));
         let restart = wide(t("m.tray.update", &[("version", update.unwrap_or_default())]));
         if update.is_some() {

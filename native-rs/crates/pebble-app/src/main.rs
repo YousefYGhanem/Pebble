@@ -11,6 +11,7 @@
 //   PebbleNative.exe --version
 #![windows_subsystem = "windows"]
 mod agents;
+mod chatapps;
 mod clipboard;
 mod connectors;
 mod day;
@@ -21,7 +22,10 @@ mod icon;
 mod instance;
 mod pc;
 mod pip;
+mod screens;
+mod phone;
 mod settings;
+mod updates;
 mod talk;
 mod tray;
 
@@ -36,12 +40,10 @@ use pebble_ui::layered::Layered;
 use std::cell::RefCell;
 use std::time::Instant;
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 use windows::Win32::UI::HiDpi::*;
-use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Result, w};
 
@@ -70,38 +72,11 @@ const WELCOME: usize = 100;
 const WM_A11Y: u32 = WM_APP + 4;
 /// an update is downloaded and verified (the updater thread)
 const WM_UPDATE: u32 = WM_APP + 5;
-/// how often to look for updates
-const UPDATE_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 3600);
-
-/// The downloaded, verified update waiting for a restart: (version, installer).
-static UPDATE: std::sync::Mutex<Option<(String, std::path::PathBuf)>> = std::sync::Mutex::new(None);
-
 /// An installed copy (the installer puts it in %LOCALAPPDATA%\Programs\Pebble Native) updates itself; a build run
 /// from the source tree doesn't.
 pub fn installed() -> bool {
     let exe = std::env::current_exe().unwrap_or_default();
     std::env::var_os("LOCALAPPDATA").is_some_and(|l| exe.starts_with(std::path::Path::new(&l).join("Programs").join("Pebble Native")))
-}
-
-/// Looks for a newer pre-release now and then; downloads and verifies it, then tells the window.
-fn watch_updates(hwnd_bits: usize) {
-    let _ = std::thread::Builder::new().name("updates".into()).spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_secs(10)); // let the app settle first
-        match pebble_update::latest(VERSION) {
-            Ok(Some(r)) => match pebble_update::download(&r, &std::env::temp_dir().join("PebbleNative-update"), |_, _| {}) {
-                Ok(installer) => {
-                    info!("update", "{} downloaded and verified", r.version);
-                    *UPDATE.lock().unwrap() = Some((r.version, installer));
-                    unsafe { let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_UPDATE, WPARAM(0), LPARAM(0)); }
-                    return;
-                }
-                Err(e) => warn!("update", "{} not installed: {e}", r.version),
-            },
-            Ok(None) => {}
-            Err(e) => warn!("update", "could not check: {e}"),
-        }
-        std::thread::sleep(UPDATE_EVERY);
-    });
 }
 
 struct App {
@@ -128,6 +103,8 @@ struct App {
     connectors: std::sync::Arc<pebble_connectors::Host>,
     pip: pip::Pip,
     prefs: settings::Prefs,
+    phone: phone::Phone,
+    chat: pebble_chatapps::Bridge,
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -159,6 +136,7 @@ impl App {
         self.effects();
         self.day_watch();
         self.tour_watch();
+        self.phone_watch();
         self.kick();
         self.a11y.update(&self.island.a11y(), self.island.a11y_focus(), self.scale);
         unsafe {
@@ -222,9 +200,11 @@ impl App {
 
     fn reload(&mut self) {
         self.store.load();
-        // shortcut: a new island width (Settings → Island) needs a restart; the window keeps its first size
         self.island.set_theme(self.store.settings.clone(), self.store.theme.clone());
+        self.place();
+        updates::set_on(self.store.settings.general.updates);
         self.agents.apply(&self.store.settings);
+        self.chat.follow_desktop(&self.store.settings.chat_apps.desktop);
         self.bind_shortcuts();
         self.connectors_context();
         self.push_day();
@@ -232,8 +212,20 @@ impl App {
         self.changed();
     }
 
+    /// The island window on its screen, at its position, as wide as its sizes need (after a change or a new screen).
+    fn place(&mut self) {
+        let (pos, scale, w, h) = screens::placement(&self.store.settings, view::window_width(&self.store.settings), view::WINDOW_HEIGHT);
+        if (pos.x, pos.y, w, h, scale) == (self.win.pos.x, self.win.pos.y, self.win.surface.width, self.win.surface.height, self.scale) { return }
+        self.scale = scale;
+        if let Err(e) = self.win.resize(&self.gfx, pos, w, h) { warn!("island", "could not resize: {e}"); }
+        self.present();
+    }
+
     fn quit(&mut self) {
         for w in [self.prefs.win.take(), self.prefs.welcome.take(), self.prefs.gallery.take()].into_iter().flatten() { w.close(); }
+        self.phone_stop();
+        self.chat.stop_listening();
+        pebble_diag::crash::clean_exit(&store::data_dir());
         self.island.bye();
         self.changed();
     }
@@ -241,21 +233,6 @@ impl App {
     /// The mouse position in app px.
     fn point(&self, lp: LPARAM) -> (f32, f32) {
         ((lp.0 & 0xffff) as i16 as f32 / self.scale, ((lp.0 >> 16) & 0xffff) as i16 as f32 / self.scale)
-    }
-}
-
-/// Where the island window goes: the top centre of the main screen, and that screen's scale.
-fn placement(width_app: f32) -> (POINT, f32, u32, u32) {
-    unsafe {
-        let mon = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
-        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let _ = GetMonitorInfoW(mon, &mut mi);
-        let (mut dx, mut dy) = (96, 96);
-        let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
-        let s = dx as f32 / 96.0;
-        let (w, h) = ((width_app * s).round() as u32, (view::WINDOW_HEIGHT * s).round() as u32);
-        let r = mi.rcMonitor;
-        (POINT { x: r.left + (r.right - r.left - w as i32) / 2, y: r.top }, s, w, h)
     }
 }
 
@@ -363,23 +340,28 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             // clicked elsewhere: the field lets go of the keyboard
             WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => { app.prev_fg = None; app.island.field_cancel(); app.changed(); }
             WM_SETTINGS => app.reload(),
-            WM_UPDATE => if let Some((v, _)) = UPDATE.lock().unwrap().as_ref() {
-                tray::notice(hwnd, "Pebble Native", &pebble_core::t("m.tray.update", &[("version", v)]));
-            },
+            WM_UPDATE => {
+                if let (1, Some(v)) = (wp.0, updates::ready()) {
+                    tray::notice(hwnd, "Pebble Native", &pebble_core::t("m.tray.update", &[("version", &v)]));
+                    app.island.show_peek(pebble_island::island::Peek { icon: "download", title: pebble_core::t("i.peek.updateTitle", &[("version", &v)]), sub: pebble_core::t("i.peek.updateSub", &[]), value: String::new(), ring: 0.0, warn: false });
+                    app.push_day();
+                }
+                app.settings_push();
+                app.changed();
+            }
             tray::WM_TRAY => match (lp.0 & 0xffff) as u32 {
                 WM_LBUTTONUP => app.toggle(),
-                WM_CONTEXTMENU | WM_RBUTTONUP => tray::menu(hwnd, UPDATE.lock().unwrap().as_ref().map(|u| u.0.as_str())),
+                WM_CONTEXTMENU | WM_RBUTTONUP => tray::menu(hwnd, updates::ready().as_deref()),
                 _ => {}
             },
             WM_COMMAND => match wp.0 & 0xffff {
                 tray::OPEN => app.toggle(),
                 tray::SETTINGS => app.settings_open(None),
-                tray::ISSUE => unsafe {
-                    ShellExecuteW(None, w!("open"), w!("https://github.com/YousefYGhanem/Pebble/issues/new?labels=native"), None, None, SW_SHOWNORMAL);
-                },
+                // as Electron: Settings → Advanced, where Report a problem fills in the issue
+                tray::ISSUE => app.settings_open(Some(pebble_settings::Tab::Advanced)),
                 tray::QUIT => app.quit(),
                 tray::UPDATE => {
-                    if let Some((_, installer)) = UPDATE.lock().unwrap().take() {
+                    if let Some(installer) = updates::take_installer() {
                         match pebble_update::install_on_quit(&installer) {
                             Ok(()) => app.quit(),
                             Err(e) => warn!("update", "could not start the installer: {e}"),
@@ -389,10 +371,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 _ => {}
             },
             WM_DISPLAYCHANGE | WM_DPICHANGED => {
-                let (pos, scale, w, h) = placement(view::window_width(&app.island.settings));
-                app.scale = scale;
-                if let Err(e) = app.win.resize(&app.gfx, pos, w, h) { warn!("island", "could not resize: {e}"); }
-                app.present();
+                app.place();
             }
             // the keyboard, while a field in the island has it (typing, emoji, IMEs), else Tab / Enter / Esc
             _ => {
@@ -548,6 +527,10 @@ Change the test, not the timer.".into(), look: None },
             ("chat", Chat { messages: vec![], look: None, ..talk.clone() }),
             ("chat-talk", talk.clone()),
             ("chat-instant", Chat { messages: vec![], look: None, instant: Some(Quick::Answer { text: "12".into(), sub: "15% of 80".into(), swatch: None, copied: false }), set_box: Some((1, "15% of 80".into())), ..talk.clone() }),
+            ("chat-word", Chat { look: Some(("Essay.docx - Word".into(), "WINWORD.EXE".into())), word: Some(pebble_island::chat::Word { doc: "Essay.docx".into(), fixes: vec![
+                pebble_island::chat::WordFix { find: "Teh cat".into(), replace: "The cat".into(), why: "spelling".into(), on: true },
+                pebble_island::chat::WordFix { find: "It were happy".into(), replace: "It was happy".into(), why: "grammar".into(), on: false },
+            ], ..Default::default() }), ..talk.clone() }),
             ("chat-key", Chat { ready: false, provider: "Anthropic API".into(), messages: vec![], ..talk.clone() }),
         ];
         for (name, chat) in chats {
@@ -602,7 +585,7 @@ Change the test, not the timer.".into(), look: None },
         }
     }
     // Settings' sections, the welcome tour and the gallery (default theme, 1x)
-    let view = pebble_settings::View { version: format!("{VERSION} (experimental)"), ..Default::default() };
+    let view = pebble_settings::View { version: format!("{VERSION} (beta)"), ..Default::default() };
     for tab in pebble_settings::Tab::ALL { pebble_settings::shot(view.clone(), tab, 960.0, 1400.0, 1.0, "", &[], &dir.join(format!("settings-{}.png", tab.key())))?; }
     for step in 0..pebble_settings::tour::STEPS { pebble_settings::shot_tour(view.clone(), pebble_settings::Kind::Welcome, step, 580.0, 620.0, 1.0, &dir.join(format!("welcome-{step}.png")))?; }
     pebble_settings::shot_tour(view, pebble_settings::Kind::Gallery, 0, 900.0, 1400.0, 1.0, &dir.join("gallery.png"))
@@ -648,6 +631,8 @@ fn main() -> Result<()> {
     let dir = store::data_dir();
     pebble_core::log::init(&dir.join("logs"));
     info!("app", "Pebble Native {VERSION} starting");
+    pebble_diag::crash::install_panic_hook();
+    if pebble_diag::crash::run_marker(&dir) { warn!("app", "the last run didn't end through Quit"); }
     let store = Store::open(&dir).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
 
     unsafe {
@@ -662,15 +647,15 @@ fn main() -> Result<()> {
     }
     guard::register();
     let gfx = Gfx::new()?;
-    let (pos, scale, w, h) = placement(view::window_width(&store.settings));
+    let (pos, scale, w, h) = screens::placement(&store.settings, view::window_width(&store.settings), view::WINDOW_HEIGHT);
     let win = Layered::new(&gfx, instance::CLASS, w!("Pebble Native"), pos, w, h)?;
     let hwnd = win.hwnd;
-    tray::add(hwnd, &store.settings.general.icon, "Pebble Native (experimental)");
+    tray::add(hwnd, &store.settings.general.icon, "Pebble Native (beta)");
     if instance::electron_pebble_runs() {
         tray::notice(hwnd, "Pebble is running too", "Pebble Native and Pebble both sit at the top of the screen. Quit one of them from its tray icon.");
     }
     let hwnd_bits = hwnd.0 as usize; // HWND isn't Send; the watcher only posts to it
-    if store.settings.general.updates && installed() { watch_updates(hwnd_bits); }
+    updates::start(hwnd, WM_UPDATE, installed(), store.settings.general.updates, VERSION);
     store.watch(move || unsafe { let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_SETTINGS, WPARAM(0), LPARAM(0)); });
 
     let island = Island::new(store.settings.clone(), store.theme.clone(), w as f32 / scale);
@@ -681,7 +666,8 @@ fn main() -> Result<()> {
     let seed = (Instant::now().elapsed().as_nanos() as u32) ^ std::process::id().wrapping_mul(2_654_435_761) | 1;
     APP.with(|cell| {
         let today = day::Today::start(&dir);
-        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default() };
+        let chat = chatapps::start(&dir, &store.settings.chat_apps.desktop);
+        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default(), phone: phone::Phone::default(), chat };
         app.prefs.port = app.agents.install().port as i64;
         // Start with Windows follows what is saved (the installer or another copy may have changed the Run key)
         if pebble_win::startup::is_on() != app.store.settings.general.start_with_windows && let Err(e) = pebble_win::startup::set(app.store.settings.general.start_with_windows) {
@@ -698,6 +684,7 @@ fn main() -> Result<()> {
         app.kick();
         if settings_arg.is_some() { app.settings_open(settings_tab); }
         if welcome_arg || !app.store.settings.general.welcomed { app.welcome_open(); }
+        app.whats_new_after_update();
         *cell.borrow_mut() = Some(app);
     });
 

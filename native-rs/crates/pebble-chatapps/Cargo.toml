@@ -1,0 +1,18 @@
+[package]
+name = "pebble-chatapps"
+description = "Pebble Native: chat apps bridge (the browser extension's server, the Claude and ChatGPT desktop apps through UI Automation)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pebble-core.workspace = true
+pebble-state.workspace = true
+pebble-win.workspace = true
+serde_json.workspace = true
+windows = { workspace = true, features = [
+  "Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging",
+] }
+
+[lints]
+workspace = true
