@@ -26,7 +26,7 @@ pub const WM_MSG: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 6;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[allow(clippy::large_enum_variant)] // a few a second, as the hub's own Event
-pub enum Msg { Hub(Event), Expand(Option<String>), Poll(Poll), Day(crate::day::Sys), Talk(crate::talk::Ev), Pc(crate::pc::Ev), Connectors, Outfits, Prefs(crate::settings::PrefsMsg) }
+pub enum Msg { Hub(Event), Expand(Option<String>), Poll(Poll), Day(crate::day::Sys), Talk(crate::talk::Ev), Pc(crate::pc::Ev), Connectors, Outfits, Prefs(crate::settings::PrefsMsg), Phone(crate::phone::Ev), ChatApps(pebble_chatapps::Event) }
 #[derive(Clone, Copy)]
 pub enum Poll { Claude, Codex }
 
@@ -145,7 +145,7 @@ impl Agents {
     }
 }
 
-fn agent_name(s: &Session) -> String {
+pub(crate) fn agent_name(s: &Session) -> String {
     let base = if s.agent == Agent::Cli { s.project.clone() } else { s.agent.name().to_string() };
     match &s.provider { Some(p) => format!("{base} ({p})"), None => base }
 }
@@ -166,7 +166,9 @@ impl App {
 
     pub fn push_state(&mut self) {
         let Some(h) = &self.agents.hub else { return };
-        self.island.set_state(h.sessions(), h.usage(), self.agents.history.clone(), pebble_core::time::now_ms());
+        let mut sessions = h.sessions();
+        sessions.extend(self.chat.sessions());
+        self.island.set_state(sessions, h.usage(), self.agents.history.clone(), pebble_core::time::now_ms());
     }
 
     /// A Windows notification; a click opens the island on that session. kind: which Settings → Notifications switch.
@@ -263,6 +265,8 @@ impl App {
             Msg::Pc(e) => self.pc_msg(e),
             Msg::Connectors => self.connectors_msg(),
             Msg::Outfits => { self.push_pip(); self.settings_push(); }
+            Msg::Phone(e) => self.phone_msg(e),
+            Msg::ChatApps(e) => self.chat_msg(e),
             Msg::Prefs(m) => self.settings_msg(m),
         }
     }
@@ -334,6 +338,7 @@ impl App {
 
     /// What the island asked for (answers, replies, jumps); keyboard effects stay with the window.
     pub fn agent_effect(&mut self, e: Effect) {
+        if let Effect::Reply(id, text) = &e && pebble_chatapps::is_chat(id) { return self.chat_reply(id, text) }
         let Some(h) = self.agents.hub.clone() else { return };
         match e {
             Effect::Answer(id, a) => if !h.answer(&id, &a) { info!("agents", "that question was already answered elsewhere") },

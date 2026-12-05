@@ -58,10 +58,10 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Medium line: a peek shows an icon in a ring, a title, a short line and a value | M4 | done | gone after 3 s; tones ok, warn, info; keyboard language peek seen live |
 | Medium line is held in place while pointing at a reminder, a peek or a meeting's Join | M2 | wip | so its buttons are easy to hit |
 | Split pill: a small pill left of the island runs while an agent works and music plays | M1 | todo | 36 wide; running line, ticks when done; no split pill yet |
-| Minimal "compact" mode: only signs (a mark, the cover, Pip), no words, max 200 wide | M6 | todo | `island.compact` |
-| Position along the top: left, middle or right (as far as it still opens on screen) | M6 | todo | `island.position` |
-| Choose the screen (main or a display) | M6 | todo | `island.display`; follows display added or removed |
-| Multi-monitor and per-monitor DPI placement | M6 | todo | |
+| Minimal "compact" mode: only signs (a mark, the cover, Pip), no words, max 200 wide | M6 | wip | built; not checked live yet (`island.compact`) |
+| Position along the top: left, middle or right (as far as it still opens on screen) | M6 | wip | built; not checked live yet (`island.position`) |
+| Choose the screen (main or a display) | M6 | wip | built; not checked live yet (`island.display`; follows display added or removed) |
+| Multi-monitor and per-monitor DPI placement | M6 | wip | built; not checked live yet |
 | See-through slider 0–60 | M1 | wip | `island.seeThrough` |
 | Hello: a dot comes out of the top edge, springs open, the eyes grow from a line, a wobble | M1 | wip | about 1.1 s; island.rs `step` |
 | Goodbye: the eyes close, the island shrinks back into the edge, then the app ends | M1 | done | also a test scene; no test scene yet |
@@ -109,8 +109,8 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Mood: asks you (alert) when an agent needs you | M1 | wip | |
 | Mood: sad when a session stopped with an error | M1 | wip | |
 | Mood: worried (alert) for about 4 s when a CLI passes 80% or 95% | M1 | wip | island.rs `worry` |
-| Mood: happy plus confetti when a task finishes (confetti after tasks over 2 minutes) | M1 | wip | also after a focus round or when you return; no confetti yet |
-| Mood: love plus hearts when you answer or reply from the island | M1 | wip | not for Deny; no hearts flying yet, Pip's eyes turn to hearts |
+| Mood: happy plus confetti when a task finishes (confetti after tasks over 2 minutes) | M1 | wip | confetti falls from the island after tasks over 2 minutes; built; not checked live yet |
+| Mood: love plus hearts when you answer or reply from the island | M1 | wip | hearts fly when you answer or reply; built; not checked live yet |
 | Mood: curious, eyes follow the mouse, when you point at the island | M1 | wip | `pip.followMouse` |
 | Mood: dancing while music plays on the PC | M2 | todo | |
 | Mood: sleepy after no mouse or keyboard for `sleepAfterMinutes` (default 10, 1–240) | M1 | todo | he wakes happy when you return; mood is drawn but nothing sets it yet (no idle check) |
@@ -129,7 +129,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Pip's look: theme colours, lavender, cream, graphite, or custom body and visor | M5 | done | `pip.look`, `body`, `visor`; pip.rs `colors` |
 | Pip's name (1–24 characters) used in all strings | M5 | done | `{pip}`, `{name}` filled from `pip.name` wherever Native shows his name (chat, quick page, toasts, screen reader) |
 | Tasks counter "N tasks done together" | M5 | wip | counted in pip.json (Electron's shape) for agent tasks with a prompt; shown by Settings (`pip::progress`) |
-| Achievements: First task, 10, 25, 50, 100 tasks, Night owl, Quick one, Marathon | M5 | wip | a toast (`features.notify.extras`) and Pip's love mood with a jump; no confetti or flying hearts yet (no particles in Native) |
+| Achievements: First task, 10, 25, 50, 100 tasks, Night owl, Quick one, Marathon | M5 | wip | with confetti and hearts; built; not checked live yet |
 | Pip gallery window shows every mood and outfit large | M5 | done | replaces the localhost dev page; shots checked; live check pending |
 | Pip's pet-style app icons: lavender, cream, graphite | M5 | done | pebble-app/src/icon.rs, app.rc 111-113; `general.icon` changes the tray and windows; shots checked; live check pending |
 
@@ -220,7 +220,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Large clock and long date | M2 | done | |
 | Wi-Fi and Bluetooth switches; right-click opens Windows' own lists | M2 | wip | |
 | Settings gear on Home | M2 | done | the gear opens Settings (M5) |
-| "Update to {version}" button when an update is ready | M6 | todo | |
+| "Update to {version}" button when an update is ready | M6 | wip | built; not checked live yet |
 | Tile per page: Agents (working count, or all done, or quiet) | M2 | done | |
 | Tile: Music (cover, title, artist) with its own play and pause button | M2 | wip | "Nothing playing" otherwise |
 | Tile: Focus (time left, paused, or "Start a timer") | M2 | done | |
@@ -270,7 +270,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Empty drop zone "Drop files here" with its hint | M2 | wip | |
 | Snip: Windows' snipping overlay; the snip lands on the shelf (Pictures\Pebble) | M2 | wip | |
 | Snip: the text OCR reads goes to the clipboard list | M2 | wip | Windows OCR |
-| Phone button on the Files page | M6 | todo | see "Phone drop" |
+| Phone button on the Files page | M6 | wip | built; not checked live yet (see "Phone drop") |
 
 ---
 
@@ -407,7 +407,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Instant answer row shows the result; Enter copies it | M3 | wip | the row shows live; Enter copying not yet checked live |
 | Anything else goes to Pip as a message | M3 | wip | |
 | Instant: Arabic phrases (for example the Arabic words for timer, explain, summarize, ask, colour) | Later | todo | with Arabic |
-| Fix in Word | M6 | todo | see "Fix in Word" |
+| Fix in Word | M6 | wip | built; not checked live yet (see "Fix in Word") |
 
 ---
 
@@ -484,7 +484,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Peek: system mute and unmute | M4 | wip | |
 | Peek: microphone muted or on (every app) | M4 | wip | |
 | Peek: network offline and back online | M4 | wip | |
-| Peek: update ready | M6 | todo | "Restart from Home to update" |
+| Peek: update ready | M6 | wip | built; not checked live yet ("Restart from Home to update") |
 | Peek: usage warning ("{agent}: N% used", "limit reached") | M1 | wip | island.rs `show_peek` |
 | Peek: prayer time, timer done, disk almost full | M4 | wip | |
 | Peeks switch (Settings → General → Notifications) | M4 | done | `features.peeks`; `show_peek` checks `features.peeks` |
@@ -523,7 +523,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | General: back to the default keys | M5 | done | shots checked; live check pending |
 | General: show the welcome tour again | M5 | done | shots checked; live check pending |
 | General: show the tips again | M5 | done | shots checked; live check pending |
-| General: updates on or off, version, status text, Check now, Restart to update | M6 | todo | |
+| General: updates on or off, version, status text, Check now, Restart to update | M6 | wip | built; not checked live yet |
 | General: Windows notifications switch, sounds switch, "Keep done on the island for" seconds | M5 | done | shots checked; live check pending |
 | General: which notifications (agent needs you, agent done, connectors, focus and drops and outfits) | M5 | done | `notify.*`; shots checked; live check pending |
 | General: peeks switch; accessory batteries switch | M5 | done | shots checked; live check pending |
@@ -531,7 +531,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | General: Rest when (away, games, battery) | M5 | done | shots checked; live check pending |
 | Island: shape notch or floating pill | M5 | done | shots checked; live check pending |
 | Island: opens on hover or click | M5 | done | shots checked; live check pending |
-| Island: screen picker | M5 | wip | the island shows on the main screen only; the picker comes with multi-monitor (M6) |
+| Island: screen picker | M5 | wip | a screen picker in Settings → Island; built; not checked live yet |
 | Island: position left, middle, right | M5 | done | shots checked; live check pending |
 | Island: hide while something is full screen (game mode) | M5 | done | shots checked; live check pending |
 | Island: game strip switch with its hint | M5 | done | shots checked; live check pending |
@@ -556,7 +556,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Pip's chat: who answers (provider), hint about the free AI, model picker | M5 | done | shots checked; live check pending |
 | Pip's chat: read answers aloud, voice Natural or Windows with download status | M5 | done | shots checked; live check pending |
 | Pip's chat: API keys per provider (Saved or Not set, replace, remove) | M5 | done | shots checked; live check pending |
-| Pip's chat: Chat apps (experimental) with warning, extension folder, pairing key, port, desktop apps | M6 | todo | see "Chat apps bridge" |
+| Pip's chat: Chat apps (experimental) with warning, extension folder, pairing key, port, desktop apps | M6 | wip | built; not checked live yet (see "Chat apps bridge") |
 | Pip's chat: instant answers (translate into, clipboard tools, explain and summarize) | M5 | done | shots checked; live check pending |
 | Extras: Music, song lyrics, clipboard history, screen time switches | M5 | done | shots checked; live check pending |
 | Extras: focus sound picker | M5 | done | shots checked; live check pending |
@@ -568,10 +568,10 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Advanced: Test mode scene picker and "Off (real sessions)" | M5 | todo | needs the test scenes (M1 row); `--shots` covers them for now |
 | Advanced: port for agents (47911) with restart note | M5 | done | `server.port` 1024–65535; shots checked; live check pending |
 | Advanced: Edit settings.json, Open log, Clear history, Restart, Quit | M5 | done | shots checked; live check pending |
-| Advanced: Report a problem (kind, description, diagnostics and recent log with the user folder hidden, GitHub problem form; tray item opens it) | M6 | todo | added after 0.5.3; see ROADMAP "Changes to Pebble after 0.5.3" |
-| Crashes: a crashed window reloads by itself; crashes and a run that didn't end through Quit go in the log | M6 | todo | added after 0.5.3 |
-| Advanced: Diagnostics (Check now, running state, Copy report) | M6 | todo | see App → Diagnostics |
-| What's new tab with the release notes, "latest" tag, every earlier release | M6 | todo | opens after an update |
+| Advanced: Report a problem (kind, description, diagnostics and recent log with the user folder hidden, GitHub problem form; tray item opens it) | M6 | wip | built; not checked live yet (added after 0.5.3; see ROADMAP "Changes to Pebble after 0.5.3") |
+| Crashes: a crashed window reloads by itself; crashes and a run that didn't end through Quit go in the log | M6 | wip | built; not checked live yet (added after 0.5.3) |
+| Advanced: Diagnostics (Check now, running state, Copy report) | M6 | wip | built; not checked live yet (see App → Diagnostics) |
+| What's new tab with the release notes, "latest" tag, every earlier release | M6 | wip | built; not checked live yet (opens after an update) |
 | Import from Pebble: settings, notes, to-dos, themes, outfits, history, once | M5 | done | Settings → Advanced → Import from Pebble (pebble-core `import`); shots checked; live check pending |
 | Secrets (API keys, connector keys) encrypted with Windows DPAPI | M0 | todo | core, used from M3 and M4 |
 | Settings window is a normal composited window, with keyboard focus order and screen-reader names | M5 | done | shots checked; live check pending |
@@ -601,17 +601,17 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Phone button on the Files page starts the drop; it runs only while the page is open, at most an hour | M6 | todo | port 47912 |
-| QR code for the phone's camera; random key in the code | M6 | todo | same Wi-Fi |
-| Phone can save what is on the shelf | M6 | todo | |
-| "Send to PC": photos and files land in Downloads and on the shelf | M6 | todo | |
-| Files from the internet are marked so; notification "From your phone" | M6 | todo | |
-| "Your phone is connected" state and "N received" | M6 | todo | |
-| "Stops by itself in N min", Stop button | M6 | todo | |
-| Public network detected: "Make it Private" button | M6 | todo | |
-| Firewall blocks: "Allow Pebble" adds the rule | M6 | todo | |
-| "Not working? Steps to try": Wi-Fi, VPN, Android Chrome, iPhone Chrome, other firewall, router isolation, start again | M6 | todo | seven steps |
-| Port busy and could-not-start notifications that open Diagnostics | M6 | todo | |
+| Phone button on the Files page starts the drop; it runs only while the page is open, at most an hour | M6 | wip | built; not checked live yet (port 47912) |
+| QR code for the phone's camera; random key in the code | M6 | wip | built; not checked live yet (same Wi-Fi) |
+| Phone can save what is on the shelf | M6 | wip | built; not checked live yet |
+| "Send to PC": photos and files land in Downloads and on the shelf | M6 | wip | built; not checked live yet |
+| Files from the internet are marked so; notification "From your phone" | M6 | wip | built; not checked live yet |
+| "Your phone is connected" state and "N received" | M6 | wip | built; not checked live yet |
+| "Stops by itself in N min", Stop button | M6 | wip | built; not checked live yet |
+| Public network detected: "Make it Private" button | M6 | wip | built; not checked live yet |
+| Firewall blocks: "Allow Pebble" adds the rule | M6 | wip | built; not checked live yet |
+| "Not working? Steps to try": Wi-Fi, VPN, Android Chrome, iPhone Chrome, other firewall, router isolation, start again | M6 | wip | built; not checked live yet (seven steps) |
+| Port busy and could-not-start notifications that open Diagnostics | M6 | wip | a notification; it does not open Diagnostics yet; built; not checked live yet |
 | Diagnostics check for the phone drop (network profile, firewall rule) | M6 | todo | |
 
 ---
@@ -620,14 +620,14 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Browser extension (Chrome and Edge) shows claude.ai, ChatGPT, Gemini, DeepSeek chats as sessions on the Agents page | M6 | todo | same extension, loaded unpacked; Native serves its folder |
-| Extension pairing key and port shown in Settings with Copy key and Open folder | M6 | todo | |
-| You see when an answer is done or asks something, and can reply from the island | M6 | todo | |
-| A reply is typed only into an empty message box and never sent twice by itself | M6 | todo | |
-| Claude and ChatGPT desktop apps followed through UI Automation (beta) | M6 | todo | switches per app |
-| Claude app reply: copied to the clipboard with a notification to paste it | M6 | todo | |
-| Warning about the terms of OpenAI, Anthropic and others; all off until set up | M6 | todo | |
-| Diagnostics line for the browser extension (last heard) | M6 | todo | |
+| Browser extension (Chrome and Edge) shows claude.ai, ChatGPT, Gemini, DeepSeek chats as sessions on the Agents page | M6 | wip | built; not checked live yet (same extension, loaded unpacked; Native serves its folder) |
+| Extension pairing key and port shown in Settings with Copy key and Open folder | M6 | wip | built; not checked live yet |
+| You see when an answer is done or asks something, and can reply from the island | M6 | wip | built; not checked live yet |
+| A reply is typed only into an empty message box and never sent twice by itself | M6 | wip | built; not checked live yet |
+| Claude and ChatGPT desktop apps followed through UI Automation (beta) | M6 | wip | built; not checked live yet (switches per app) |
+| Claude app reply: copied to the clipboard with a notification to paste it | M6 | wip | built; not checked live yet |
+| Warning about the terms of OpenAI, Anthropic and others; all off until set up | M6 | wip | built; not checked live yet |
+| Diagnostics line for the browser extension (last heard) | M6 | wip | built; not checked live yet |
 
 ---
 
@@ -635,11 +635,11 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Show Pip a Word window (eye or Ctrl+Alt+B); a "Fix in Word" chip appears | M6 | todo | |
-| Pip reads the open document ("Reading the document in Word...") | M6 | todo | |
-| Fixes listed as "find to replace" with a reason; each can be unticked | M6 | todo | |
-| "Put in as tracked changes" applies the ticked ones; accept or reject in Word (Review) | M6 | todo | |
-| "Nothing to fix. Nice writing!" and error states; Close | M6 | todo | |
+| Show Pip a Word window (eye or Ctrl+Alt+B); a "Fix in Word" chip appears | M6 | wip | the chip; Ctrl+Alt+B shows Pip the window under the mouse; built; not checked live yet |
+| Pip reads the open document ("Reading the document in Word...") | M6 | wip | built; not checked live yet |
+| Fixes listed as "find to replace" with a reason; each can be unticked | M6 | wip | the first 6 shown; built; not checked live yet |
+| "Put in as tracked changes" applies the ticked ones; accept or reject in Word (Review) | M6 | wip | built; not checked live yet |
+| "Nothing to fix. Nice writing!" and error states; Close | M6 | wip | built; not checked live yet |
 
 ---
 
@@ -654,7 +654,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Tray click toggles the island | M1 | wip | |
 | Tray menu: Tucked away (checked), Notifications and Sounds switches | M1 | todo | no tray switches yet |
 | Tray menu: Settings... | M5 | done | shots checked; live check pending |
-| Tray menu: "Restart to update to {version}" on top when ready | M6 | todo | |
+| Tray menu: "Restart to update to {version}" on top when ready | M6 | wip | built; not checked live yet |
 | Tray tooltip says what goes on ("N working", "N needs you", "tucked away") | M1 | todo | tray tooltip is fixed text |
 | Tray icon follows the chosen app icon | M5 | done | `tray::set_icon` on a `general.icon` change; shots checked; live check pending |
 | Global shortcuts registered, re-registered on change, with taken-by-another-app detection | M1 | wip | nine shortcuts: toggle, tuck, buddy, voice, quick, strip, allow, deny, mic; only 4 registered: toggle, tuck, allow, deny |
@@ -662,13 +662,13 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Command line: `--shots` renders every view to PNG | M0 | todo | replaces `--capture` |
 | Start with Windows | M5 | done | pebble-win `startup`, the General switch; reconciled at start; shots checked; live check pending |
 | Installer: per-user NSIS, no admin; uninstall removes hooks from every agent and shell | M0 | todo | |
-| Updater: GitHub pre-releases, ed25519 signed; checks a minute after start and every 6 hours | M6 | todo | |
-| Updater: downloads in the background, installs on restart ("Restart to update" or next quit) | M6 | todo | |
-| Updater UI: status text, percent, Check now, Home button, peek and notification "Pebble Native {version} is ready" | M6 | todo | |
-| Local builds show "no updates" | M6 | todo | |
+| Updater: GitHub pre-releases, ed25519 signed; checks a minute after start and every 6 hours | M6 | wip | built; not checked live yet |
+| Updater: downloads in the background, installs on restart ("Restart to update" or next quit) | M6 | wip | built; not checked live yet |
+| Updater UI: status text, percent, Check now, Home button, peek and notification "Pebble Native {version} is ready" | M6 | wip | built; not checked live yet |
+| Local builds show "no updates" | M6 | wip | built; not checked live yet |
 | Native detects a running Pebble and says so | M0 | todo | both use the top of the screen and shortcuts |
 | Separate data in `%APPDATA%\Pebble Native`, hub port 47911, own hook token and markers | M0 | todo | |
-| Diagnostics: agent server, phone drop, each native capability (with OCR and UI Automation), each agent, enabled connectors, chat provider, CLIs on PATH, browser extension | M6 | todo | report can be copied; nothing sent |
+| Diagnostics: agent server, phone drop, each native capability (with OCR and UI Automation), each agent, enabled connectors, chat provider, CLIs on PATH, browser extension | M6 | wip | without the self-test of each Windows service; built; not checked live yet (report can be copied; nothing sent) |
 | Diagnostics: a self-test of every Windows service (replaces `pebble-native.exe selftest`) | M6 | todo | |
 | Log at `logs/pebble.log` with tokens and keys masked | M0 | done | |
 | Open log, Report a problem links | M0 | done | tray |
@@ -676,13 +676,13 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Windows toasts with Native's app id; the island makes its own sound | M1 | wip | no sounds yet |
 | Notifications per source honoured (asks, done, connectors, extras); problems with Pebble itself always show | M1 | wip | asks, done, extras; no connectors yet |
 | Sleep detection from system idle time; wake on resume | M1 | todo | no idle or resume check yet |
-| Display added or removed re-places the island | M6 | todo | |
+| Display added or removed re-places the island | M6 | wip | built; not checked live yet |
 | Foreground window, drag position and full-screen watchers | M4 | wip | |
 | Windows services (replace `native/*.cs`): audio and mixer, media, windows, capture, OCR, radios, power mode, sensors, accessory batteries, keyboard layout, Caps Lock, mic mute, speech, dictation, UI Automation, SendInput typing | M2 | wip | M2 to M4 as each feature lands |
 | Hook commands `PebbleNative.exe hook window`, `reply`, `status`, `relay` answer in milliseconds | M1 | done | hub cli.rs |
 | `pebble` CLI on PATH (`notify`, `ask`) | M1 | todo | `PebbleNative.exe notify`/`ask` work, but nothing puts `pebble` on PATH |
 | MCP server (`PebbleNative.exe mcp`) with `notify` and `ask_user` | M1 | wip | hub cli.rs `mcp` |
-| Browser and VS Code extension packages | M6 | todo | reused unchanged |
+| Browser and VS Code extension packages | M6 | wip | the browser extension ships in the installer; VS Code extension unchanged; built; not checked live yet (reused unchanged) |
 | History file (`history.json`), today's summary (`today.json`), notes, screen time, key and secrets files | M2 | wip | |
 | Electron dev tooling (`npm run dev`, `npm run app`, electron-builder, `app-update.yml`) | Later | n/a | replaced by cargo and the Native installer |
 

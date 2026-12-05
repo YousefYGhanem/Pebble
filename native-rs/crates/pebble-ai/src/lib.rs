@@ -9,6 +9,7 @@ pub mod keys;
 pub mod models;
 pub mod providers;
 pub mod voices;
+pub mod word;
 
 /// An AI Pip can ask: `key` when it needs your API key, `model` the one used when Settings leaves it empty.
 #[derive(Debug, PartialEq, Eq)]

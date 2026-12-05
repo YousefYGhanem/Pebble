@@ -7,7 +7,7 @@ use pebble_ai::chat::Chat as Ai;
 use pebble_ai::voices::{EngineState, Voices};
 use pebble_ai::{Look, Role};
 use pebble_core::{info, t, warn};
-use pebble_island::chat::{Chat, Instant, Message, Window};
+use pebble_island::chat::{Chat, Instant, Message, Window, Word, WordFix};
 use pebble_island::day::{Do, PageId};
 use pebble_quick::{Answer, How};
 use std::collections::HashMap;
@@ -28,7 +28,11 @@ pub enum Ev {
     Rates(Result<HashMap<String, f64>, String>),
     /// a translation for (its key, the result)
     Translated(String, Result<String, String>),
+    /// Fix in Word moved on
+    Word(WordEv),
 }
+
+pub enum WordEv { Read(String), Fixes(Vec<pebble_ai::word::Fix>), Applied { applied: usize, picked: usize }, Failed(String) }
 
 pub struct Talk {
     pub ai: Arc<Ai>,
@@ -54,6 +58,9 @@ pub struct Talk {
     copied: Option<Clock>,
     /// the colour picker's countdown started then
     picking: Option<Clock>,
+    /// the window Pip was last shown (Fix in Word reads and changes it)
+    look_hwnd: isize,
+    word: Option<Word>,
 }
 
 impl Talk {
@@ -62,7 +69,7 @@ impl Talk {
             ai: Arc::new(Ai::new(dir)),
             voices: Arc::new(Voices::new(&dir.join("voices"), || {})),
             windows: None, speaking: None, set_box: None, hid: false, typed: String::new(), clip: None, rates: None, fetching: false,
-            translating: Default::default(), translated: None, copied: None, picking: None,
+            translating: Default::default(), translated: None, copied: None, picking: None, look_hwnd: 0, word: None,
         }
     }
 }
@@ -97,6 +104,7 @@ impl App {
             instant: self.instant(),
             speaking: self.talk.speaking,
             set_box: self.talk.set_box.clone(),
+            word: self.talk.word.clone(),
         };
         self.island.set_chat(chat);
     }
@@ -140,6 +148,32 @@ impl App {
                 let w = pebble_win::window::list().into_iter().find(|w| w.hwnd == hwnd);
                 if let Some(w) = w { self.look(w); }
             }
+            Do::WordCheck => {
+                self.talk.word = Some(Word { busy: true, ..Word::default() });
+                let (hwnd, ai, s) = (self.talk.look_hwnd, self.talk.ai.clone(), self.store.settings.chat.clone());
+                let _ = std::thread::Builder::new().name("word".into()).spawn(move || {
+                    let tell = |e| post(Msg::Talk(Ev::Word(e)));
+                    match pebble_win::word::read(hwnd) {
+                        Err(e) => tell(WordEv::Failed(e)),
+                        Ok(d) => {
+                            tell(WordEv::Read(d.name));
+                            tell(match pebble_ai::word::fixes_for(&ai, &s, &d.text) { Ok(f) => WordEv::Fixes(f), Err(e) => WordEv::Failed(e.to_string()) });
+                        }
+                    }
+                });
+            }
+            Do::WordTick(i) => if let Some(f) = self.talk.word.as_mut().and_then(|w| w.fixes.get_mut(i)) { f.on = !f.on },
+            Do::WordApply => if let Some(w) = self.talk.word.as_mut().filter(|w| !w.busy) {
+                let picked: Vec<(String, String)> = w.fixes.iter().filter(|f| f.on).map(|f| (f.find.clone(), f.replace.clone())).collect();
+                if picked.is_empty() { return }
+                w.busy = true;
+                let (hwnd, doc) = (self.talk.look_hwnd, w.doc.clone());
+                let _ = std::thread::Builder::new().name("word".into()).spawn(move || {
+                    let e = match pebble_win::word::apply(hwnd, &doc, &picked) { Ok(n) => WordEv::Applied { applied: n, picked: picked.len() }, Err(e) => WordEv::Failed(e) };
+                    post(Msg::Talk(Ev::Word(e)));
+                });
+            },
+            Do::WordClose => self.talk.word = None,
             Do::ChatDictate => { if let Err(e) = pebble_win::dictate::dictate() { warn!("dictate", "{e}"); } }
             Do::ChatSignIn => {
                 // its own sign-in, in a console window you can see (it opens the browser to log in)
@@ -163,6 +197,8 @@ impl App {
         let hide = self.island.open;
         if hide { unsafe { let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(self.win.hwnd, windows::Win32::UI::WindowsAndMessaging::SW_HIDE); } }
         self.talk.hid = hide;
+        self.talk.look_hwnd = w.hwnd;
+        self.talk.word = None;
         let file = self.talk.ai.folder().join(format!("look-{}.png", pebble_core::time::now_ms()));
         let _ = std::thread::Builder::new().name("look".into()).spawn(move || {
             pebble_win::window::focus(w.hwnd, w.pid);
@@ -228,6 +264,24 @@ impl App {
                 match r { Ok(r) => self.talk.rates = Some((pebble_core::time::now_ms() / 86_400_000, r)), Err(e) => warn!("rates", "{e}") }
             }
             Ev::Translated(key, r) => if *self.talk.translating.lock().unwrap_or_else(|e| e.into_inner()) == key { self.talk.translated = Some((key, r)); },
+            Ev::Word(e) => if let Some(w) = self.talk.word.as_mut() {
+                match e {
+                    WordEv::Read(doc) => w.doc = doc,
+                    WordEv::Fixes(f) => {
+                        w.busy = false;
+                        w.fixes = f.into_iter().map(|f| WordFix { find: f.find, replace: f.replace, why: f.reason, on: true }).collect();
+                    }
+                    WordEv::Applied { applied, picked } => {
+                        info!("word", "{applied} of {picked} fixes put in");
+                        let missed = picked - applied.min(picked);
+                        // the same English as Electron's (index.ts word.apply)
+                        w.done = Some(if missed > 0 { format!("{applied} put in as tracked changes, {missed} not found (the text changed)") } else { format!("{applied} put in as tracked changes") });
+                        w.busy = false;
+                        w.fixes.clear();
+                    }
+                    WordEv::Failed(m) => { warn!("word", "{m}"); w.busy = false; w.error = Some(m); }
+                }
+            },
             Ev::Spoken(id, r) => {
                 if self.talk.speaking != Some(id) { return self.push_chat() } // stopped meanwhile
                 match r.and_then(|wav| pebble_win::speech::play(&wav.to_string_lossy())) {

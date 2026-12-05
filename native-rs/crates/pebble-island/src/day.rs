@@ -157,6 +157,21 @@ pub struct Day {
     pub sensors: crate::widgets::Sensors,
     /// the game strip shows (a full-screen game with the strip on)
     pub strip: bool,
+    /// the phone drop, while it runs
+    pub drop: Option<PhoneDrop>,
+}
+
+/// The phone drop on the Files page: a QR code your phone's camera opens.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PhoneDrop {
+    pub qr: Vec<Vec<bool>>,
+    pub connected: bool,
+    pub received: u32,
+    pub expires_at_ms: i64,
+    /// Windows may block the phone: "public" (the network) or "firewall"
+    pub blocked: Option<&'static str>,
+    /// the troubleshooting steps show in place of the text
+    pub help: bool,
 }
 
 impl Day {
@@ -185,6 +200,8 @@ pub enum Do {
     /// open Settings on a section ("" = where it was)
     Settings(&'static str),
     Update,
+    /// the phone drop: start, stop, make the network Private, allow it in the firewall, the steps to try
+    DropStart, DropStop, DropNetwork, DropAllow, DropHelp,
     ShelfOpen(String), ShelfReveal(String), ShelfRemove(String), ShelfClear, ShelfDrag(String),
     Snip,
     ClipCopy(u64), ClipPin(u64), ClipRemove(u64), ClipClear,
@@ -209,6 +226,8 @@ pub enum Do {
     ChatSay(u64),
     /// put words in the box (a starter, a suggestion); the island does it itself
     ChatSetBox(String),
+    /// Fix in Word: read the document and ask for fixes; tick or untick one; put the ticked ones in; close
+    WordCheck, WordTick(usize), WordApply, WordClose,
     /// open a widget's link: (connector, widget id)
     WidgetOpen(String, String),
 }

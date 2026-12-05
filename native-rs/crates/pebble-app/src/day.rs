@@ -175,6 +175,7 @@ impl Today {
 impl App {
     /// Everything the pages show, from what the services know now.
     pub fn push_day(&mut self) {
+        crate::phone::set_shelf(&self.today.shelf);
         let s = &self.store.settings;
         let (now, l) = (now_ms(), local());
         let td = &self.today;
@@ -211,7 +212,8 @@ impl App {
             prayer: td.prayer.clone(),
             screen: td.screen.top(5).into_iter().map(|a| (a.name, a.seconds.max(0) as u64)).collect(),
             glasses: td.well.glasses,
-            update: crate::UPDATE.lock().unwrap().as_ref().map(|u| u.0.clone()),
+            update: crate::updates::ready(),
+            drop: self.phone_view(),
             undo: td.undo.as_ref().map(|u| u.1.clone()),
             reminder: td.remind.as_ref().map(|(r, sub, _)| match r {
                 Remind::Task(_) => d::Reminder { icon: "task", title: t("m.todoDue", &[]), sub: sub.clone(), yes: t("i.todo.done", &[]), no: t("i.todo.snooze", &[]) },
@@ -279,11 +281,13 @@ impl App {
 
     /// What a page asked for.
     pub fn day_do(&mut self, what: Do) {
+        if matches!(what, Do::DropStart | Do::DropStop | Do::DropHelp | Do::DropNetwork | Do::DropAllow) { return self.phone_do(what) }
         let now = now_ms();
         let td = &mut self.today;
         match what {
             d @ (Do::ChatTyped(_) | Do::ChatEnter(_) | Do::ChatAsk(_) | Do::ChatStop | Do::ChatClear | Do::ChatWindows | Do::ChatLook(_)
-                | Do::ChatDictate | Do::ChatSignIn | Do::ChatSay(_) | Do::ChatSetBox(_)) => return self.chat_do(d),
+                | Do::ChatDictate | Do::ChatSignIn | Do::ChatSay(_) | Do::ChatSetBox(_)
+                | Do::WordCheck | Do::WordTick(_) | Do::WordApply | Do::WordClose) => return self.chat_do(d),
             d @ Do::WidgetOpen(..) => return self.pc_do(d),
             Do::MediaToggle => td.job(|| { let _ = media::control(media::Command::PlayPause); }),
             Do::MediaPrevious => td.job(|| { let _ = media::control(media::Command::Previous); }),
@@ -316,6 +320,7 @@ impl App {
             Do::RadioList(wifi) => td.job(move || if wifi { radios::open_wifi_list() } else { radios::open_bluetooth_list() }),
             Do::Settings(tab) => self.settings_open(pebble_settings::Tab::from_key(tab)),
             Do::Update => unsafe { let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(self.win.hwnd), windows::Win32::UI::WindowsAndMessaging::WM_COMMAND, windows::Win32::Foundation::WPARAM(crate::tray::UPDATE), windows::Win32::Foundation::LPARAM(0)); },
+            Do::DropStart | Do::DropStop | Do::DropHelp | Do::DropNetwork | Do::DropAllow => {} // phone_do
             Do::ShelfOpen(p) => { if let Err(e) = pebble_shell::open::open(Path::new(&p)) { warn!("shelf", "could not open: {e}"); } }
             Do::ShelfReveal(p) => { let _ = pebble_shell::open::show_in_folder(Path::new(&p)); }
             Do::ShelfRemove(p) => if let Some(i) = td.shelf.iter().position(|x| x.display().to_string() == p) {
@@ -416,6 +421,12 @@ impl App {
             self.today.thumbs.retain(|id, _| live.contains(id));
         }
         self.push_day();
+    }
+
+    /// A file from the phone goes on the shelf.
+    pub(crate) fn shelve(&mut self, f: PathBuf) {
+        if !self.today.shelf.contains(&f) { self.today.shelf.insert(0, f); }
+        self.today.shelf.truncate(30);
     }
 
     /// WM_DROP: files dragged over the island make its line say where they go; dropped, they go on the shelf.

@@ -11,6 +11,7 @@ use pebble_state::{Session, Status};
 use pebble_ui::a11y::Role;
 use pebble_ui::field::Field;
 use pebble_ui::layout::Frame;
+use pebble_ui::Color;
 use std::collections::HashMap;
 use windows::core::Result;
 
@@ -389,8 +390,10 @@ fn files(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     let d = cx.day;
     let mut hx = x + head(ui, &t("i.page.files", &[]), x, y)?;
     hx += ui.button(&t("i.files.snip", &[]), Some("snip"), hx, y + 1.0, 0.0, Style::Ghost, Action::Do(Do::Snip))? + 4.0;
+    if d.drop.is_none() { hx += ui.button(&t("i.files.phone", &[]), Some("phone"), hx, y + 1.0, 0.0, Style::Ghost, Action::Do(Do::DropStart))? + 4.0; }
     if !d.shelf.is_empty() { ui.button(&t("i.files.clearAll", &[]), Some("trash"), hx, y + 1.0, 0.0, Style::Ghost, Action::Do(Do::ShelfClear))?; }
     let mut cy = y + 38.0;
+    if let Some(dr) = &d.drop { cy += phone_drop(ui, dr, x, cy, w, cx.now, cx.t, cx.reduced)? + 12.0; }
     if d.shelf.is_empty() {
         // the drop zone
         let h = 120.0;
@@ -432,6 +435,63 @@ fn files(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     let rows = d.shelf.len().min(per_row * 2).div_ceil(per_row);
     cy += rows as f32 * (fh + gap);
     Ok(cy - y + 4.0)
+}
+
+/// The phone drop: the QR code (soft radar rings while it waits), what to do, and Stop.
+#[allow(clippy::too_many_arguments)]
+fn phone_drop(ui: &mut Ui, dr: &crate::day::PhoneDrop, x: f32, y: f32, w: f32, now: i64, secs: f32, reduced: bool) -> Result<f32> {
+    let pal = ui.pal;
+    let q = 150.0;
+    if !dr.connected && !reduced {
+        for k in [0.0, 1.4] {
+            let g = ((secs + k) % 2.8) / 2.8;
+            let grow = 2.0 + g * 14.0;
+            let p = ui.c.gfx.rrect(x - grow, y - grow, q + 2.0 * grow, q + 2.0 * grow, 18.0 + grow, 18.0 + grow)?;
+            ui.c.stroke(&p, pal.running.alpha(1.0 - g), 2.0);
+        }
+    }
+    ui.rect(x, y, q, q, 16.0, Color::rgb(255, 255, 255))?;
+    let n = dr.qr.len().max(1) as f32;
+    let cell = 134.0 / n;
+    for (r, row) in dr.qr.iter().enumerate() {
+        for (c, on) in row.iter().enumerate() {
+            if *on { ui.rect(x + 8.0 + c as f32 * cell, y + 8.0 + r as f32 * cell, cell + 0.3, cell + 0.3, 0.0, Color::rgb(0, 0, 0))?; }
+        }
+    }
+    if dr.connected {
+        ui.c.circle(x + q - 14.0, y + 14.0, 12.0, pal.done);
+        icons::draw(ui.c, "check", x + q - 23.0, y + 5.0, 18.0, Color::rgb(255, 255, 255))?;
+    }
+    let (tx, tw) = (x + q + 18.0, w - q - 18.0);
+    let mut ty = y;
+    if dr.help {
+        ty += ui.text(&t("i.files.helpTitle", &[]), &pal.font(1.0).semibold(), tx, ty, tw, pal.text)? + 6.0;
+        for (i, k) in ["wifi", "vpn", "android", "iphone", "firewall", "router", "again"].iter().enumerate() {
+            ty += ui.text(&format!("{}. {}", i + 1, t(&format!("i.files.help.{k}"), &[])), &pal.font(0.82).wrapped(), tx, ty, tw, pal.muted)? + 3.0;
+        }
+        ty += 4.0;
+        ty += ui.button(&t("i.common.close", &[]), None, tx, ty, 0.0, Style::Normal, Action::Do(Do::DropHelp)).map(|_| 30.0)?;
+        return Ok((ty - y).max(q));
+    }
+    let title = t(if dr.connected { "i.files.connected" } else { "i.files.scan" }, &[]);
+    ty += ui.text(&title, &pal.font(1.0).semibold(), tx, ty, tw, pal.text)? + 6.0;
+    ty += ui.text(&t("i.files.how", &[]), &pal.font(0.86).wrapped(), tx, ty, tw, pal.muted)? + 8.0;
+    if let (Some(b), false) = (dr.blocked, dr.connected) {
+        let warn = t(if b == "public" { "i.files.public" } else { "i.files.firewall" }, &[]);
+        ty += ui.text(&warn, &pal.font(0.86).wrapped(), tx, ty, tw, pal.question)? + 4.0;
+        let (label, act) = if b == "public" { (t("i.files.makePrivate", &[]), Do::DropNetwork) } else { (t("i.files.allow", &[]), Do::DropAllow) };
+        ui.button(&label, None, tx, ty, 0.0, Style::Normal, Action::Do(act))?;
+        ty += 36.0;
+    }
+    let mut bx = tx;
+    bx += ui.button(&t("i.common.stop", &[]), None, bx, ty, 0.0, Style::Normal, Action::Do(Do::DropStop))? + 6.0;
+    ui.button(&t("i.files.notWorking", &[]), None, bx, ty, 0.0, Style::Ghost, Action::Do(Do::DropHelp))?;
+    ty += 36.0;
+    let mins = ((dr.expires_at_ms - now) as f64 / 60_000.0).round().max(1.0) as i64;
+    let mut line = t("i.files.stops", &[("n", &mins.to_string())]);
+    if dr.received > 0 { line = format!("{} · {line}", t("i.files.received", &[("n", &dr.received.to_string())])); }
+    ty += ui.text(&line, &pal.font(0.8), tx, ty, tw, pal.muted)?;
+    Ok((ty - y).max(q))
 }
 
 fn size(b: u64) -> String { if b > 1_048_576 { format!("{:.1} MB", b as f64 / 1_048_576.0) } else { format!("{} KB", (b / 1024).max(1)) } }

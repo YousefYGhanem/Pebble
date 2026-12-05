@@ -25,6 +25,9 @@ pebble-ai = { path = "../pebble-ai" }
 pebble-quick = { path = "../pebble-quick" }
 pebble-connectors.workspace = true
 pebble-settings = { path = "../pebble-settings" }
+pebble-drop = { path = "../pebble-drop" }
+pebble-diag = { path = "../pebble-diag" }
+pebble-chatapps = { path = "../pebble-chatapps" }
 serde_json.workspace = true
 pebble-update = { path = "../pebble-update" }
 windows = { workspace = true, features = [

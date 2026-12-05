@@ -53,6 +53,56 @@ pub struct Chat {
     pub speaking: Option<u64>,
     /// words the app puts in the box (an example, "timers", a picked colour, "" once sent), applied once per number
     pub set_box: Option<(u64, String)>,
+    /// Fix in Word: the fixes for the document Pip sees
+    pub word: Option<Word>,
+}
+
+/// Fix in Word, as in ChatPage.svelte: reading, the fixes (each ticked or not), what went in, or what went wrong.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Word {
+    /// empty until the document is read
+    pub doc: String,
+    pub fixes: Vec<WordFix>,
+    pub busy: bool,
+    pub error: Option<String>,
+    /// "3 put in as tracked changes, 1 not found (the text changed)"
+    pub done: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WordFix { pub find: String, pub replace: String, pub why: String, pub on: bool }
+
+/// The window Pip sees is Word.
+pub fn is_word(process: &str) -> bool { process.to_ascii_lowercase().trim_end_matches(".exe") == "winword" }
+
+fn word(ui: &mut Ui, wd: &Word, name: &str, x: f32, y: f32, w: f32) -> Result<f32> {
+    let pal = ui.pal;
+    let mut cy = y;
+    let head = if wd.doc.is_empty() { t("i.word.reading", &[]) } else { t("i.word.fixesFor", &[("doc", &wd.doc)]) };
+    ui.text(&head, &pal.font(0.9), x, cy, w, pal.muted)?;
+    cy += 24.0;
+    let line = |ui: &mut Ui, s: &str, color, cy: f32| -> Result<f32> {
+        let l = ui.layout(s, &pal.font(0.9).wrapped(), w)?;
+        ui.c.text(&l, x, cy, color);
+        Ok(l.height + 8.0)
+    };
+    if wd.busy && wd.fixes.is_empty() { cy += line(ui, &t("i.word.readingAria", &[("name", name)]), pal.muted, cy)?; }
+    if let Some(e) = &wd.error { cy += line(ui, e, pal.error, cy)?; }
+    if let Some(d) = &wd.done { cy += line(ui, &t("i.word.done", &[("done", d)]), pal.text, cy)?; }
+    if !wd.busy && wd.fixes.is_empty() && wd.error.is_none() && wd.done.is_none() { cy += line(ui, &t("i.word.nothing", &[]), pal.text, cy)?; }
+    // shortcut: the first 6 fixes are shown (the AI gives at most 25); a scrolled list when people ask for it
+    for (i, f) in wd.fixes.iter().enumerate().take(6) {
+        let label = format!("{} → {}", f.find, f.replace);
+        ui.checkbox(x, cy, f.on, &label, Action::Do(Do::WordTick(i)))?;
+        ui.text(&f.why, &pal.font(0.78), x + 24.0, cy + 21.0, w - 24.0, pal.muted)?;
+        cy += 42.0;
+    }
+    if wd.fixes.len() > 6 { ui.text(&format!("+{}", wd.fixes.len() - 6), &pal.font(0.8), x + 24.0, cy, 80.0, pal.muted)?; cy += 20.0; }
+    let bw = ui.button(&t("i.common.close", &[]), None, x, cy + 4.0, 0.0, Style::Ghost, Action::Do(Do::WordClose))?;
+    if !wd.fixes.is_empty() && !wd.busy && wd.fixes.iter().any(|f| f.on) {
+        ui.button(&t("i.word.apply", &[]), Some("check"), x + bw + 8.0, cy, 0.0, Style::Likely, Action::Do(Do::WordApply))?;
+    }
+    Ok(cy + 44.0 - y)
 }
 
 /// The starters on an empty page: what Pip can do, a click away.
@@ -96,6 +146,7 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
         ui.button(&label, None, x + (w - bw) / 2.0, cy + 40.0 + th.height, 0.0, Style::Normal, Action::Do(Do::Settings("chat")))?;
         return Ok(cy + 80.0 + th.height - y)
     }
+    if let Some(wd) = &chat.word { return Ok(cy + word(ui, wd, name, x, cy, w)? - y) }
     if let Some(windows) = &chat.windows {
         // which window to look at
         ui.text(&t("i.chat.whichWindow", &[("name", name)]), &pal.font(0.9), x, cy, w, pal.muted)?;
@@ -157,6 +208,9 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
         icons::draw(ui.c, "eye", x, cy + 3.0, 13.0, pal.text)?;
         let typed = cx.fields.get(&FieldId::Chat).is_some_and(|f| !f.edit.text.is_empty());
         let s = t(&format!("i.chat.s.{}", suggestion(process)), &[]);
+        // Word's chip is Fix in Word
+        let (s, act) = if is_word(process) { (t("i.chat.fixWord", &[]), Do::WordCheck) } else { (s.clone(), Do::ChatSetBox(s)) };
+        let typed = typed && act != Do::WordCheck;
         let sw = if typed { 0.0 } else { ui.layout(&s, &pal.font(0.8), 240.0)?.width + 20.0 };
         let st = ui.layout(&t("i.chat.sees", &[("name", name), ("title", title)]), &pal.font(0.86), w - sw - 60.0)?;
         ui.c.text(&st, x + 18.0, cy + 1.0, pal.text);
@@ -165,7 +219,7 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
             let f = Frame { x: x + 26.0 + tw, y: cy, w: sw, h: 20.0 };
             ui.rect(f.x, f.y, f.w, f.h, 10.0, pal.accent.alpha(if ui.hovered(f) { 0.4 } else { 0.25 }))?;
             ui.text(&s, &pal.font(0.8), f.x + 10.0, f.y + 2.0, sw, pal.text)?;
-            ui.hit(f, Action::Do(Do::ChatSetBox(s.clone())), &s, Role::Button)?;
+            ui.hit(f, Action::Do(act), &s, Role::Button)?;
         }
         ui.icon_button("close", &t("i.chat.removeWindow", &[]), x + w - 22.0, cy - 1.0, 22.0, Style::Ghost, Action::Do(Do::ChatLook(0)))?;
         cy += 26.0;
