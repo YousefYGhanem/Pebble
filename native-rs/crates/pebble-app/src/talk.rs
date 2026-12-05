@@ -32,7 +32,7 @@ pub enum Ev {
 
 pub struct Talk {
     pub ai: Arc<Ai>,
-    voices: Arc<Voices>,
+    pub voices: Arc<Voices>,
     /// choosing a window to look at
     windows: Option<Vec<Window>>,
     /// the answer being read aloud

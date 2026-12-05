@@ -24,6 +24,7 @@ pebble-prayer = { path = "../pebble-prayer" }
 pebble-ai = { path = "../pebble-ai" }
 pebble-quick = { path = "../pebble-quick" }
 pebble-connectors.workspace = true
+pebble-settings = { path = "../pebble-settings" }
 serde_json.workspace = true
 pebble-update = { path = "../pebble-update" }
 windows = { workspace = true, features = [

@@ -543,6 +543,7 @@ dependencies = [
  "pebble-island",
  "pebble-prayer",
  "pebble-quick",
+ "pebble-settings",
  "pebble-shell",
  "pebble-state",
  "pebble-ui",
@@ -574,6 +575,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
+ "tempfile",
  "windows 0.101.0",
 ]
 
@@ -632,6 +634,20 @@ dependencies = [
  "sha2",
  "ureq",
  "uuid",
+ "windows 0.101.0",
+]
+
+[[package]]
+name = "pebble-settings"
+version = "0.4.0"
+dependencies = [
+ "pebble-ai",
+ "pebble-connectors",
+ "pebble-core",
+ "pebble-island",
+ "pebble-quick",
+ "pebble-ui",
+ "serde_json",
  "windows 0.101.0",
 ]
 

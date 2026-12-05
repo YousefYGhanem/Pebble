@@ -132,7 +132,7 @@ pub fn page(ui: &mut Ui, widgets: &[Widget], trouble: &[Trouble], x: f32, y: f32
         cy += 58.0 + th.height + 12.0;
         let label = t("i.chat.openSettings", &[]);
         let bw = ui.layout(&label, &pal.font(0.93).semibold(), 200.0)?.width + 30.0;
-        ui.button(&label, None, x + (w - bw) / 2.0, cy, bw, crate::ui::Style::Normal, Action::Do(Do::Settings))?;
+        ui.button(&label, None, x + (w - bw) / 2.0, cy, bw, crate::ui::Style::Normal, Action::Do(Do::Settings("connectors")))?;
         return Ok(cy + 40.0 - y)
     }
     if !list.is_empty() { cy += cards(ui, &list, x, cy, w, 3, 84.0)? + 10.0; }
@@ -140,7 +140,7 @@ pub fn page(ui: &mut Ui, widgets: &[Widget], trouble: &[Trouble], x: f32, y: f32
         let label = t("i.widgets.fix", &[]);
         let bw = ui.layout(&label, &pal.font(0.93).semibold(), 200.0)?.width + 30.0;
         let h = ui.text(&format!("{}: {}", tr.name, tr.problem), &pal.font(0.86).lines(2), x, cy + 6.0, w - bw - 12.0, pal.question)?;
-        ui.button(&label, None, x + w - bw, cy, bw, crate::ui::Style::Normal, Action::Do(Do::Settings))?;
+        ui.button(&label, None, x + w - bw, cy, bw, crate::ui::Style::Normal, Action::Do(Do::Settings("connectors")))?;
         cy += h.max(30.0) + 8.0;
     }
     Ok(cy - y)

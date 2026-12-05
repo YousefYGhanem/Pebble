@@ -5,6 +5,9 @@
 101 ICON "../../../../build/icons/lavender-tray.ico"
 102 ICON "../../../../build/icons/cream-tray.ico"
 103 ICON "../../../../build/icons/graphite-tray.ico"
+111 ICON "../../../../build/icons/lavender.ico"
+112 ICON "../../../../build/icons/cream.ico"
+113 ICON "../../../../build/icons/graphite.ico"
 
 1 VERSIONINFO
 FILEVERSION 0,1,0,0

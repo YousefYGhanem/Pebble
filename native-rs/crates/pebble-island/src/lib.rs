@@ -9,6 +9,7 @@ pub mod md;
 pub mod modes;
 pub mod pip;
 pub mod shape;
+pub mod skins;
 pub mod ui;
 pub mod widgets;
 pub mod words;

@@ -26,7 +26,7 @@ pub const WM_MSG: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 6;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[allow(clippy::large_enum_variant)] // a few a second, as the hub's own Event
-pub enum Msg { Hub(Event), Expand(Option<String>), Poll(Poll), Day(crate::day::Sys), Talk(crate::talk::Ev), Pc(crate::pc::Ev), Connectors }
+pub enum Msg { Hub(Event), Expand(Option<String>), Poll(Poll), Day(crate::day::Sys), Talk(crate::talk::Ev), Pc(crate::pc::Ev), Connectors, Outfits, Prefs(crate::settings::PrefsMsg) }
 #[derive(Clone, Copy)]
 pub enum Poll { Claude, Codex }
 
@@ -126,6 +126,13 @@ impl Agents {
             let (h1, h2) = (self.hub.clone().unwrap(), self.hub.clone().unwrap());
             self.dsh = Some(pebble_agents::dsh::follow(move |e| h1.ingest(&e, Agent::Dsh), move |u| h2.set_usage(Agent::Dsh, u)));
         } else if !dsh && let Some(f) = self.dsh.take() { f.stop(); }
+    }
+
+    pub fn install(&self) -> pebble_agents::Install { self.install.clone() }
+
+    pub fn clear_history(&mut self) {
+        self.history.clear();
+        self.save_history();
     }
 
     pub fn close(&mut self) {
@@ -232,6 +239,7 @@ impl App {
                 self.agents.history = history::add(&self.agents.history, &s, pebble_core::time::now_ms());
                 self.agents.save_history();
                 self.push_state();
+                self.pip_finished(&s);
                 if !self.island_seen() {
                     if self.agents.done_batch.is_empty() { self.later(Duration::from_secs(3), Later::DoneToasts); }
                     self.agents.done_batch.push(s);
@@ -254,6 +262,8 @@ impl App {
             Msg::Talk(e) => self.talk_msg(e),
             Msg::Pc(e) => self.pc_msg(e),
             Msg::Connectors => self.connectors_msg(),
+            Msg::Outfits => { self.push_pip(); self.settings_push(); }
+            Msg::Prefs(m) => self.settings_msg(m),
         }
     }
 

@@ -75,7 +75,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Page row: the current page shows its name | M1 | todo | no page row yet |
 | New page slides in from the side it sits on in the row | M1 | todo | none with reduced motion; no page row yet |
 | On open, picks Agents when something needs you or runs, else the page of what the line shows (music, focus, activity), else Home | M1 | wip | decided once per open; always opens on Agents (the only page) |
-| Hide pages you don't use (Home and Agents always stay) | M5 | todo | `island.hiddenPages` |
+| Hide pages you don't use (Home and Agents always stay) | M5 | done | `island.hiddenPages`; pages.rs `shown_pages`; the current page stays in the row |
 | Tip "answer from the keyboard" shows once on the first question | M1 | todo | `tipsSeen: ask`; "Got it"; no tips yet |
 | Tip "right-click to tuck" shows once on the first open island | M1 | todo | `tipsSeen: tuck`; no tips yet |
 | Tip "drag a file out of the shelf" shows once with the first file | M2 | todo | `tipsSeen: drop` |
@@ -84,18 +84,18 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Resting chip from a connector (`widget:plugin/widget`) | M4 | done | `widget:weather/now` checked live |
 | Battery chip is red when 15% or less, green when charging | M2 | todo | |
 | A red muted-mic icon shows on the resting and medium island while the mic is muted | M2 | wip | a red badge on Pip; checked in --shots |
-| Living skin: embers glow while the CPU works hard (over 70%) | M5 | todo | `island.skins` |
-| Living skin: frost when the PC idles (CPU 3% or less) | M5 | todo | |
-| Living skin: spider web at night (23:00 to 05:00) | M5 | todo | |
-| Living skin: vines after 8+ hours since the first start today | M5 | todo | grow to full at 12 hours |
-| Skins draw only on the resting island and hold still when nothing moves | M5 | todo | |
+| Living skin: embers glow while the CPU works hard (over 70%) | M5 | done | `island.skins`; skins.rs; checked in --shots (resting-pip) |
+| Living skin: frost when the PC idles (CPU 3% or less) | M5 | done | the corner glow as fading rings (no radial gradient in pebble-ui) |
+| Living skin: spider web at night (23:00 to 05:00) | M5 | done | |
+| Living skin: vines after 8+ hours since the first start today | M5 | done | grow to full at 12 hours; today's first start in day-start.json |
+| Skins draw only on the resting island and hold still when nothing moves | M5 | done | embers move only while frames are drawn |
 | Album colour on the island's rim while music plays | M2 | todo | from the cover |
 | Test scenes: resting, working, ask, question, plan, reply, done, error, open, split, tucked | M1 | todo | Settings → Advanced → Test mode and `--scene=`; no `--scene=` yet; `--shots` makes pictures of 7 views |
 | Test scenes: nine Pip moods (curious, focused, alert, happy, love, sleepy, dizzy, grumpy, dancing, sad) | M1 | todo | happy adds confetti, love adds hearts; no moods test scenes yet |
 | Test scenes: music, music plus agent, focus, drop, strip, activity, hello, bye, jelly | M2 | wip | |
 | Test scenes: pages home, music, files, phone, clipboard, notes, focus, widgets, Pip's chat | M2 | wip | --shots draws home, music, files, clipboard, notes, focus; phone, widgets and Pip's chat come later |
 | Reduced motion: all springs and particles are skipped, state changes snap | M1 | wip | `motion.mode` system, full, reduced; Settings value only; the Windows setting is not read |
-| Motion speed 0.5×–2× | M5 | todo | `motion.speed` |
+| Motion speed 0.5×–2× | M5 | done | `motion.speed` divides the island's spring response (island.rs `step`) |
 
 ### Pip
 
@@ -118,20 +118,20 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Mood priority: pokes, love, happy, worried, then agent state, then music, hover, sleep | M1 | wip | same order as `moodFor`; no music or sleep yet |
 | Eyes follow the mouse near the island | M1 | wip | clamped, smooth |
 | Pip sits in the top right when open, shifts per mode | M1 | wip | pages keep room for him; modes set his place; no hat |
-| Pip shrinks a little and sits lower when wearing a hat in a small island | M1 | todo | Pip outfits are not drawn yet |
+| Pip shrinks a little and sits lower when wearing a hat in a small island | M1 | done | below 44 px tall: 0.8× and 0.22× lower, also for your own SVG outfits |
 | Pip squashes with the jelly kick | M0 | done | |
 | Focus timer ring around Pip that empties as time passes | M2 | wip | drawn on the resting and medium island; checked in --shots |
 | Chirps (no words): hello, bye, done, question, love, poke, grumpy, dizzy, achievement | M1 | todo | off with `features.sound`; no sounds yet |
-| Outfit unlocks: glasses 10, cap 25, headphones 50, crown 100 finished tasks | M5 | todo | |
-| Seasonal outfits worn by themselves (`outfit: auto`): witch Oct 24 to 31, Santa Dec 1 to 26, party Dec 31 to Jan 1 | M5 | todo | |
-| Your own outfits: an SVG in the outfits folder sits on his head | M5 | todo | |
-| Outfit menu: auto, none, built-ins you earned or are in season, your own | M5 | todo | |
-| Pip's look: theme colours, lavender, cream, graphite, or custom body and visor | M5 | todo | `pip.look`, `body`, `visor` |
-| Pip's name (1–24 characters) used in all strings | M5 | todo | `{pip}`, `{name}` placeholders |
-| Tasks counter "N tasks done together" | M5 | todo | |
-| Achievements: First task, 10, 25, 50, 100 tasks, Night owl, Quick one, Marathon | M5 | todo | a notification and confetti plus hearts when earned |
-| Pip gallery window shows every mood and outfit large | M5 | todo | replaces the localhost dev page |
-| Pip's pet-style app icons: lavender, cream, graphite | M5 | todo | tray and windows icon |
+| Outfit unlocks: glasses 10, cap 25, headphones 50, crown 100 finished tasks | M5 | done | pip.rs `wearable`, `outfit_for` |
+| Seasonal outfits worn by themselves (`outfit: auto`): witch Oct 24 to 31, Santa Dec 1 to 26, party Dec 31 to Jan 1 | M5 | done | |
+| Your own outfits: an SVG in the outfits folder sits on his head | M5 | wip | <data>\outfits\*.svg (200 KB max), polled every 2 s; shapes, fill, stroke, opacity, groups; no transforms, gradients or CSS classes |
+| Outfit menu: auto, none, built-ins you earned or are in season, your own | M5 | done | shots checked; live check pending |
+| Pip's look: theme colours, lavender, cream, graphite, or custom body and visor | M5 | done | `pip.look`, `body`, `visor`; pip.rs `colors` |
+| Pip's name (1–24 characters) used in all strings | M5 | done | `{pip}`, `{name}` filled from `pip.name` wherever Native shows his name (chat, quick page, toasts, screen reader) |
+| Tasks counter "N tasks done together" | M5 | wip | counted in pip.json (Electron's shape) for agent tasks with a prompt; shown by Settings (`pip::progress`) |
+| Achievements: First task, 10, 25, 50, 100 tasks, Night owl, Quick one, Marathon | M5 | wip | a toast (`features.notify.extras`) and Pip's love mood with a jump; no confetti or flying hearts yet (no particles in Native) |
+| Pip gallery window shows every mood and outfit large | M5 | done | replaces the localhost dev page; shots checked; live check pending |
+| Pip's pet-style app icons: lavender, cream, graphite | M5 | done | pebble-app/src/icon.rs, app.rc 111-113; `general.icon` changes the tray and windows; shots checked; live check pending |
 
 ---
 
@@ -219,7 +219,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | --- | --- | --- | --- |
 | Large clock and long date | M2 | done | |
 | Wi-Fi and Bluetooth switches; right-click opens Windows' own lists | M2 | wip | |
-| Settings gear on Home | M2 | wip | opens settings.json until the Settings window (M5) |
+| Settings gear on Home | M2 | done | the gear opens Settings (M5) |
 | "Update to {version}" button when an update is ready | M6 | todo | |
 | Tile per page: Agents (working count, or all done, or quiet) | M2 | done | |
 | Tile: Music (cover, title, artist) with its own play and pause button | M2 | wip | "Nothing playing" otherwise |
@@ -345,7 +345,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Prayer times worked out on this PC (adhan port) from your city | M2 | wip | tests ported |
 | 12 calculation methods | M2 | wip | Muslim World League, Egyptian, Karachi, Umm al-Qura, Dubai, Moonsighting, ISNA, Kuwait, Qatar, Singapore, Tehran, Diyanet |
 | Asr: Standard or Hanafi | M2 | wip | |
-| City lookup with Find (only the name goes to Open-Meteo), stores lat and lng | M2 | wip | Weather connector uses it too; find_city is in pebble-prayer; the Find box comes with the Settings window (M5) |
+| City lookup with Find (only the name goes to Open-Meteo), stores lat and lng | M2 | done | Find box in Settings → Reminders (M5) |
 | Next prayer on Home and as a resting chip | M2 | wip | |
 | At each prayer: a peek "It's time to pray", a chime, and a notification "Prayer time in {city}" | M2 | wip | `prayer.notify` |
 | Pause music at prayer time | M2 | wip | |
@@ -370,8 +370,8 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Provider: Codex (your ChatGPT login) | M3 | wip | |
 | Provider: Anthropic API, OpenAI API, Gemini API, DeepSeek API with your key | M3 | wip | |
 | Model list fetched from the provider; "Default (model)" | M3 | wip | `chat.model` |
-| API keys kept encrypted (DPAPI) in `keys.secrets`, sent only to that provider | M3 | wip | keys.secrets encrypted with DPAPI (pebble-ai keys); the key fields come with the Settings window (M5) |
-| "Needs a key for {provider}" with Open Settings | M3 | wip | "needs a key" with Open Settings in --shots; Open Settings opens settings.json until M5 |
+| API keys kept encrypted (DPAPI) in `keys.secrets`, sent only to that provider | M3 | done | key fields in Settings → Pip's chat (M5) |
+| "Needs a key for {provider}" with Open Settings | M3 | done | Open Settings opens the Settings window on Pip's chat (M5) |
 | Sign in for the `claude` and `codex` commands; `/login` in the box opens it | M3 | wip | the Claude desktop app's sign-in does not count |
 | Conversation kept in memory only | M3 | wip | |
 | Look: Ctrl+Alt+B shows Pip the window under the mouse | M3 | wip | `buddyShortcut` |
@@ -415,10 +415,10 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Connector host: enable and disable each, status On, Off, Needs attention, Starting | M4 | wip | pebble-connectors; the Settings list is M5 |
-| Settings fields per connector (text, list, number, choice) with "needed" marks | M4 | wip | pebble-connectors fields; the Settings window is M5 |
-| Secret fields move into DPAPI storage on save; the file then says `(saved encrypted)` | M4 | wip | Replace and Remove buttons; tested; Replace and Remove come with the Settings window (M5) |
-| `connectors.json` for settings and keys; "Edit connectors.json" | M4 | wip | used live; the Edit button comes with Settings (M5) |
+| Connector host: enable and disable each, status On, Off, Needs attention, Starting | M4 | done | listed in Settings → Connectors (M5) |
+| Settings fields per connector (text, list, number, choice) with "needed" marks | M4 | done | fields in Settings → Connectors (M5) |
+| Secret fields move into DPAPI storage on save; the file then says `(saved encrypted)` | M4 | done | Replace and Remove in Settings → Connectors (M5) |
+| `connectors.json` for settings and keys; "Edit connectors.json" | M4 | done | Edit connectors.json in Settings → Connectors (M5) |
 | Schedules per connector (every 15 s to 1 h) | M4 | wip | |
 | Widget kinds: card, chip, activity; tones ok, warn, info | M4 | wip | |
 | Widget with a link opens it; card is disabled without one | M4 | wip | |
@@ -511,70 +511,70 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Settings file is watched; changes apply the moment you save | M0 | done | |
 | Built-in themes: default, black, graphite, midnight, mist (light), high contrast | M0 | done | `themes/*.json` reused |
 | Custom theme file `custom.json` and your own `themes/*.json` | M0 | done | |
-| Theme `auto` follows Windows: Default when dark, Mist when light | M5 | todo | |
-| Settings window with section list on the left | M5 | todo | tabs below |
-| Settings search (Ctrl+F) with "Nothing found" and results list | M5 | todo | |
-| "Not saved: {error}" message when a change fails | M5 | todo | |
-| Open Settings on a tab from the island (Fix in Settings, Open Settings) | M5 | todo | |
-| General: language (English only for now) | M5 | todo | "more languages come with updates" |
-| General: Start with Windows | M5 | todo | `startWithWindows` |
-| General: shortcut pickers for open or close, tuck, buddy, voice, quick (Pip's page), game strip, allow, deny, mic mute | M5 | todo | "Press keys..." capture; Esc cancels, Backspace clears |
-| General: "Taken by another app: pick other keys" | M5 | todo | |
-| General: back to the default keys | M5 | todo | |
-| General: show the welcome tour again | M5 | todo | |
-| General: show the tips again | M5 | todo | |
+| Theme `auto` follows Windows: Default when dark, Mist when light | M5 | done | shots checked; live check pending |
+| Settings window with section list on the left | M5 | done | tabs below; shots checked; live check pending |
+| Settings search (Ctrl+F) with "Nothing found" and results list | M5 | done | shots checked; live check pending |
+| "Not saved: {error}" message when a change fails | M5 | done | shots checked; live check pending |
+| Open Settings on a tab from the island (Fix in Settings, Open Settings) | M5 | done | shots checked; live check pending |
+| General: language (English only for now) | M5 | done | "more languages come with updates"; shots checked; live check pending |
+| General: Start with Windows | M5 | done | pebble-win `startup`; shots checked; live check pending |
+| General: shortcut pickers for open or close, tuck, buddy, voice, quick (Pip's page), game strip, allow, deny, mic mute | M5 | done | "Press keys..." capture; Esc cancels, Backspace clears; shots checked; live check pending |
+| General: "Taken by another app: pick other keys" | M5 | done | shots checked; live check pending |
+| General: back to the default keys | M5 | done | shots checked; live check pending |
+| General: show the welcome tour again | M5 | done | shots checked; live check pending |
+| General: show the tips again | M5 | done | shots checked; live check pending |
 | General: updates on or off, version, status text, Check now, Restart to update | M6 | todo | |
-| General: Windows notifications switch, sounds switch, "Keep done on the island for" seconds | M5 | todo | |
-| General: which notifications (agent needs you, agent done, connectors, focus and drops and outfits) | M5 | todo | `notify.*` |
-| General: peeks switch; accessory batteries switch | M5 | todo | |
-| General: warn me as a CLI nears its limit | M5 | todo | `usageAlerts` |
-| General: Rest when (away, games, battery) | M5 | todo | |
-| Island: shape notch or floating pill | M5 | todo | |
-| Island: opens on hover or click | M5 | todo | |
-| Island: screen picker | M5 | todo | |
-| Island: position left, middle, right | M5 | todo | |
-| Island: hide while something is full screen (game mode) | M5 | todo | |
-| Island: game strip switch with its hint | M5 | todo | |
-| Island: see-through | M5 | todo | |
-| Island: living skins switch | M5 | todo | |
-| Island: compact detailed or minimal | M5 | todo | |
-| Island: resting chips left and right (none, time, battery, CPU, RAM, next prayer, connector chips) | M5 | todo | |
-| Island: pages to show | M5 | todo | |
-| Island: sizes (resting, width with news, asking, open, gap from top) with ranges and "Back to the default sizes" | M5 | todo | |
-| Appearance: theme picker (Auto, Default, Black, Graphite, Midnight, Mist, High contrast, Custom, your own) | M5 | todo | |
-| Appearance: Customize colours with live preview (background, text, quiet text, accent, ready, working, done, error, needs you, corner roundness) | M5 | todo | starts from the theme in use |
-| Appearance: "You are using your own colours (Custom)" and "Back to the default theme" | M5 | todo | |
-| Appearance: Open themes folder | M5 | todo | |
-| Appearance: Motion Follow Windows, Full, Reduced | M5 | todo | |
-| Appearance: app icon lavender, cream, graphite | M5 | todo | tray and Native's windows |
-| Pip: look (theme, lavender, cream, graphite, your own body and visor) with a live sample | M5 | todo | |
-| Pip: name, outfit menu, add your own outfit (SVG), tasks done count | M5 | todo | |
-| Pip: eyes follow my mouse; falls asleep after N minutes | M5 | todo | |
-| Agents: a switch per agent with connected, found on this PC, not found | M5 | todo | |
-| Agents: Claude's plan limits from your sign-in switch with explanation | M5 | todo | |
-| Agents: Terminals switches per shell, "opens in new terminals", minimum seconds | M5 | todo | |
-| Pip's chat: who answers (provider), hint about the free AI, model picker | M5 | todo | |
-| Pip's chat: read answers aloud, voice Natural or Windows with download status | M5 | todo | |
-| Pip's chat: API keys per provider (Saved or Not set, replace, remove) | M5 | todo | |
+| General: Windows notifications switch, sounds switch, "Keep done on the island for" seconds | M5 | done | shots checked; live check pending |
+| General: which notifications (agent needs you, agent done, connectors, focus and drops and outfits) | M5 | done | `notify.*`; shots checked; live check pending |
+| General: peeks switch; accessory batteries switch | M5 | done | shots checked; live check pending |
+| General: warn me as a CLI nears its limit | M5 | done | `usageAlerts`; shots checked; live check pending |
+| General: Rest when (away, games, battery) | M5 | done | shots checked; live check pending |
+| Island: shape notch or floating pill | M5 | done | shots checked; live check pending |
+| Island: opens on hover or click | M5 | done | shots checked; live check pending |
+| Island: screen picker | M5 | wip | the island shows on the main screen only; the picker comes with multi-monitor (M6) |
+| Island: position left, middle, right | M5 | done | shots checked; live check pending |
+| Island: hide while something is full screen (game mode) | M5 | done | shots checked; live check pending |
+| Island: game strip switch with its hint | M5 | done | shots checked; live check pending |
+| Island: see-through | M5 | done | shots checked; live check pending |
+| Island: living skins switch | M5 | done | shots checked; live check pending |
+| Island: compact detailed or minimal | M5 | done | shots checked; live check pending |
+| Island: resting chips left and right (none, time, battery, CPU, RAM, next prayer, connector chips) | M5 | done | shots checked; live check pending |
+| Island: pages to show | M5 | done | shots checked; live check pending |
+| Island: sizes (resting, width with news, asking, open, gap from top) with ranges and "Back to the default sizes" | M5 | done | shots checked; live check pending |
+| Appearance: theme picker (Auto, Default, Black, Graphite, Midnight, Mist, High contrast, Custom, your own) | M5 | done | shots checked; live check pending |
+| Appearance: Customize colours with live preview (background, text, quiet text, accent, ready, working, done, error, needs you, corner roundness) | M5 | done | starts from the theme in use; shots checked; live check pending |
+| Appearance: "You are using your own colours (Custom)" and "Back to the default theme" | M5 | done | shots checked; live check pending |
+| Appearance: Open themes folder | M5 | done | shots checked; live check pending |
+| Appearance: Motion Follow Windows, Full, Reduced | M5 | done | shots checked; live check pending |
+| Appearance: app icon lavender, cream, graphite | M5 | done | icon.rs + `tray::set_icon`; shots checked; live check pending |
+| Pip: look (theme, lavender, cream, graphite, your own body and visor) with a live sample | M5 | done | shots checked; live check pending |
+| Pip: name, outfit menu, add your own outfit (SVG), tasks done count | M5 | done | shots checked; live check pending |
+| Pip: eyes follow my mouse; falls asleep after N minutes | M5 | done | shots checked; live check pending |
+| Agents: a switch per agent with connected, found on this PC, not found | M5 | done | shots checked; live check pending |
+| Agents: Claude's plan limits from your sign-in switch with explanation | M5 | done | shots checked; live check pending |
+| Agents: Terminals switches per shell, "opens in new terminals", minimum seconds | M5 | done | shots checked; live check pending |
+| Pip's chat: who answers (provider), hint about the free AI, model picker | M5 | done | shots checked; live check pending |
+| Pip's chat: read answers aloud, voice Natural or Windows with download status | M5 | done | shots checked; live check pending |
+| Pip's chat: API keys per provider (Saved or Not set, replace, remove) | M5 | done | shots checked; live check pending |
 | Pip's chat: Chat apps (experimental) with warning, extension folder, pairing key, port, desktop apps | M6 | todo | see "Chat apps bridge" |
-| Pip's chat: instant answers (translate into, clipboard tools, explain and summarize) | M5 | todo | |
-| Extras: Music, song lyrics, clipboard history, screen time switches | M5 | todo | |
-| Extras: focus sound picker | M5 | todo | |
-| Extras: Focus guard (switch, sites one per line, "Open anyway" lasts) | M5 | todo | |
-| Game strip tab: shortcut note, items with arrows, per-item hints, fps note | M5 | todo | |
-| Reminders tab: water (every N min), stand up (after N min), hours From and To | M5 | todo | |
-| Reminders tab: prayer (show, city and Find, method, Asr, notify, pause music) | M5 | todo | |
-| Connectors tab: list with On or Off, fields, Find values, Copy webhook address, Edit connectors.json | M5 | todo | connectors themselves M4 |
-| Advanced: Test mode scene picker and "Off (real sessions)" | M5 | todo | |
-| Advanced: port for agents (47911) with restart note | M5 | todo | `server.port` 1024–65535 |
-| Advanced: Edit settings.json, Open log, Clear history, Restart, Quit | M5 | todo | |
+| Pip's chat: instant answers (translate into, clipboard tools, explain and summarize) | M5 | done | shots checked; live check pending |
+| Extras: Music, song lyrics, clipboard history, screen time switches | M5 | done | shots checked; live check pending |
+| Extras: focus sound picker | M5 | done | shots checked; live check pending |
+| Extras: Focus guard (switch, sites one per line, "Open anyway" lasts) | M5 | done | shots checked; live check pending |
+| Game strip tab: shortcut note, items with arrows, per-item hints, fps note | M5 | done | shots checked; live check pending |
+| Reminders tab: water (every N min), stand up (after N min), hours From and To | M5 | done | shots checked; live check pending |
+| Reminders tab: prayer (show, city and Find, method, Asr, notify, pause music) | M5 | done | shots checked; live check pending |
+| Connectors tab: list with On or Off, fields, Find values, Copy webhook address, Edit connectors.json | M5 | done | connectors themselves M4; shots checked; live check pending |
+| Advanced: Test mode scene picker and "Off (real sessions)" | M5 | todo | needs the test scenes (M1 row); `--shots` covers them for now |
+| Advanced: port for agents (47911) with restart note | M5 | done | `server.port` 1024–65535; shots checked; live check pending |
+| Advanced: Edit settings.json, Open log, Clear history, Restart, Quit | M5 | done | shots checked; live check pending |
 | Advanced: Report a problem (kind, description, diagnostics and recent log with the user folder hidden, GitHub problem form; tray item opens it) | M6 | todo | added after 0.5.3; see ROADMAP "Changes to Pebble after 0.5.3" |
 | Crashes: a crashed window reloads by itself; crashes and a run that didn't end through Quit go in the log | M6 | todo | added after 0.5.3 |
 | Advanced: Diagnostics (Check now, running state, Copy report) | M6 | todo | see App → Diagnostics |
 | What's new tab with the release notes, "latest" tag, every earlier release | M6 | todo | opens after an update |
-| Import from Pebble: settings, notes, to-dos, themes, outfits, history, once | M5 | todo | Native-only |
+| Import from Pebble: settings, notes, to-dos, themes, outfits, history, once | M5 | done | Settings → Advanced → Import from Pebble (pebble-core `import`); shots checked; live check pending |
 | Secrets (API keys, connector keys) encrypted with Windows DPAPI | M0 | todo | core, used from M3 and M4 |
-| Settings window is a normal composited window, with keyboard focus order and screen-reader names | M5 | todo | |
+| Settings window is a normal composited window, with keyboard focus order and screen-reader names | M5 | done | shots checked; live check pending |
 
 ---
 
@@ -582,17 +582,17 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Welcome tour opens on first start (`welcomed`) and via `--welcome` | M5 | todo | |
-| Step 1: "Hi! I live in the island" with a language picker | M5 | todo | |
-| Step 2: which AIs to follow (the found ones switched on; "None found" message) | M5 | todo | |
-| Step 3: terminals, "tell me when a long command finishes" | M5 | todo | |
-| Step 4: try open, close and tuck on the real island, with a small demo and a tick per step | M5 | todo | text adapts to hover or click; Pause the demo |
-| Step 5: theme (Auto, Default, Mist), water, stand up, screen time, prayer times | M5 | todo | |
-| Step 6: "All set" with Pip's name field | M5 | todo | Pip happy |
-| Tour: Next, Back, Skip, Start, "Step n of N" dots | M5 | todo | headings take focus on each step |
-| Tour: Pip drawn in the window, mood changes per step | M5 | todo | |
+| Welcome tour opens on first start (`welcomed`) and via `--welcome` | M5 | done | shots checked; live check pending |
+| Step 1: "Hi! I live in the island" with a language picker | M5 | done | shots checked; live check pending |
+| Step 2: which AIs to follow (the found ones switched on; "None found" message) | M5 | done | shots checked; live check pending |
+| Step 3: terminals, "tell me when a long command finishes" | M5 | done | shots checked; live check pending |
+| Step 4: try open, close and tuck on the real island, with a small demo and a tick per step | M5 | done | text adapts to hover or click; Pause the demo; shots checked; live check pending |
+| Step 5: theme (Auto, Default, Mist), water, stand up, screen time, prayer times | M5 | done | shots checked; live check pending |
+| Step 6: "All set" with Pip's name field | M5 | done | Pip happy; shots checked; live check pending |
+| Tour: Next, Back, Skip, Start, "Step n of N" dots | M5 | done | headings take focus on each step; shots checked; live check pending |
+| Tour: Pip drawn in the window, mood changes per step | M5 | done | shots checked; live check pending |
 | Focus guard window | M2 | done | see "Focus and timers" |
-| Pip gallery window | M5 | todo | |
+| Pip gallery window | M5 | done | shots checked; live check pending |
 | "Phone drop" and other Windows notifications use Pebble Native's app id and a Start menu shortcut | M1 | wip | needed for toasts |
 
 ---
@@ -653,14 +653,14 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Tray menu: Open, Report a problem, Quit | M0 | done | |
 | Tray click toggles the island | M1 | wip | |
 | Tray menu: Tucked away (checked), Notifications and Sounds switches | M1 | todo | no tray switches yet |
-| Tray menu: Settings... | M5 | todo | |
+| Tray menu: Settings... | M5 | done | shots checked; live check pending |
 | Tray menu: "Restart to update to {version}" on top when ready | M6 | todo | |
 | Tray tooltip says what goes on ("N working", "N needs you", "tucked away") | M1 | todo | tray tooltip is fixed text |
-| Tray icon follows the chosen app icon | M5 | todo | |
+| Tray icon follows the chosen app icon | M5 | done | `tray::set_icon` on a `general.icon` change; shots checked; live check pending |
 | Global shortcuts registered, re-registered on change, with taken-by-another-app detection | M1 | wip | nine shortcuts: toggle, tuck, buddy, voice, quick, strip, allow, deny, mic; only 4 registered: toggle, tuck, allow, deny |
 | Command line: `--settings`, `--welcome`, `--quit`, `--scene=name` and `--scene=off` | M1 | wip | only `--quit`, `--version`, `--shots` so far; no `--settings`, `--welcome`, `--scene` |
 | Command line: `--shots` renders every view to PNG | M0 | todo | replaces `--capture` |
-| Start with Windows | M5 | todo | |
+| Start with Windows | M5 | done | pebble-win `startup`, the General switch; reconciled at start; shots checked; live check pending |
 | Installer: per-user NSIS, no admin; uninstall removes hooks from every agent and shell | M0 | todo | |
 | Updater: GitHub pre-releases, ed25519 signed; checks a minute after start and every 6 hours | M6 | todo | |
 | Updater: downloads in the background, installs on restart ("Restart to update" or next quit) | M6 | todo | |

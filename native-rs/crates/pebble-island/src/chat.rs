@@ -93,7 +93,7 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
         ui.c.text(&th, x + (w - th.width) / 2.0, cy + 30.0, pal.muted);
         let label = t("i.chat.openSettings", &[]);
         let bw = ui.layout(&label, &pal.font(0.93), 260.0)?.width + 16.0;
-        ui.button(&label, None, x + (w - bw) / 2.0, cy + 40.0 + th.height, 0.0, Style::Normal, Action::Do(Do::Settings))?;
+        ui.button(&label, None, x + (w - bw) / 2.0, cy + 40.0 + th.height, 0.0, Style::Normal, Action::Do(Do::Settings("chat")))?;
         return Ok(cy + 80.0 + th.height - y)
     }
     if let Some(windows) = &chat.windows {

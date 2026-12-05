@@ -6,6 +6,7 @@ use crate::day::{Day, Do, PageId, View, Views};
 use crate::pages;
 use crate::modes::{self, Mode};
 use crate::pip::{self, Mood, PipLook};
+use crate::skins;
 use crate::shape::{self, Box};
 use crate::ui::{Action, FieldId, Hit, Pal, SliderId, Style, Ui};
 use crate::words;
@@ -101,6 +102,11 @@ pub struct Island {
     happy_at: f32,
     worried_at: f32,
     poked_at: f32,
+    /// finished tasks (outfits unlock with them) and your own outfits (the outfits folder)
+    pip_done: u32,
+    custom_outfits: Vec<(String, pip::SvgOutfit)>,
+    /// the first start today, for the vines (the app keeps it)
+    pub day_start_ms: i64,
     // the mouse and keyboard
     mouse: Option<(f32, f32)>,
     hover_since: Option<f32>,
@@ -130,6 +136,7 @@ impl Island {
             rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
             look_x: Spring::new(0.0), look_y: Spring::new(0.0), kick_at: None, kicked_hello: false, blink_at: -10.0, wink: false,
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
+            pip_done: 0, custom_outfits: vec![], day_start_ms: pebble_core::time::now_ms(),
             mouse: None, hover_since: None, left_at: None, focus: None, fields: HashMap::new(), picked: BTreeMap::new(), ask_shown: None, peek: None, dropping: false,
             content_h: 0.0, hits: vec![], effects: vec![], window_w, now_ms: pebble_core::time::now_ms(), t: 0.0,
         };
@@ -335,6 +342,21 @@ impl Island {
         if self.reduced() { self.phase = Phase::Gone; self.effects.push(Effect::Gone); return }
         self.phase = Phase::Bye;
         self.open = false;
+    }
+
+    /// Pip's progress: finished tasks and your own outfits (id, drawing).
+    pub fn set_pip(&mut self, done: u32, custom: Vec<(String, pip::SvgOutfit)>) { self.pip_done = done; self.custom_outfits = custom; }
+
+    /// An achievement was earned: Pip loves it (hearts in his eyes) and jumps.
+    // shortcut: no confetti or flying hearts yet (no particles in Native); they come with the particles
+    pub fn celebrate(&mut self) { self.love(); self.kick(); }
+
+    /// The outfit Pip wears now (pip.outfit, tasks done, today's date, your own outfits).
+    fn outfit(&self) -> Option<String> {
+        let ms = self.now_ms + i64::from(pebble_core::time::utc_offset_minutes(self.now_ms)) * 60_000;
+        let (_, m, d) = pebble_core::time::civil(ms.div_euclid(86_400_000));
+        let custom: Vec<String> = self.custom_outfits.iter().map(|(id, _)| id.clone()).collect();
+        pip::outfit_for(&self.settings.pip.outfit, self.pip_done, (m, d), &custom)
     }
 
     fn kick(&mut self) { if !self.reduced() { self.kick_at = Some(self.t); } }
@@ -780,10 +802,15 @@ impl Island {
         let focus = self.focus.clone();
         let mouse = self.mouse;
         let tok = &self.theme.tokens;
-        let (body, visor) = (tok.color(&tok.pip_body), tok.color(&tok.pip_visor));
+        let sp = &self.settings.pip;
+        let (body, visor) = pip::colors(&sp.look, &sp.body, &sp.visor, tok);
         let openness = self.eyes.value / 100.0;
-        let size = (b.h * 0.62).clamp(10.0, 24.0);
-        let (px, py) = (window_w / 2.0 + self.eye_dx.value * (b.w / target.w.max(1.0)), b.y + self.eye_y.value.min(b.h / 2.0));
+        let outfit = self.outfit();
+        let custom = outfit.as_ref().and_then(|o| self.custom_outfits.iter().find(|(id, _)| id == o)).map(|(_, svg)| svg);
+        // a hat needs room in the small island: Pip gets a little smaller and sits a little lower
+        let hat = outfit.as_deref().is_some_and(|o| custom.is_some() || pip::HATS.contains(&o)) && b.h < 44.0;
+        let size = (b.h * 0.62).clamp(10.0, 24.0) * if hat { 0.8 } else { 1.0 };
+        let (px, py) = (window_w / 2.0 + self.eye_dx.value * (b.w / target.w.max(1.0)), b.y + self.eye_y.value.min(b.h / 2.0) + if hat { size * 0.22 } else { 0.0 });
         let bt = (self.t - self.blink_at) / 0.14;
         let blink = (0.0..1.0).contains(&bt) && matches!(mood, Mood::Idle | Mood::Curious | Mood::Focused);
         let squash = self.kick_at.map_or(0.0, |at| jelly(self.t - at, 1.0)) * 1.6;
@@ -791,13 +818,17 @@ impl Island {
         let (look_x, look_y, wink) = (self.look_x.value / 100.0, self.look_y.value / 100.0, self.wink);
         let ring = self.day.focus.as_ref().filter(|f| !f.on_break);
         let mic_off = self.day.mic_muted == Some(true);
+        if self.settings.island.skins && !thin && mode == Mode::Resting {
+            let skin = skins::skin_for(f32::from(self.day.cpu), pebble_core::time::local(self.now_ms).0, skins::day_hours(self.now_ms, self.day_start_ms));
+            c.layer(&path, 1.0, |c| skins::draw(c, b, notch, skin, pip_t))??;
+        }
         c.layer(&path, 1.0, |c| -> Result<()> {
             if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked {
                 pip::draw(c, &PipLook {
                     x: px, y: py, size, mood, t: pip_t, squash,
                     color: if status == Status::Ready { crate::pip::resting_eyes(pal.text, visor) } else { pal.status(status) }, body, visor,
                     open: openness * if blink && !wink { (1.0 - 2.0 * bt).abs() } else { 1.0 }, wink: blink && wink,
-                    look_x, look_y, outfit: None,
+                    look_x, look_y, outfit: outfit.as_deref(), custom,
                 })?;
                 // a focus round: a ring round Pip that empties as the time passes
                 if let Some(f) = ring && mode != Mode::Open {
@@ -826,7 +857,7 @@ impl Island {
                     Mode::Ask => self.ask_card(&mut ui, ox, oy, target.w, &shown)?,
                     Mode::Open => {
                         let badges: Vec<PageId> = if shown.iter().any(|s| s.ask.is_some()) && self.page_id != PageId::Agents { vec![PageId::Agents] } else { vec![] };
-                        pages::nav(&mut ui, ox, oy + 8.0, target.w, self.page_id, &badges)?;
+                        pages::nav(&mut ui, ox, oy + 8.0, target.w, self.page_id, &badges, &self.settings.island.hidden_pages)?;
                         let top = oy + pages::TOP;
                         pages::TOP + if self.page_id == PageId::Agents {
                             agents::page(&mut ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked },

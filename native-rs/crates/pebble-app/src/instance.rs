@@ -21,7 +21,8 @@ pub fn claim() -> Option<HANDLE> {
 /// The running Pebble Native's island window.
 pub fn running() -> Option<HWND> { unsafe { FindWindowW(CLASS, None) }.ok() }
 
-pub fn tell(hwnd: HWND, msg: u32) { unsafe { let _ = PostMessageW(Some(hwnd), msg, WPARAM(0), LPARAM(0)); } }
+pub fn tell(hwnd: HWND, msg: u32) { tell_with(hwnd, msg, 0) }
+pub fn tell_with(hwnd: HWND, msg: u32, wp: usize) { unsafe { let _ = PostMessageW(Some(hwnd), msg, WPARAM(wp), LPARAM(0)); } }
 
 /// Electron Pebble runs (Pebble.exe).
 pub fn electron_pebble_runs() -> bool {

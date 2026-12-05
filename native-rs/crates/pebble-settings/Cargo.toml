@@ -1,0 +1,22 @@
+[package]
+name = "pebble-settings"
+description = "Pebble Native's Settings window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pebble-core.workspace = true
+pebble-ui.workspace = true
+pebble-island.workspace = true
+pebble-connectors.workspace = true
+pebble-ai = { path = "../pebble-ai" }
+pebble-quick = { path = "../pebble-quick" }
+serde_json.workspace = true
+windows = { workspace = true, features = [
+  "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi",
+  "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Controls", "Win32_UI_Controls_Dialogs", "Win32_System_LibraryLoader",
+] }
+
+[lints]
+workspace = true
