@@ -11,6 +11,7 @@ pub const MIC: i32 = 5;
 pub const BUDDY: i32 = 6;
 pub const VOICE: i32 = 7;
 pub const QUICK: i32 = 8;
+pub const STRIP: i32 = 9;
 
 /// (modifiers, virtual key), or None for something RegisterHotKey can't take.
 pub fn parse(accel: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {

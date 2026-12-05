@@ -6,7 +6,7 @@ use windows::Win32::Storage::FileSystem::{FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOT
 use windows::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
 use windows::core::HSTRING;
 
-pub fn changes(dirs: &[PathBuf], changed: impl Fn()) {
+pub fn changes(dirs: &[PathBuf], mut changed: impl FnMut()) {
     let handles: Vec<HANDLE> = dirs.iter()
         .filter_map(|d| unsafe { FindFirstChangeNotificationW(&HSTRING::from(d.as_os_str()), false, FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME) }.ok())
         .collect();

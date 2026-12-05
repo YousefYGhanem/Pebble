@@ -93,7 +93,18 @@ impl Store {
     /// (Windows fires several events per save). The caller reloads with `load`.
     pub fn watch(&self, changed: impl Fn() + Send + 'static) {
         let dirs = [self.file.parent().unwrap().to_path_buf(), self.themes_dir.clone()];
-        std::thread::Builder::new().name("store-watch".into()).spawn(move || crate::watch::changes(&dirs, changed)).expect("thread");
+        // the data folder also holds notes, to-dos and connectors' files: only settings.json or a theme counts
+        let (file, themes) = (self.file.clone(), self.themes_dir.clone());
+        let stamp = move || {
+            let m = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+            let themes = std::fs::read_dir(&themes).map(|d| d.flatten().filter_map(|e| m(&e.path()).map(|t| (e.file_name(), t))).collect::<Vec<_>>()).unwrap_or_default();
+            (m(&file), themes)
+        };
+        let mut last = stamp();
+        std::thread::Builder::new().name("store-watch".into()).spawn(move || crate::watch::changes(&dirs, || {
+            let now = stamp();
+            if now != last { last = now; changed(); }
+        })).expect("thread");
     }
 }
 

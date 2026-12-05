@@ -26,7 +26,7 @@ pub const WM_MSG: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 6;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[allow(clippy::large_enum_variant)] // a few a second, as the hub's own Event
-pub enum Msg { Hub(Event), Expand(Option<String>), Poll(Poll), Day(crate::day::Sys), Talk(crate::talk::Ev) }
+pub enum Msg { Hub(Event), Expand(Option<String>), Poll(Poll), Day(crate::day::Sys), Talk(crate::talk::Ev), Pc(crate::pc::Ev), Connectors }
 #[derive(Clone, Copy)]
 pub enum Poll { Claude, Codex }
 
@@ -252,6 +252,8 @@ impl App {
             Msg::Poll(p) => self.poll(p, hub),
             Msg::Day(m) => self.day_msg(m),
             Msg::Talk(e) => self.talk_msg(e),
+            Msg::Pc(e) => self.pc_msg(e),
+            Msg::Connectors => self.connectors_msg(),
         }
     }
 

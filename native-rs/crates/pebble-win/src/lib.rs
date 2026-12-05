@@ -16,3 +16,9 @@ pub mod capture;
 pub mod dictate;
 pub mod pick;
 pub mod speech;
+// M4 (PC page, game mode, peeks): accessory batteries, GPU and temperatures, full screen, peek sources, disk space.
+pub mod accessories;
+pub mod disk;
+pub mod fullscreen;
+pub mod peeks;
+pub mod sensors;

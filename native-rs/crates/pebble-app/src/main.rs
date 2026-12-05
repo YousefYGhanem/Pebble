@@ -9,11 +9,13 @@
 #![windows_subsystem = "windows"]
 mod agents;
 mod clipboard;
+mod connectors;
 mod day;
 mod devtools;
 mod guard;
 mod hotkeys;
 mod instance;
+mod pc;
 mod talk;
 mod tray;
 
@@ -46,6 +48,8 @@ const T_TICK: usize = 3;
 const T_LATER: usize = 4;
 /// the day's reminders, timers and checks: once a second
 const T_DAY: usize = 5;
+/// peeks, game mode and the rest level, every 400 ms
+const T_PC: usize = 6;
 /// the goodbye finished: the window goes
 const WM_GONE: u32 = WM_APP + 7;
 /// a second launch asks the running one to open its island
@@ -110,6 +114,8 @@ struct App {
     talk: talk::Talk,
     /// the focus guard's calm screen, while it is up
     calm: Option<guard::Calm>,
+    pc: pc::Pc,
+    connectors: std::sync::Arc<pebble_connectors::Host>,
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -164,7 +170,7 @@ impl App {
 
     fn bind_shortcuts(&self) {
         let g = &self.store.settings.general;
-        for (id, keys) in [(hotkeys::TOGGLE, &g.toggle_shortcut), (hotkeys::TUCK, &g.tuck_shortcut), (hotkeys::ALLOW, &g.allow_shortcut), (hotkeys::DENY, &g.deny_shortcut), (hotkeys::MIC, &g.mic_shortcut), (hotkeys::BUDDY, &g.buddy_shortcut), (hotkeys::VOICE, &g.voice_shortcut), (hotkeys::QUICK, &g.quick_shortcut)] {
+        for (id, keys) in [(hotkeys::TOGGLE, &g.toggle_shortcut), (hotkeys::TUCK, &g.tuck_shortcut), (hotkeys::ALLOW, &g.allow_shortcut), (hotkeys::DENY, &g.deny_shortcut), (hotkeys::MIC, &g.mic_shortcut), (hotkeys::BUDDY, &g.buddy_shortcut), (hotkeys::VOICE, &g.voice_shortcut), (hotkeys::QUICK, &g.quick_shortcut), (hotkeys::STRIP, &g.strip_shortcut)] {
             if !hotkeys::bind(self.win.hwnd, id, keys) { warn!("shortcuts", "{keys} is taken by another app (or not a shortcut Windows can register)"); }
         }
     }
@@ -202,6 +208,7 @@ impl App {
         self.island.set_theme(self.store.settings.clone(), self.store.theme.clone());
         self.agents.apply(&self.store.settings);
         self.bind_shortcuts();
+        self.connectors_context();
         self.push_day();
         self.changed();
     }
@@ -272,6 +279,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_TIMER if wp.0 == T_TICK => { app.island.step(0.0, now, pebble_core::time::now_ms()); app.present(); }
             WM_TIMER if wp.0 == T_LATER => { app.run_later(); app.changed(); }
             WM_TIMER if wp.0 == T_DAY => app.day_tick(),
+            WM_TIMER if wp.0 == T_PC => app.pc_tick(),
             pebble_shell::clipwatch::WM_CLIPBOARDUPDATE => { app.clip_changed(); app.changed(); }
             day::WM_DROP => { app.dropped(wp.0); app.changed(); }
             WM_TIMER if wp.0 == T_BLINK => {
@@ -290,6 +298,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 hotkeys::DENY => app.answer_by_key(false),
                 hotkeys::MIC => { app.mic_by_key(); app.changed(); }
                 hotkeys::BUDDY => app.buddy(),
+                hotkeys::STRIP => { app.strip_by_key(); app.changed(); }
                 // Pip's page with the box ready to type (and Windows voice typing in it)
                 hotkeys::QUICK | hotkeys::VOICE => {
                     app.island.open_page(pebble_island::day::PageId::Chat);
@@ -417,6 +426,7 @@ fn shots(dir: &std::path::Path) -> Result<()> {
     let usage = vec![(Agent::Claude, Usage { five_hour: Some(Window { used: 62.0, resets_at: now + 2 * 3_600_000 }), seven_day: Some(Window { used: 81.0, resets_at: now + 3 * 86_400_000 }), ..Default::default() })];
     // (name, sessions, open, tab)
     use pebble_island::day::{self as d, PageId};
+    use pebble_island::widgets as wd;
     let task = |id: &str, text: &str, due: Option<i64>, done: bool| d::Task { id: id.into(), text: text.into(), due, daily: false, done };
     let day = d::Day {
         music_on: true,
@@ -438,9 +448,26 @@ fn shots(dir: &std::path::Path) -> Result<()> {
         prayer: Some(("asr".into(), now + 2 * 3_600_000)),
         screen: vec![("Code".into(), 7_380), ("Chrome".into(), 3_100)],
         glasses: 3,
+        widgets: vec![
+            wd::Widget { connector: "github".into(), id: "reviews".into(), kind: wd::Kind::Card, title: Some("GitHub".into()), text: "2 reviews · 5 unread".into(), icon: Some("agents".into()), tone: wd::Tone::Warn,
+                lines: vec!["Fix the island's spring".into(), "Pebble Native M4".into()], link: Some("https://github.com/pulls/review-requested".into()), ..Default::default() },
+            wd::Widget { connector: "weather".into(), id: "now".into(), kind: wd::Kind::Card, title: Some("Amman".into()), text: "14° · Partly cloudy".into(), icon: Some("⛅".into()),
+                lines: vec!["Rain in the next hour".into()], ..Default::default() },
+            wd::Widget { connector: "calendar".into(), id: "next".into(), kind: wd::Kind::Card, title: Some("Calendar".into()), text: "Design review · 15:00".into(), icon: Some("history".into()),
+                lines: vec!["in 3 h".into()], ..Default::default() },
+            wd::Widget { connector: "countdowns".into(), id: "all".into(), kind: wd::Kind::Card, title: Some("Countdowns".into()), text: "New year · 27 days".into(), icon: Some("🎉".into()), tone: wd::Tone::Ok, ..Default::default() },
+            wd::Widget { connector: "weather".into(), id: "chip".into(), kind: wd::Kind::Chip, text: "⛅ 14°".into(), ..Default::default() },
+        ],
+        trouble: vec![wd::Trouble { name: "DeepSeek balance".into(), problem: "needs your API key".into() }],
+        batteries: vec![
+            wd::Battery { name: "MX Master 3S".into(), kind: wd::Accessory::Mouse, level: 14, charging: false },
+            wd::Battery { name: "Xbox Wireless Controller".into(), kind: wd::Accessory::Controller, level: 62, charging: true },
+            wd::Battery { name: "WH-1000XM5".into(), kind: wd::Accessory::Headset, level: 80, charging: false },
+        ],
+        sensors: wd::Sensors { gpu: Some(87), gpu_temp: Some(71), cpu_temp: None },
         ..Default::default()
     };
-    let pages = [("home", PageId::Home), ("music", PageId::Music), ("files", PageId::Files), ("clipboard", PageId::Clipboard), ("notes", PageId::Notes), ("focus", PageId::Focus)];
+    let pages = [("home", PageId::Home), ("widgets", PageId::Widgets), ("music", PageId::Music), ("files", PageId::Files), ("clipboard", PageId::Clipboard), ("notes", PageId::Notes), ("focus", PageId::Focus)];
     let views: [(&str, Vec<Session>, bool, &str); 7] = [
         ("resting", vec![], false, ""),
         ("medium", vec![running.clone()], false, ""),
@@ -514,10 +541,13 @@ Change the test, not the timer.".into(), look: None },
         let lines = [
             ("line-music", d::Day { focus: None, ..day.clone() }),
             ("line-focus", d::Day { media: None, ..day.clone() }),
+            ("line-activity", d::Day { media: None, focus: None, widgets: vec![wd::Widget { connector: "scores".into(), id: "live".into(), kind: wd::Kind::Activity, title: Some("Arsenal 2–1 Chelsea".into()), text: "67'".into(), icon: Some("⚽".into()), ..Default::default() },
+                wd::Widget { connector: "webhook".into(), id: "upload".into(), kind: wd::Kind::Activity, title: Some("Upload".into()), text: "site build".into(), progress: Some(64.0), ..Default::default() }], ..day.clone() }),
+            ("line-strip", d::Day { strip: true, ..day.clone() }),
             ("line-reminder", d::Day { reminder: Some(d::Reminder { icon: "water", title: "Drink water".into(), sub: "Time for a glass of water".into(), yes: "Drank".into(), no: "Later".into() }), ..day.clone() }),
         ];
         let mut chipped = settings.clone();
-        (chipped.island.chips.left, chipped.island.chips.right) = ("time".into(), "cpu".into());
+        (chipped.island.chips.left, chipped.island.chips.right) = ("time".into(), "widget:weather/chip".into());
         let mut island = Island::new(chipped, pebble_core::theme::built_in(id).unwrap(), w);
         island.set_state(vec![], usage.clone(), vec![], now);
         island.set_day(d::Day { mic_muted: Some(true), media: None, focus: None, ..day.clone() });
@@ -591,7 +621,8 @@ fn main() -> Result<()> {
     let seed = (Instant::now().elapsed().as_nanos() as u32) ^ std::process::id().wrapping_mul(2_654_435_761) | 1;
     APP.with(|cell| {
         let today = day::Today::start(&dir);
-        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir) };
+        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir) };
+        app.connectors_context();
         app.present();
         app.schedule_blink();
         app.bind_shortcuts();
@@ -605,7 +636,7 @@ fn main() -> Result<()> {
     // the clipboard list and snips, files dragged in, and the day's second
     if let Err(e) = pebble_shell::clipwatch::listen(hwnd) { warn!("clipboard", "not watched: {e}"); }
     if let Err(e) = pebble_shell::drop::register(hwnd, day::WM_DROP) { warn!("shelf", "files can't be dropped: {e}"); }
-    unsafe { SetTimer(Some(hwnd), T_DAY, 1000, None); }
+    unsafe { SetTimer(Some(hwnd), T_DAY, 1000, None); SetTimer(Some(hwnd), T_PC, 400, None); }
 
     let mut msg = MSG::default();
     unsafe {

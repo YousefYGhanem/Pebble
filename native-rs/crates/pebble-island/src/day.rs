@@ -3,20 +3,20 @@
 // The island stays free of the services themselves: it only draws this and sends back `Do`.
 use pebble_ui::gfx::Image;
 
-/// The open island's pages, in the order of the page row (PAGES in pages.ts; Pip's page and Widgets come later).
+/// The open island's pages, in the order of the page row (PAGES in pages.ts).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum PageId { #[default] Home, Agents, Chat, Music, Files, Clipboard, Notes, Focus }
+pub enum PageId { #[default] Home, Agents, Chat, Music, Files, Clipboard, Notes, Focus, Widgets }
 
 impl PageId {
-    pub const ALL: [PageId; 8] = [PageId::Home, PageId::Agents, PageId::Chat, PageId::Music, PageId::Files, PageId::Clipboard, PageId::Notes, PageId::Focus];
+    pub const ALL: [PageId; 9] = [PageId::Home, PageId::Agents, PageId::Chat, PageId::Music, PageId::Files, PageId::Clipboard, PageId::Notes, PageId::Focus, PageId::Widgets];
     /// its i18n key (`i.page.{key}`) and the name Settings uses
     pub fn key(self) -> &'static str {
         match self {
             PageId::Home => "home", PageId::Agents => "agents", PageId::Chat => "chat", PageId::Music => "music", PageId::Files => "files",
-            PageId::Clipboard => "clipboard", PageId::Notes => "notes", PageId::Focus => "focus",
+            PageId::Clipboard => "clipboard", PageId::Notes => "notes", PageId::Focus => "focus", PageId::Widgets => "widgets",
         }
     }
-    pub fn icon(self) -> &'static str { self.key() }
+    pub fn icon(self) -> &'static str { if self == PageId::Widgets { "grid" } else { self.key() } }
     /// a gap before it in the page row: you and the agents · what you play and keep · your own things
     pub fn group_start(self) -> bool { matches!(self, PageId::Music | PageId::Notes) }
 }
@@ -147,6 +147,16 @@ pub struct Day {
     /// an undo offer: what just happened ("Note deleted"), until it times out
     pub undo: Option<String>,
     pub reminder: Option<Reminder>,
+    /// connectors' widgets, and the ones on but in trouble
+    pub widgets: Vec<crate::widgets::Widget>,
+    pub trouble: Vec<crate::widgets::Trouble>,
+    /// wireless accessories' batteries, lowest first
+    pub batteries: Vec<crate::widgets::Battery>,
+    /// this PC's battery: (level, charging), None on a desktop
+    pub battery: Option<(u8, bool)>,
+    pub sensors: crate::widgets::Sensors,
+    /// the game strip shows (a full-screen game with the strip on)
+    pub strip: bool,
 }
 
 impl Day {
@@ -198,6 +208,8 @@ pub enum Do {
     ChatSay(u64),
     /// put words in the box (a starter, a suggestion); the island does it itself
     ChatSetBox(String),
+    /// open a widget's link: (connector, widget id)
+    WidgetOpen(String, String),
 }
 
 /// A choice that only changes what a page shows.
