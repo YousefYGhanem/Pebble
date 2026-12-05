@@ -471,11 +471,11 @@ const en: Content = {
   native: {
     kicker: 'Pebble Native',
     title: 'Pebble, rebuilt in native Rust',
-    text: 'An experimental rebuild of Pebble without Electron: one small program that starts in about 0.1 s. The island, Pip and your agents already work, and so does your day: Home with quick controls, music with lyrics, the files shelf, the clipboard, notes and to-dos with reminders, focus rounds with the focus guard, water and stand-up reminders, prayer times and screen time. It installs next to Pebble, but run one at a time.',
+    text: 'An experimental rebuild of Pebble without Electron: one small program that starts in about 0.1 s. The island, Pip and your agents already work, and so does your day: Home with quick controls, music with lyrics, the files shelf, the clipboard, notes and to-dos with reminders, focus rounds with the focus guard, water and stand-up reminders, prayer times and screen time. Pip’s page is here too: chat, instant answers, Look at a window and reading aloud. It installs next to Pebble, but run one at a time.',
     badge: 'Experimental',
     button: 'Download the pre-release',
     missingTitle: 'Not there yet',
-    missing: ['Settings window (edit settings.json for now)', 'Chat with Pip and instant answers', 'Connectors, widgets and the game strip', 'Pip’s outfits', 'Arabic and other languages'],
+    missing: ['Settings window (edit settings.json for now)', 'Connectors, widgets and the game strip', 'Pip’s outfits', 'Arabic and other languages'],
     note: 'Pebble stays the app to use every day. Native gets a new pre-release as each part lands.',
     alt: 'Pebble Native’s Agents page: a session working, with its steps, the code it changes and plan usage'
   },

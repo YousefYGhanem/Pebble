@@ -231,6 +231,20 @@ pub(crate) mod tests {
     use std::net::TcpListener;
     use std::sync::mpsc;
 
+    /// The real Free AI (Pollinations) answers a short question. Run by hand: cargo test -p pebble-ai -- --ignored
+    #[test]
+    #[ignore = "network"]
+    fn live_free_ai() {
+        let stop = AtomicBool::new(false);
+        let msgs = [crate::Message::user("Reply with the single word: pebble")];
+        let dir = std::env::temp_dir();
+        let a = Ask { provider: "free", model: crate::provider("free").model, key: None, system: "You are terse.", messages: &msgs, sandbox: &dir, stop: &stop };
+        let mut out = String::new();
+        ask(&a, &mut |t| out.push_str(t)).expect("an answer");
+        assert!(!out.trim().is_empty(), "streamed text");
+        println!("free AI said: {out}");
+    }
+
     /// A one-request HTTP server on this PC: answers `response` and hands back the request it got.
     pub fn serve(response: impl Into<String>) -> (String, mpsc::Receiver<String>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();

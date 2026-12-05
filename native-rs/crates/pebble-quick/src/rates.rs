@@ -22,3 +22,14 @@ pub fn fetch_rates() -> Result<HashMap<String, f64>, String> {
     let body = agent.get("https://api.frankfurter.app/latest").call().map_err(|e| e.to_string())?.body_mut().read_to_string().map_err(|e| e.to_string())?;
     parse_rates(&body).ok_or_else(|| "no rates in the answer".into())
 }
+
+#[cfg(test)]
+mod live {
+    /// Today's real rates from Frankfurter. Run by hand: cargo test -p pebble-quick -- --ignored
+    #[test]
+    #[ignore = "network"]
+    fn live_rates() {
+        let r = super::fetch_rates().expect("rates");
+        assert!(r["USD"] > 0.5 && r["EUR"] == 1.0);
+    }
+}
