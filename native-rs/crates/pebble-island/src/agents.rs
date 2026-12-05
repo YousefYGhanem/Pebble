@@ -192,20 +192,31 @@ pub(crate) fn text_field(ui: &mut Ui, fields: &mut HashMap<FieldId, Field>, id: 
     Ok(())
 }
 
+enum Body { Text(pebble_ui::gfx::Text), Md(crate::md::Laid) }
+impl Body { fn height(&self) -> f32 { match self { Body::Text(t) => t.height, Body::Md(l) => l.h } } }
+
 /// A card of text that may be long: clipped, scrolled with the wheel. Returns its height.
 fn long_card(ui: &mut Ui, page: &mut Page, text: &str, x: f32, y: f32, w: f32, max_h: f32, color: Color) -> Result<f32> {
+    long_card_as(ui, page, text, false, x, y, w, max_h, color)
+}
+
+/// The same card; `markdown`: the text is Markdown (a plan).
+fn long_card_as(ui: &mut Ui, page: &mut Page, text: &str, markdown: bool, x: f32, y: f32, w: f32, max_h: f32, color: Color) -> Result<f32> {
     let pal = ui.pal;
-    let body = ui.layout(text, &pal.font(1.0).wrapped(), w - 24.0)?;
-    let h = (body.height + 20.0).min(max_h);
-    page.scroll_max = (body.height + 20.0 - h).max(0.0);
+    let body = if markdown { Body::Md(crate::md::lay(ui.c.gfx, &pal.font(1.0), text, w - 24.0)?) } else { Body::Text(ui.layout(text, &pal.font(1.0).wrapped(), w - 24.0)?) };
+    let h = (body.height() + 20.0).min(max_h);
+    page.scroll_max = (body.height() + 20.0 - h).max(0.0);
     page.scroll = page.scroll.min(page.scroll_max);
     ui.rect(x, y, w, h, 12.0, pal.s1)?;
     let clip = ui.c.gfx.rrect(x, y + 4.0, w, h - 8.0, 8.0, 8.0)?;
     let scroll = page.scroll;
-    ui.c.layer(&clip, 1.0, |c| c.text(&body, x + 12.0, y + 10.0 - scroll, color))?;
+    ui.c.layer(&clip, 1.0, |c| match &body {
+        Body::Text(t) => { c.text(t, x + 12.0, y + 10.0 - scroll, color); Ok(()) }
+        Body::Md(l) => crate::md::draw(c, l, x + 12.0, y + 10.0 - scroll, color, pal.bg.alpha(0.5)),
+    })??;
     if page.scroll_max > 0.0 {
         // a thin bar says there is more
-        let bar = h * h / (body.height + 20.0);
+        let bar = h * h / (body.height() + 20.0);
         ui.rect(x + w - 5.0, y + 4.0 + (h - 8.0 - bar) * (scroll / page.scroll_max), 3.0, bar, 1.5, pal.s3)?;
     }
     Ok(h)
@@ -356,7 +367,7 @@ fn ask_view(ui: &mut Ui, st: &mut State, s: &Session, x: f32, mut y: f32, w: f32
         }
         Ask::Plan { plan, .. } => {
             y += ui.text(&t("i.ask.hasPlan", &[("project", &s.project)]), &pal.font(1.0).semibold().lines(2), x, y, w, pal.text)? + 8.0;
-            y += long_card(ui, st.page, &plain(plan), x, y, w, 190.0, pal.text)? + 8.0;
+            y += long_card_as(ui, st.page, plan, true, x, y, w, 190.0, pal.text)? + 8.0;
             field(ui, st.fields, FieldId::Feedback, &t("i.ask.change", &[]), x, y, w, 32.0)?;
             y += 32.0 + 10.0;
             let feedback = st.fields.get(&FieldId::Feedback).is_some_and(|f| !f.edit.text.trim().is_empty());
@@ -369,16 +380,6 @@ fn ask_view(ui: &mut Ui, st: &mut State, s: &Session, x: f32, mut y: f32, w: f32
     Ok(y)
 }
 
-/// A plan's Markdown as plain text. shortcut: headings, bullets and emphasis only; a real Markdown view comes with
-/// pulldown-cmark in M3.
-fn plain(md: &str) -> String {
-    md.lines().map(|l| {
-        let t = l.trim_start();
-        let t = t.trim_start_matches('#').trim_start();
-        let t = if let Some(r) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) { format!("•  {r}") } else { t.to_string() };
-        t.replace("**", "").replace('`', "")
-    }).collect::<Vec<_>>().join("\n")
-}
 
 fn footer(ui: &mut Ui, s: &Session, x: f32, y: f32, w: f32, usage: &[(Agent, Usage)]) -> Result<f32> {
     let pal = ui.pal;
@@ -432,10 +433,6 @@ fn footer(ui: &mut Ui, s: &Session, x: f32, y: f32, w: f32, usage: &[(Agent, Usa
 mod tests {
     use super::*;
 
-    #[test]
-    fn plans_read_as_plain_text() {
-        assert_eq!(plain("# Plan\n- **one** step\n* `two`"), "Plan\n•  one step\n•  two");
-    }
 
     #[test]
     fn the_page_shows_the_picked_session_or_the_busiest() {

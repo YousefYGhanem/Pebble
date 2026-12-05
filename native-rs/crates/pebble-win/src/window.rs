@@ -1,14 +1,14 @@
 // Windows on screen (native/Windows.cs): listing app windows, bringing one to the front, typing into it (Input.cs).
 use std::ffi::c_void;
-use windows::Win32::Foundation::{HWND, LPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, SendInput, VIRTUAL_KEY, VK_MENU, VK_RETURN,
     VK_SHIFT, keybd_event,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
+    BringWindowToTop, EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, SW_MINIMIZE, WindowFromPoint, SW_RESTORE, SetForegroundWindow, ShowWindow, WS_EX_TOOLWINDOW,
 };
 use windows::core::BOOL;
 
@@ -83,6 +83,16 @@ pub fn list() -> Vec<Win> {
     }).collect()
 }
 
+/// The app window under the mouse (the top-level root of WindowFromPoint), None for the desktop, the taskbar or nothing.
+pub fn under_mouse() -> Option<Win> {
+    let mut p = POINT::default();
+    unsafe { GetCursorPos(&mut p).ok()? };
+    let h = unsafe { GetAncestor(WindowFromPoint(p), GA_ROOT) };
+    if h.is_invalid() || !is_app_window(h) { return None }
+    let pid = pid_of(h);
+    Some(Win { hwnd: h.0 as isize, pid, process: crate::process::name_of(pid).unwrap_or_default(), title: title(h) })
+}
+
 fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
     let flags = if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) };
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } } }
@@ -133,6 +143,9 @@ mod tests {
         assert_eq!(keys("😀")[0].len(), 4, "a surrogate pair is two units");
         assert_eq!(keys("").len(), 1, "just Enter");
     }
+
+    #[test]
+    fn under_mouse_runs() { let _ = under_mouse(); }
 
     #[test]
     fn list_live() {

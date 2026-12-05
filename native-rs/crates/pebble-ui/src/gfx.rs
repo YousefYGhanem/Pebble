@@ -58,7 +58,29 @@ impl Gfx {
     }
 
     /// Lays a line (or a wrapped paragraph, given max_w) out in a font.
-    pub fn text(&self, s: &str, font: &Font, max_w: f32) -> Result<Text> {
+    pub fn text(&self, s: &str, font: &Font, max_w: f32) -> Result<Text> { self.lay(s, font, max_w, |_| Ok(())) }
+
+    /// A wrapped paragraph of runs, each plain, bold, italic or code (Markdown answers).
+    pub fn rich(&self, runs: &[(String, Span)], font: &Font, max_w: f32) -> Result<Text> {
+        let s: String = runs.iter().map(|(t, _)| t.as_str()).collect();
+        self.lay(&s, font, max_w, |layout| unsafe {
+            let mut at = 0u32;
+            for (t, span) in runs {
+                let n = t.encode_utf16().count() as u32;
+                let range = DWRITE_TEXT_RANGE { startPosition: at, length: n };
+                match span {
+                    Span::Plain => {}
+                    Span::Bold => layout.SetFontWeight(DWRITE_FONT_WEIGHT_SEMI_BOLD, range)?,
+                    Span::Italic => layout.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, range)?,
+                    Span::Code => { layout.SetFontFamilyName(w!("Cascadia Mono"), range)?; layout.SetFontSize(font.size * 0.9, range)?; }
+                }
+                at += n;
+            }
+            Ok(())
+        })
+    }
+
+    fn lay(&self, s: &str, font: &Font, max_w: f32, style: impl FnOnce(&IDWriteTextLayout) -> Result<()>) -> Result<Text> {
         unsafe {
             let weight = DWRITE_FONT_WEIGHT(font.weight as i32);
             let format = self.dwrite.CreateTextFormat(&HSTRING::from(font.family.as_str()), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, font.size, w!("en-us"))?;
@@ -72,6 +94,7 @@ impl Gfx {
             // shortcut: the line height is estimated (Segoe UI's is about 1.33 em), fine for the island's fonts
             let max_h = if font.max_lines > 0 { font.max_lines as f32 * font.size * 1.33 + 1.0 } else { 100_000.0 };
             let layout = self.dwrite.CreateTextLayout(&wide, &format, if max_w.is_finite() { max_w } else { 100_000.0 }, max_h)?;
+            style(&layout)?;
             let mut m = DWRITE_TEXT_METRICS::default();
             layout.GetMetrics(&mut m)?;
             let mut lines = [DWRITE_LINE_METRICS::default(); 1];
@@ -82,6 +105,10 @@ impl Gfx {
         }
     }
 }
+
+/// How a run of a rich paragraph looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Span { #[default] Plain, Bold, Italic, Code }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Font {

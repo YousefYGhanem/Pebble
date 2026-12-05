@@ -1,0 +1,385 @@
+// Pip's page (ChatPage.svelte, Instant.svelte): one box for everything. Instant answers show above it as you type;
+// anything else is a message to Pip, whose answer streams in. The app owns the conversation, the providers and the
+// instant answers (pebble-ai, pebble-quick) and pushes `Chat`; the page sends `Do::Chat*` back.
+use crate::agents::text_field;
+use crate::day::Do;
+use crate::icons;
+use crate::md;
+use crate::pages::Ctx;
+use crate::ui::{Action, FieldId, Style, Ui};
+use pebble_core::t;
+use pebble_core::theme::Color;
+use pebble_ui::a11y::Role;
+use pebble_ui::layout::Frame;
+use windows::core::Result;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Message { pub id: u64, pub user: bool, pub text: String, pub look: Option<String> }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Window { pub hwnd: isize, pub title: String, pub process: String }
+
+/// What shows above the box for the words typed (the app works it out with pebble-quick).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Instant {
+    /// a muted line: a hint, "Translating…", "Enter: ask Pip"
+    Note(String),
+    /// an answer Enter copies: the big text, a line under it, a colour swatch, "Copied" for a moment
+    Answer { text: String, sub: String, swatch: Option<Color>, copied: bool },
+    /// "Pick a colour on screen", or its countdown
+    Pick(Option<u8>),
+    /// running timers: (id, name, seconds left)
+    Timers(Vec<(u64, String, i64)>),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Chat {
+    /// Pip's name and who answers
+    pub name: String,
+    pub provider: String,
+    /// false: the provider needs a key
+    pub ready: bool,
+    pub messages: Vec<Message>,
+    pub busy: bool,
+    pub error: Option<String>,
+    /// the error is "sign in to claude / codex"
+    pub sign_in: bool,
+    /// the window Pip will see with the next message: (title, process)
+    pub look: Option<(String, String)>,
+    /// choosing a window to look at
+    pub windows: Option<Vec<Window>>,
+    pub instant: Option<Instant>,
+    /// the answer being read aloud
+    pub speaking: Option<u64>,
+    /// words the app puts in the box (an example, "timers", a picked colour, "" once sent), applied once per number
+    pub set_box: Option<(u64, String)>,
+}
+
+/// The starters on an empty page: what Pip can do, a click away.
+const EXAMPLES: [&str; 6] = ["15% of 80", "how much is 100 dollars in euros", "what time is it in Tokyo", "translate good morning to French", "set a timer for 10 minutes", "#53e4ff"];
+
+/// A suggestion for the window Pip sees, by its program (page, code, error, text, sheet, any).
+pub fn suggestion(process: &str) -> &'static str {
+    let p = process.to_ascii_lowercase();
+    let p = p.trim_end_matches(".exe");
+    match p {
+        "chrome" | "msedge" | "firefox" | "brave" | "opera" | "arc" => "page",
+        "code" | "cursor" | "devenv" | "idea64" | "notepad++" => "code",
+        "windowsterminal" | "powershell" | "pwsh" | "cmd" | "wezterm-gui" => "error",
+        "winword" | "outlook" | "onenote" | "notepad" => "text",
+        "excel" => "sheet",
+        _ => "any",
+    }
+}
+
+const LOG_H: f32 = 190.0;
+
+pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> Result<f32> {
+    let pal = ui.pal;
+    let name = chat.name.as_str();
+    // head: the page's name, who answers, Clear
+    let tt = ui.layout(&t("i.page.chat", &[]), &pal.font(1.05).bold(), 240.0)?;
+    ui.c.text(&tt, x, y + (26.0 - tt.height) / 2.0, pal.text);
+    let pt = ui.layout(&chat.provider, &pal.font(0.78), 200.0)?;
+    ui.c.text(&pt, x + tt.width + 10.0, y + (26.0 - pt.height) / 2.0, pal.muted);
+    let pw = pt.width;
+    if !chat.messages.is_empty() {
+        ui.button(&t("i.common.clear", &[]), Some("trash"), x + tt.width + 20.0 + pw, y + 1.0, 0.0, Style::Ghost, Action::Do(Do::ChatClear))?;
+    }
+    let mut cy = y + 36.0;
+    if !chat.ready {
+        let msg = t("i.chat.needsKey", &[("name", name), ("provider", &chat.provider)]);
+        let th = ui.layout(&msg, &pal.font(0.95).wrapped(), w * 0.8)?;
+        ui.c.text(&th, x + (w - th.width) / 2.0, cy + 30.0, pal.muted);
+        let label = t("i.chat.openSettings", &[]);
+        let bw = ui.layout(&label, &pal.font(0.93), 260.0)?.width + 16.0;
+        ui.button(&label, None, x + (w - bw) / 2.0, cy + 40.0 + th.height, 0.0, Style::Normal, Action::Do(Do::Settings))?;
+        return Ok(cy + 80.0 + th.height - y)
+    }
+    if let Some(windows) = &chat.windows {
+        // which window to look at
+        ui.text(&t("i.chat.whichWindow", &[("name", name)]), &pal.font(0.9), x, cy, w, pal.muted)?;
+        cy += 24.0;
+        for win in windows.iter().take(7) {
+            let f = Frame { x, y: cy, w, h: 30.0 };
+            if ui.hovered(f) { ui.rect(x, cy, w, 30.0, 10.0, pal.s2)?; }
+            let pw = ui.layout(&win.process, &pal.font(0.8), 160.0)?.width;
+            ui.text(&win.title, &pal.font(0.92).semibold(), x + 10.0, cy + 6.0, w - pw - 36.0, pal.text)?;
+            ui.text(&win.process, &pal.font(0.8), x + w - pw - 10.0, cy + 8.0, 160.0, pal.muted)?;
+            ui.hit(f, Action::Do(Do::ChatLook(win.hwnd)), &win.title, Role::Button)?;
+            cy += 32.0;
+        }
+        ui.button(&t("i.common.cancel", &[]), None, x, cy + 2.0, 0.0, Style::Ghost, Action::Do(Do::ChatLook(0)))?;
+        return Ok(cy + 34.0 - y)
+    }
+
+    // the conversation, newest at the bottom, scrolled with the wheel
+    let log = Frame { x, y: cy, w, h: LOG_H };
+    if chat.messages.is_empty() {
+        let th = ui.layout(&t("i.chat.empty", &[("name", name)]), &pal.font(0.92).wrapped(), w * 0.8)?;
+        ui.c.text(&th, x + (w - th.width) / 2.0, cy + 14.0, pal.muted);
+        starters(ui, cx, x, cy + 26.0 + th.height, w)?;
+    } else {
+        let clip = ui.c.gfx.rrect(log.x - 2.0, log.y, log.w + 4.0, log.h, 0.0, 0.0)?;
+        let mut bubbles = Vec::with_capacity(chat.messages.len());
+        let mut total = 0.0;
+        for m in &chat.messages { let b = bubble(ui, m, w)?; total += b.h + 8.0; bubbles.push(b); }
+        let thinking = chat.busy && chat.messages.last().is_none_or(|m| m.user || m.text.is_empty());
+        if thinking { total += 34.0; }
+        cx.views.chat_scroll_max = (total - LOG_H).max(0.0);
+        cx.views.chat_scroll = cx.views.chat_scroll.min(cx.views.chat_scroll_max);
+        // from the bottom up: scroll 0 shows the newest words
+        let mut by = log.y + LOG_H.max(total) - total - (cx.views.chat_scroll_max - cx.views.chat_scroll);
+        let (pal, mouse, focus, t_now) = (ui.pal, ui.mouse, ui.focus, cx.t);
+        let hits = &mut *ui.hits;
+        ui.c.layer(&clip, 1.0, |c| -> Result<()> {
+            let mut inner = Ui { c, pal, hits, mouse, focus };
+            for (m, b) in chat.messages.iter().zip(&bubbles) {
+                if by + b.h >= log.y && by <= log.y + LOG_H { draw_bubble(&mut inner, chat, m, b, x, by, w, log)?; }
+                by += b.h + 8.0;
+            }
+            if thinking { dots(&mut inner, x, by, t_now, name)?; }
+            Ok(())
+        })??;
+    }
+    cy += LOG_H + 6.0;
+    if let Some(e) = &chat.error {
+        let et = ui.layout(e, &pal.font(0.82), w - 90.0)?;
+        ui.c.text(&et, x, cy, pal.error);
+        let ew = et.width;
+        if chat.sign_in { ui.button(&t("i.chat.signIn", &[]), None, x + ew + 8.0, cy - 4.0, 0.0, Style::Ghost, Action::Do(Do::ChatSignIn))?; }
+        cy += 22.0;
+    }
+    if let Some((title, process)) = &chat.look {
+        // the window Pip sees, a suggestion for it, and remove
+        icons::draw(ui.c, "eye", x, cy + 3.0, 13.0, pal.text)?;
+        let typed = cx.fields.get(&FieldId::Chat).is_some_and(|f| !f.edit.text.is_empty());
+        let s = t(&format!("i.chat.s.{}", suggestion(process)), &[]);
+        let sw = if typed { 0.0 } else { ui.layout(&s, &pal.font(0.8), 240.0)?.width + 20.0 };
+        let st = ui.layout(&t("i.chat.sees", &[("name", name), ("title", title)]), &pal.font(0.86), w - sw - 60.0)?;
+        ui.c.text(&st, x + 18.0, cy + 1.0, pal.text);
+        let tw = st.width;
+        if !typed {
+            let f = Frame { x: x + 26.0 + tw, y: cy, w: sw, h: 20.0 };
+            ui.rect(f.x, f.y, f.w, f.h, 10.0, pal.accent.alpha(if ui.hovered(f) { 0.4 } else { 0.25 }))?;
+            ui.text(&s, &pal.font(0.8), f.x + 10.0, f.y + 2.0, sw, pal.text)?;
+            ui.hit(f, Action::Do(Do::ChatSetBox(s.clone())), &s, Role::Button)?;
+        }
+        ui.icon_button("close", &t("i.chat.removeWindow", &[]), x + w - 22.0, cy - 1.0, 22.0, Style::Ghost, Action::Do(Do::ChatLook(0)))?;
+        cy += 26.0;
+    }
+    if let Some(i) = &chat.instant { cy += instant(ui, chat, i, x, cy, w, cx.now)? + 6.0; }
+    // the box: Look, Speak, the words, Send or Stop
+    let b = 34.0;
+    ui.icon_button("eye", &t("i.chat.look", &[]), x, cy, b, Style::Ghost, Action::Do(Do::ChatWindows))?;
+    ui.icon_button("mic", &t("i.chat.speak", &[]), x + b + 4.0, cy, b, Style::Ghost, Action::Do(Do::ChatDictate))?;
+    let fx = x + 2.0 * b + 12.0;
+    text_field(ui, cx.fields, FieldId::Chat, &t("i.chat.message", &[("name", name)]), fx, cy, w - fx + x - b - 8.0, b + 8.0, true)?;
+    let send = if chat.busy { ("stop", t("i.common.stop", &[]), Do::ChatStop, Style::Normal) } else { ("send", t("i.chat.send", &[]), Do::ChatEnter(String::new()), Style::Likely) };
+    ui.icon_button(send.0, &send.1, x + w - b, cy + 4.0, b, send.3, Action::Do(send.2))?;
+    Ok(cy + b + 14.0 - y)
+}
+
+fn starters(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<()> {
+    let pal = ui.pal;
+    let mut items: Vec<(Option<&str>, String, Do)> = EXAMPLES.iter().map(|e| (None, e.to_string(), Do::ChatSetBox(e.to_string()))).collect();
+    items.push((Some("eye"), t("i.chat.startLook", &[]), Do::ChatWindows));
+    items.push((Some("chat"), t("i.chat.startExplain", &[]), Do::ChatSetBox(t("i.chat.startExplainText", &[]))));
+    items.push((Some("mic"), t("i.chat.speak", &[]), Do::ChatDictate));
+    // wrapped rows, each centred
+    let font = pal.font(0.82);
+    let mut rows: Vec<Vec<(f32, usize)>> = vec![vec![]];
+    let mut rw = 0.0;
+    for (i, (icon, label, _)) in items.iter().enumerate() {
+        let bw = ui.layout(label, &font, 300.0)?.width + 24.0 + if icon.is_some() { 18.0 } else { 0.0 };
+        if rw + bw > w && rw > 0.0 { rows.push(vec![]); rw = 0.0; }
+        rows.last_mut().expect("one row").push((bw, i));
+        rw += bw + 6.0;
+    }
+    let mut ry = y;
+    for row in rows.iter().take(4) {
+        let total: f32 = row.iter().map(|(bw, _)| bw + 6.0).sum::<f32>() - 6.0;
+        let mut bx = x + (w - total) / 2.0;
+        for (bw, i) in row {
+            let (icon, label, d) = &items[*i];
+            let f = Frame { x: bx, y: ry, w: *bw, h: 26.0 };
+            ui.rect(bx, ry, *bw, 26.0, 13.0, if ui.hovered(f) { pal.s3 } else { pal.s1 })?;
+            let mut tx = bx + 12.0;
+            if let Some(name) = icon { icons::draw(ui.c, name, tx, ry + 7.0, 12.0, pal.text)?; tx += 18.0; }
+            ui.text(label, &font, tx, ry + 5.0, 300.0, pal.text)?;
+            ui.hit(f, Action::Do(d.clone()), label, Role::Button)?;
+            bx += bw + 6.0;
+        }
+        ry += 32.0;
+    }
+    let _ = cx;
+    Ok(())
+}
+
+/// A message laid out: its size, the window it came with, and its words (Pip's as Markdown).
+struct Bubble { w: f32, h: f32, look: Option<pebble_ui::gfx::Text>, body: Body }
+enum Body { Words(pebble_ui::gfx::Text), Md(md::Laid) }
+
+const MD_FONT: f32 = 0.93;
+
+fn bubble(ui: &Ui, m: &Message, w: f32) -> Result<Bubble> {
+    let pal = ui.pal;
+    let max = w * 0.85;
+    let pad = 12.0 + if m.user { 12.0 } else { 30.0 };
+    let inner = max - pad;
+    let look = m.look.as_ref().map(|title| ui.layout(title, &pal.font(0.75), inner - 16.0)).transpose()?;
+    let top = if look.is_some() { 18.0 } else { 0.0 };
+    let (body, bw, bh) = if m.user {
+        let tt = ui.layout(&m.text, &pal.font(MD_FONT).wrapped(), inner)?;
+        let (w, h) = (tt.width, tt.height);
+        (Body::Words(tt), w, h)
+    } else {
+        let l = md::lay(ui.c.gfx, &pal.font(MD_FONT), &m.text, inner)?;
+        let (w, h) = (l.w, l.h.max(16.0));
+        (Body::Md(l), w, h)
+    };
+    let lw = look.as_ref().map_or(0.0, |t| t.width + 16.0);
+    Ok(Bubble { w: (bw.max(lw) + pad).min(max).max(44.0), h: 16.0 + top + bh, look, body })
+}
+
+fn draw_bubble(ui: &mut Ui, chat: &Chat, m: &Message, b: &Bubble, x: f32, y: f32, w: f32, log: Frame) -> Result<()> {
+    let pal = ui.pal;
+    let bx = if m.user { x + w - b.w } else { x };
+    let shape = ui.c.gfx.path().and_then(|mut p| {
+        // 14 px corners, the one by the speaker 4 px
+        let (r, s) = (14.0, 4.0);
+        let (tl, tr, br, bl) = if m.user { (r, r, s, r) } else { (r, r, r, s) };
+        let (x0, y0, x1, y1) = (bx, y, bx + b.w, y + b.h);
+        p.move_to(x0 + tl, y0);
+        p.line_to(x1 - tr, y0); p.arc_to(tr, tr, 0.0, false, true, x1, y0 + tr);
+        p.line_to(x1, y1 - br); p.arc_to(br, br, 0.0, false, true, x1 - br, y1);
+        p.line_to(x0 + bl, y1); p.arc_to(bl, bl, 0.0, false, true, x0, y1 - bl);
+        p.line_to(x0, y0 + tl); p.arc_to(tl, tl, 0.0, false, true, x0 + tl, y0);
+        p.close();
+        p.finish()
+    })?;
+    ui.c.fill(&shape, if m.user { pal.accent } else { pal.text.alpha(0.09) });
+    let fg = if m.user { pal.on_accent } else { pal.text };
+    let mut ty = y + 8.0;
+    if let Some(lt) = &b.look {
+        icons::draw(ui.c, "eye", bx + 12.0, ty + 1.0, 11.0, fg.alpha(0.8))?;
+        ui.c.text(lt, bx + 28.0, ty, fg.alpha(0.8));
+        ty += 18.0;
+    }
+    match &b.body {
+        Body::Words(tt) => ui.c.text(tt, bx + 12.0, ty, fg),
+        Body::Md(l) => md::draw(ui.c, l, bx + 12.0, ty, fg, pal.bg.alpha(0.5))?,
+    }
+    let streaming = chat.busy && chat.messages.last().is_some_and(|l| l.id == m.id);
+    if !m.user && !streaming && !m.text.is_empty() {
+        // read aloud (or stop reading)
+        let on = chat.speaking == Some(m.id);
+        let f = Frame { x: bx + b.w - 26.0, y: y + 6.0, w: 20.0, h: 20.0 };
+        if f.y + f.h <= log.y + log.h && f.y >= log.y {
+            let c = if on { pal.accent_text } else if ui.hovered(f) { pal.text } else { pal.text.alpha(0.5) };
+            icons::draw(ui.c, "speaker", f.x + 4.0, f.y + 4.0, 12.0, c)?;
+            let label = if on { t("i.chat.stopReading", &[]) } else { t("i.chat.read", &[]) };
+            ui.hit(f, Action::Do(Do::ChatSay(m.id)), &label, Role::Button)?;
+            ui.toggled(on);
+        }
+    }
+    Ok(())
+}
+
+/// "Pip is thinking": three dots that bounce one after another.
+fn dots(ui: &mut Ui, x: f32, y: f32, t_now: f32, name: &str) -> Result<()> {
+    let pal = ui.pal;
+    ui.rect(x, y, 56.0, 28.0, 14.0, pal.text.alpha(0.09))?;
+    for i in 0..3 {
+        let phase = ((t_now - i as f32 * 0.15).rem_euclid(1.0) * std::f32::consts::TAU).sin();
+        ui.c.circle(x + 16.0 + i as f32 * 12.0, y + 14.0 - phase.max(0.0) * 3.0, 3.0, pal.muted.alpha(0.3 + 0.7 * phase.max(0.0)));
+    }
+    ui.hits.push(crate::ui::Hit { frame: Frame { x, y, w: 56.0, h: 28.0 }, action: Action::Do(Do::ChatStop), label: t("i.chat.thinking", &[("name", name)]), role: Role::Status, toggled: None, value: None });
+    Ok(())
+}
+
+/// The instant answer above the box; returns its height.
+fn instant(ui: &mut Ui, chat: &Chat, i: &Instant, x: f32, y: f32, w: f32, now_ms: i64) -> Result<f32> {
+    let pal = ui.pal;
+    let _ = (chat, now_ms);
+    let note = |ui: &mut Ui, s: &str| -> Result<f32> {
+        ui.rect(x, y, w, 36.0, 14.0, pal.s1)?;
+        ui.text(s, &pal.font(0.88), x + 14.0, y + 9.0, w - 28.0, pal.muted)?;
+        Ok(36.0)
+    };
+    match i {
+        Instant::Note(s) => note(ui, s),
+        Instant::Pick(Some(n)) => note(ui, &t("i.quick.pickIn", &[("n", &n.to_string())])),
+        Instant::Pick(None) => {
+            let f = Frame { x, y, w, h: 38.0 };
+            ui.rect(x, y, w, 38.0, 14.0, if ui.hovered(f) { pal.s2 } else { pal.s1 })?;
+            icons::draw(ui.c, "eye", x + 14.0, y + 11.0, 16.0, pal.text)?;
+            let label = t("i.quick.pick", &[]);
+            ui.text(&label, &pal.font(0.95).semibold(), x + 38.0, y + 9.0, w - 50.0, pal.text)?;
+            ui.hit(f, Action::Do(Do::ChatEnter(String::new())), &label, Role::Button)?;
+            Ok(38.0)
+        }
+        Instant::Timers(list) if list.is_empty() => note(ui, &t("i.quick.noTimers", &[])),
+        Instant::Timers(list) => {
+            let h = 8.0 + list.len().min(4) as f32 * 30.0;
+            ui.rect(x, y, w, h, 14.0, pal.s1)?;
+            for (k, (id, name, left)) in list.iter().take(4).enumerate() {
+                let ry = y + 4.0 + k as f32 * 30.0;
+                icons::draw(ui.c, "focus", x + 14.0, ry + 8.0, 14.0, pal.text)?;
+                let name = if name.is_empty() { t("i.timer.name", &[]) } else { name.clone() };
+                ui.text(&name, &pal.font(0.92), x + 36.0, ry + 6.0, w - 200.0, pal.text)?;
+                let clock = clock(*left);
+                let ct = ui.layout(&clock, &pal.font(0.95).semibold(), 120.0)?;
+                ui.c.text(&ct, x + w - 80.0 - ct.width, ry + 6.0, pal.text);
+                ui.button(&t("i.quick.stop", &[]), None, x + w - 66.0, ry + 3.0, 0.0, Style::Ghost, Action::Do(Do::TimerStop(*id)))?;
+            }
+            Ok(h)
+        }
+        Instant::Answer { text, sub, swatch, copied } => {
+            let long = text.chars().count() > 60;
+            let font = if long { pebble_ui::gfx::Font::new("Cascadia Mono", pal.size * 0.88).lines(6) } else { pal.font(1.4).semibold().lines(3) };
+            let hint = if *copied { t("i.quick.copied", &[]) } else { t("i.quick.enter", &[]) };
+            let ht = ui.layout(&hint, &pal.font(0.75), 160.0)?;
+            let sx = if swatch.is_some() { 34.0 } else { 0.0 };
+            let at = ui.layout(text, &font, w - 28.0 - sx - ht.width - 10.0)?;
+            let st = if sub.is_empty() { None } else { Some(ui.layout(sub, &pal.font(0.8).lines(2), w - 28.0)?) };
+            let h = 16.0 + at.height + st.as_ref().map_or(0.0, |s| s.height + 2.0);
+            let f = Frame { x, y, w, h };
+            ui.rect(x, y, w, h, 14.0, if ui.hovered(f) { pal.s2 } else { pal.s1 })?;
+            if let Some(c) = swatch { ui.rect(x + 14.0, y + 8.0 + (at.height - 24.0).max(0.0) / 2.0, 24.0, 24.0, 7.0, *c)?; }
+            ui.c.text(&at, x + 14.0 + sx, y + 8.0, if *copied { pal.accent_text } else { pal.text });
+            ui.c.text(&ht, x + w - 14.0 - ht.width, y + 8.0 + (at.height - ht.height) / 2.0, pal.muted);
+            if let Some(st) = st { ui.c.text(&st, x + 14.0, y + 10.0 + at.height, pal.muted); }
+            ui.hit(f, Action::Do(Do::ChatEnter(String::new())), text, Role::Button)?;
+            Ok(h)
+        }
+    }
+}
+
+/// 75 → "1:15", 3700 → "1:01:40"
+pub fn clock(s: i64) -> String {
+    let s = s.max(0);
+    let (h, m, x) = (s / 3600, s % 3600 / 60, s % 60);
+    if h > 0 { format!("{h}:{m:02}:{x:02}") } else { format!("{m}:{x:02}") }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suggestions_by_program() {
+        assert_eq!(suggestion("chrome.exe"), "page");
+        assert_eq!(suggestion("Code"), "code");
+        assert_eq!(suggestion("WindowsTerminal.exe"), "error");
+        assert_eq!(suggestion("EXCEL.EXE"), "sheet");
+        assert_eq!(suggestion("spotify"), "any");
+    }
+
+    #[test]
+    fn clocks() {
+        assert_eq!(clock(75), "1:15");
+        assert_eq!(clock(3700), "1:01:40");
+        assert_eq!(clock(-3), "0:00");
+    }
+}

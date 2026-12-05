@@ -100,6 +100,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "const-oid"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
 name = "core-foundation"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -186,6 +192,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
  "block-buffer",
+ "const-oid",
  "crypto-common",
 ]
 
@@ -392,6 +399,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "md-5"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
+dependencies = [
+ "cfg-if",
+ "digest",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -499,16 +516,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "pebble-ai"
+version = "0.2.0"
+dependencies = [
+ "base64",
+ "md-5",
+ "pebble-core",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "pebble-app"
 version = "0.2.0"
 dependencies = [
  "embed-resource",
  "pebble-agents",
+ "pebble-ai",
  "pebble-core",
  "pebble-extras",
  "pebble-hub",
  "pebble-island",
  "pebble-prayer",
+ "pebble-quick",
  "pebble-shell",
  "pebble-state",
  "pebble-ui",
@@ -570,6 +603,21 @@ version = "0.2.0"
 dependencies = [
  "serde_json",
  "ureq",
+]
+
+[[package]]
+name = "pebble-quick"
+version = "0.2.0"
+dependencies = [
+ "base64",
+ "pebble-core",
+ "regex",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "ureq",
+ "uuid",
+ "windows 0.101.0",
 ]
 
 [[package]]
@@ -873,6 +921,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha1"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
+]
+
+[[package]]
 name = "sha2"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1070,6 +1129,9 @@ name = "uuid"
 version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
+dependencies = [
+ "getrandom 0.4.3",
+]
 
 [[package]]
 name = "vcpkg"

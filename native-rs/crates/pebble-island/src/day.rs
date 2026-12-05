@@ -5,14 +5,14 @@ use pebble_ui::gfx::Image;
 
 /// The open island's pages, in the order of the page row (PAGES in pages.ts; Pip's page and Widgets come later).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum PageId { #[default] Home, Agents, Music, Files, Clipboard, Notes, Focus }
+pub enum PageId { #[default] Home, Agents, Chat, Music, Files, Clipboard, Notes, Focus }
 
 impl PageId {
-    pub const ALL: [PageId; 7] = [PageId::Home, PageId::Agents, PageId::Music, PageId::Files, PageId::Clipboard, PageId::Notes, PageId::Focus];
+    pub const ALL: [PageId; 8] = [PageId::Home, PageId::Agents, PageId::Chat, PageId::Music, PageId::Files, PageId::Clipboard, PageId::Notes, PageId::Focus];
     /// its i18n key (`i.page.{key}`) and the name Settings uses
     pub fn key(self) -> &'static str {
         match self {
-            PageId::Home => "home", PageId::Agents => "agents", PageId::Music => "music", PageId::Files => "files",
+            PageId::Home => "home", PageId::Agents => "agents", PageId::Chat => "chat", PageId::Music => "music", PageId::Files => "files",
             PageId::Clipboard => "clipboard", PageId::Notes => "notes", PageId::Focus => "focus",
         }
     }
@@ -184,6 +184,20 @@ pub enum Do {
     /// the reminder's answer: yes (Done, Drank) or no (In 10 min, Later)
     Remind(bool),
     Undo,
+    /// Pip's page: the words typed so far (for the instant answer)
+    ChatTyped(String),
+    /// Enter (or a click on the instant answer): the app takes the instant answer or sends the words to Pip
+    ChatEnter(String),
+    /// Tab: the words go to Pip even with an instant answer
+    ChatAsk(String),
+    ChatStop, ChatClear,
+    /// list the windows to look at; look at one (0: none, cancel)
+    ChatWindows, ChatLook(isize),
+    ChatDictate, ChatSignIn,
+    /// read an answer aloud, or stop reading it
+    ChatSay(u64),
+    /// put words in the box (a starter, a suggestion); the island does it itself
+    ChatSetBox(String),
 }
 
 /// A choice that only changes what a page shows.
@@ -205,6 +219,12 @@ pub struct Views {
     pub daily: bool,
     /// "Copied" shows on this item until then (island seconds)
     pub copied: Option<(u64, f32)>,
+    /// Pip's conversation: how far up from the newest words, and the most it can go
+    pub chat_scroll: f32,
+    pub chat_scroll_max: f32,
+    /// the box's words last told to the app, and the last `set_box` applied
+    pub chat_typed: String,
+    pub chat_set: u64,
 }
 
 #[cfg(test)]

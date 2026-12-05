@@ -43,7 +43,7 @@ impl Pal {
 
 /// Which text field (the island keeps their contents between frames).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum FieldId { Reply, Feedback, Own(usize), Note, Task, TaskTime, Minutes }
+pub enum FieldId { Reply, Feedback, Own(usize), Note, Task, TaskTime, Minutes, Chat }
 
 /// A slider the mouse can drag.
 #[derive(Clone, Debug, PartialEq)]

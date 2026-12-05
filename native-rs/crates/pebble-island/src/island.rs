@@ -75,6 +75,7 @@ pub struct Island {
     /// the open island's page
     pub page_id: PageId,
     pub day: Day,
+    pub chat: crate::chat::Chat,
     views: Views,
     /// a control pressed and not yet let go: a slider being dragged, a shelf file that may be dragged out
     press: Option<(f32, f32, Hit)>,
@@ -125,7 +126,7 @@ impl Island {
         let pal = Pal::new(&theme);
         let mut i = Island {
             settings, theme, pal, sessions: vec![], usage: vec![], history: vec![], open: false, tucked: false, phase: Phase::Hello,
-            page: Page::default(), page_id: PageId::Home, day: Day::default(), views: Views::default(), press: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
+            page: Page::default(), page_id: PageId::Home, day: Day::default(), chat: Default::default(), views: Views::default(), press: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
             rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
             look_x: Spring::new(0.0), look_y: Spring::new(0.0), kick_at: None, kicked_hello: false, blink_at: -10.0, wink: false,
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
@@ -544,6 +545,12 @@ impl Island {
     pub fn key(&mut self, vk: u16, shift: bool) -> bool {
         const TAB: u16 = 0x09; const ENTER: u16 = 0x0D; const SPACE: u16 = 0x20; const ESC: u16 = 0x1B;
         match vk {
+            // Tab on Pip's box with an instant answer showing: ask Pip instead
+            TAB if !shift && self.focus == Some(Action::Field(FieldId::Chat)) && self.chat.instant.is_some() => {
+                let text = self.field_text(&FieldId::Chat);
+                if !text.trim().is_empty() { self.effects.push(Effect::Do(Do::ChatAsk(text))); }
+                true
+            }
             TAB if !self.hits.is_empty() => {
                 let n = self.hits.len();
                 let i = self.focus.as_ref().and_then(|f| self.hits.iter().position(|h| &h.action == f));
@@ -579,6 +586,7 @@ impl Island {
             Some(Action::Field(FieldId::Reply)) => if let Some(id) = self.page.current(&self.shown()) { self.run(Action::SendReply(id)) },
             Some(Action::Field(FieldId::Own(_))) => if let Some(s) = self.shown().into_iter().find(|s| matches!(s.ask, Some(Ask::Question { .. }))) { self.run(Action::SendAnswers(s.id)) },
             Some(Action::Field(FieldId::Task | FieldId::TaskTime)) => self.add_task(),
+            Some(Action::Field(FieldId::Chat)) => self.run(Action::Do(Do::ChatEnter(String::new()))),
             Some(Action::Field(FieldId::Minutes)) => {
                 let n = self.field_text(&FieldId::Minutes).trim().parse::<i64>().unwrap_or(0);
                 if (1..=600).contains(&n) { self.views.minutes = n; self.effects.push(Effect::Do(Do::FocusStart { seconds: n * 60, on_break: false })); }
@@ -673,7 +681,9 @@ impl Island {
             Action::Jump(id) => self.effects.push(Effect::Jump(id)),
             Action::Hide(id) => self.effects.push(Effect::Dismiss(id)),
             Action::Field(id) => { self.focus_field(Some(id)); self.effects.push(Effect::TakeKeyboard); }
-            Action::Page(p) => { self.page_id = p; self.page.scroll = 0.0; }
+            Action::Page(p) => { self.page_id = p; self.page.scroll = 0.0; if p == PageId::Chat { self.chat_focus(); } }
+            Action::Do(Do::ChatSetBox(s)) => self.set_box(&s),
+            Action::Do(Do::ChatEnter(_)) => { let text = self.field_text(&FieldId::Chat); self.effects.push(Effect::Do(Do::ChatEnter(text))); }
             Action::Do(d) => {
                 if let Do::ClipCopy(id) = &d { self.views.copied = Some((*id, self.t + 1.2)); }
                 if let Do::NoteNew = &d { self.views.note = None; self.views.editing = None; }
@@ -801,7 +811,7 @@ impl Island {
                             agents::page(&mut ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked },
                                 ox, top - 10.0, target.w, &shown, &self.usage, &self.history, self.now_ms, &self.settings)? - 10.0
                         } else {
-                            let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced: self.settings.motion.mode == "reduced" };
+                            let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced: self.settings.motion.mode == "reduced", chat: &self.chat };
                             pages::draw(&mut ui, &mut cx, self.page_id, ox, top, target.w, &shown)? + 8.0
                         }
                     }
@@ -811,6 +821,7 @@ impl Island {
             })??;
         }
         if mode == Mode::Open && self.page_id == PageId::Notes { self.note_changed(); }
+        if mode == Mode::Open && self.page_id == PageId::Chat { self.chat_changed(); }
         // done and stopped sessions count as seen once you look at them on the Agents page
         if mode == Mode::Open && self.page_id == PageId::Agents && !self.page.history && !self.page.usage
             && let Some(s) = self.page.current(&shown).and_then(|id| shown.iter().find(|s| s.id == id))
@@ -821,6 +832,40 @@ impl Island {
         self.hits = hits;
         if (content_h - self.content_h).abs() > 0.5 { self.content_h = content_h; self.retarget(); }
         Ok(())
+    }
+
+    /// Pip's page: what the app says changed (the conversation, the instant answer, words for the box).
+    pub fn set_chat(&mut self, chat: crate::chat::Chat) {
+        let grew = chat.messages.len() > self.chat.messages.len();
+        if let Some((n, s)) = &chat.set_box && *n != self.views.chat_set { self.views.chat_set = *n; self.set_box(s); }
+        self.chat = chat;
+        if grew { self.views.chat_scroll = 0.0; }
+    }
+
+    /// The mouse wheel over the open island: the page under it scrolls.
+    pub fn wheel(&mut self, dy: f32) {
+        if self.page_id == PageId::Chat { self.views.chat_scroll = (self.views.chat_scroll - dy).clamp(0.0, self.views.chat_scroll_max); } else { self.page.wheel(dy); }
+    }
+
+    /// Pip's box gets the keyboard (its page opened, or its shortcut).
+    pub fn chat_focus(&mut self) { let t = self.field_text(&FieldId::Chat); self.set_box(&t); }
+
+    fn set_box(&mut self, s: &str) {
+        let pal = crate::ui::Pal::new(&self.theme);
+        let f = self.fields.entry(FieldId::Chat).or_insert_with(|| pebble_ui::field::Field::area(pal.font(1.0), "", 0.0, 0.0, 0.0, 0.0));
+        f.edit = pebble_ui::edit::Edit::new(s);
+        f.edit.multiline = true;
+        f.edit.enter_sends = true;
+        self.focus_field(Some(FieldId::Chat));
+        self.effects.push(Effect::TakeKeyboard);
+    }
+
+    /// The words in Pip's box changed: the app works out the instant answer.
+    fn chat_changed(&mut self) {
+        let Some(f) = self.fields.get_mut(&FieldId::Chat) else { return };
+        f.edit.enter_sends = true;
+        let text = f.edit.text.clone();
+        if text != self.views.chat_typed { self.views.chat_typed = text.clone(); self.effects.push(Effect::Do(Do::ChatTyped(text))); }
     }
 
     /// The note editor: saved half a second after you stop typing.
