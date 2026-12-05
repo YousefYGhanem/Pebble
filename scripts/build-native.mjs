@@ -6,7 +6,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const vswhere = path.join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Microsoft Visual Studio', 'Installer')
-const r = spawnSync('dotnet', ['publish', 'native/PebbleNative.csproj', '-c', 'Release', '-o', 'native/publish', '-nologo'], {
+// the helper carries the app's version (package.json), so selftest, the MCP server and the log agree with Pebble's
+const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'))
+const r = spawnSync('dotnet', ['publish', 'native/PebbleNative.csproj', '-c', 'Release', '-o', 'native/publish', '-nologo', `-p:Version=${version}`], {
   stdio: 'inherit',
   env: { ...process.env, PATH: `${process.env.PATH}${path.delimiter}${vswhere}` }
 })

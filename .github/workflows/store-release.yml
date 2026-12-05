@@ -11,9 +11,16 @@ on:
       tag:
         description: The version's tag (v0.5.2)
         required: true
+permissions:
+  contents: read
+
 jobs:
   store:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # only a Release this repository ran for a pushed tag (never one started from a fork's pull request)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: windows-latest
     env:
       PARTNER_CENTER_TENANT_ID: ${{ secrets.PARTNER_CENTER_TENANT_ID }}

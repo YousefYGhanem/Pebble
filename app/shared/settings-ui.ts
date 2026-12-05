@@ -49,12 +49,18 @@ export interface SettingsView {
   error?: string
 }
 
+/** Settings → Advanced → Report a problem: what kind of problem */
+export const PROBLEM_KINDS = ['crash', 'slow', 'broken', 'other'] as const
+export type ProblemKind = (typeof PROBLEM_KINDS)[number]
+
 export type SettingsAction =
   | { do: 'update'; patch: Record<string, unknown> }
   | { do: 'agent' | 'terminal' | 'connector'; id: string }
   | { do: 'connector.set'; id: string; key: string; value: unknown }
   | { do: 'copyWebhook'; id: string }
-  | { do: 'open'; what: 'settings' | 'themes' | 'log' | 'connectors' | 'plugins' | 'outfits' | 'extension' | 'bug' }
+  | { do: 'open'; what: 'settings' | 'themes' | 'log' | 'connectors' | 'plugins' | 'outfits' | 'extension' }
+  /** Settings → Advanced → Report a problem: a filled-in GitHub issue, opened in the browser */
+  | { do: 'report'; kind: ProblemKind; text: string; diagnostics: boolean; log: boolean }
   | { do: 'copyExtensionKey' | 'diagnose' | 'copyDiagnostics' | 'welcome' | 'welcome.clicked' | 'welcome.done' | 'update.check' | 'update.install' }
   | { do: 'history.clear' | 'restart' | 'quit' }
   | { do: 'scene'; scene: Scene | null }
@@ -68,7 +74,7 @@ export type SettingsAction =
 /** the island's colours you can change in Settings (Look → Colours) */
 export const THEME_COLORS = ['background', 'text', 'muted', 'accent', 'ready', 'running', 'done', 'error', 'question'] as const
 
-const OPEN = ['settings', 'themes', 'log', 'connectors', 'plugins', 'outfits', 'extension', 'bug']
+const OPEN = ['settings', 'themes', 'log', 'connectors', 'plugins', 'outfits', 'extension']
 
 /** Only well-formed actions from the Settings window reach main (the patch itself is checked by the settings schema). */
 export function validSettingsAction(a: unknown): a is SettingsAction {
@@ -80,6 +86,8 @@ export function validSettingsAction(a: unknown): a is SettingsAction {
     case 'agent': case 'terminal': case 'connector': case 'copyWebhook': return id
     case 'connector.set': return id && typeof o.key === 'string' && /^\w{1,40}$/.test(o.key)
     case 'open': return OPEN.includes(o.what as string)
+    case 'report': return (PROBLEM_KINDS as readonly string[]).includes(o.kind as string) && typeof o.text === 'string' && o.text.length <= 2000 &&
+      typeof o.diagnostics === 'boolean' && typeof o.log === 'boolean'
     case 'history.clear': case 'restart': case 'quit': case 'copyExtensionKey': case 'diagnose': case 'copyDiagnostics': case 'welcome': case 'welcome.clicked': case 'welcome.done': case 'update.check': case 'update.install': case 'chat.models': case 'connector.pickClose': return true
     case 'scene': return o.scene === null || typeof o.scene === 'string'
     case 'prayer.find': return typeof o.city === 'string' && o.city.trim().length > 0 && o.city.length <= 100

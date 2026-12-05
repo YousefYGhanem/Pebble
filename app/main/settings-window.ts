@@ -5,6 +5,7 @@ import { validSettingsAction, type SettingsAction, type SettingsView } from '../
 import type { Scene } from '../shared/island'
 import { report, type Check } from './diagnostics'
 import { findValuesAt } from './connectors/pick'
+import { problemUrl, recentLog } from './report'
 import { logger } from './log'
 
 const log = logger('settings')
@@ -132,9 +133,22 @@ export class SettingsWindow {
         }
         case 'copyWebhook': { const u = this.d.webhook(a.id); if (u) clipboard.writeText(u); break }
         case 'open':
-          if (a.what === 'bug') void shell.openExternal(bugReportUrl(app.getVersion(), `${os.type()} ${os.release()}`))
-          else void shell.openPath(this.d.paths[a.what])
+          void shell.openPath(this.d.paths[a.what])
           break
+        case 'report': {
+          // the checks run first when you asked for them and they haven't run yet
+          if (a.diagnostics && !Array.isArray(this.diagnostics)) {
+            this.diagnostics = 'running'
+            this.push()
+            this.diagnostics = await this.d.diagnose().catch(err => [{ name: 'Diagnostics', ok: false, detail: (err as Error).message }])
+          }
+          void shell.openExternal(problemUrl({
+            kind: a.kind, text: a.text, app: `Pebble ${app.getVersion()}`, windows: `Windows ${os.release()}`, home: os.homedir(),
+            diagnostics: a.diagnostics && Array.isArray(this.diagnostics) ? report(this.diagnostics) : undefined,
+            log: a.log ? recentLog(this.d.paths.log) : undefined
+          }))
+          break
+        }
         case 'history.clear': this.d.clearHistory(); break
         case 'scene': this.d.playScene(a.scene); break
         case 'copyExtensionKey': clipboard.writeText(this.d.view().extension.key); break
@@ -167,10 +181,4 @@ export class SettingsWindow {
     }
     this.push()
   }
-}
-
-/** A new GitHub issue with the version and Windows filled in; the diagnostics report (which holds paths) you paste yourself. */
-export function bugReportUrl(version: string, windows: string): string {
-  const body = `**Pebble** ${version} on ${windows}\n\n**What happened**\n\n\n**What you expected**\n\n\n**Diagnostics** (Settings → Advanced → Copy the report, then paste it here; check it for anything private first)\n`
-  return `https://github.com/YousefYGhanem/Pebble/issues/new?${new URLSearchParams({ body })}`
 }

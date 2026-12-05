@@ -6,6 +6,9 @@ on:
   push:
     paths: ['native-rs/**', '.github/workflows/native-ci.yml']
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: windows-latest

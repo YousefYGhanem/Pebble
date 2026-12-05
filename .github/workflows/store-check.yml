@@ -2,6 +2,9 @@
 # Pet's listing, without uploading anything. Shows the Store upload in release.yml will work.
 name: Store check
 on: workflow_dispatch
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: windows-latest

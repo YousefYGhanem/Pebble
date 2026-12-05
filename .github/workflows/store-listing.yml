@@ -7,6 +7,9 @@ on:
       discard:
         description: A draft submission id to discard first (one an earlier run left behind)
         required: false
+permissions:
+  contents: read
+
 jobs:
   listing:
     runs-on: windows-latest
