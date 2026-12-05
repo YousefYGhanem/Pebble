@@ -1,0 +1,20 @@
+[package]
+name = "pebble-extras"
+description = "Pebble Native: the Your day pages' logic (notes, tasks, focus timer, timers, wellness, screen time, focus guard, lyrics), pure and tested"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pebble-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+# Windows' own TLS (schannel), as pebble-agents
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

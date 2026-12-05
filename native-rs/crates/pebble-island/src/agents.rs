@@ -176,14 +176,19 @@ fn history_tab(ui: &mut Ui, x: f32, mut y: f32, w: f32, history: &[HistoryItem],
 }
 
 /// A text field at a place; made on first use, kept between frames.
-fn field(ui: &mut Ui, fields: &mut HashMap<FieldId, Field>, id: FieldId, placeholder: &str, x: f32, y: f32, w: f32, h: f32) -> Result<()> {
+/// A text field (one line, or an area when `multiline`); the island keeps its text between frames.
+pub(crate) fn field(ui: &mut Ui, fields: &mut HashMap<FieldId, Field>, id: FieldId, placeholder: &str, x: f32, y: f32, w: f32, h: f32) -> Result<()> {
+    text_field(ui, fields, id, placeholder, x, y, w, h, false)
+}
+
+pub(crate) fn text_field(ui: &mut Ui, fields: &mut HashMap<FieldId, Field>, id: FieldId, placeholder: &str, x: f32, y: f32, w: f32, h: f32, multiline: bool) -> Result<()> {
     let pal = ui.pal;
-    let f = fields.entry(id.clone()).or_insert_with(|| Field::new(pal.font(1.0), placeholder, x, y, w, h));
+    let f = fields.entry(id.clone()).or_insert_with(|| if multiline { Field::area(pal.font(1.0), placeholder, x, y, w, h) } else { Field::new(pal.font(1.0), placeholder, x, y, w, h) });
     (f.x, f.y, f.w, f.h) = (x, y, w, h);
     f.placeholder = placeholder.into();
     f.draw(ui.c, pal.s1, pal.text, pal.muted, pal.accent, true)?;
-    let label = placeholder.to_string();
-    ui.hits.push(crate::ui::Hit { frame: Frame { x, y, w, h }, action: Action::Field(id), label, role: Role::TextInput });
+    let value = Some(f.edit.text.clone());
+    ui.hits.push(crate::ui::Hit { frame: Frame { x, y, w, h }, action: Action::Field(id), label: placeholder.into(), role: Role::TextInput, toggled: None, value });
     Ok(())
 }
 

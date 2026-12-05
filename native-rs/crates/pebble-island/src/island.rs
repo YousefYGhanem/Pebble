@@ -539,6 +539,7 @@ impl Island {
         for (i, h) in self.hits.iter().enumerate() {
             let mut item = Item::new(A11Y_CONTROLS + i as u64, h.role, &h.label, h.frame);
             item.clickable = !matches!(h.action, Action::Field(_));
+            (item.toggled, item.value) = (h.toggled, h.value.clone());
             kids.push(item);
         }
         island.children = kids;

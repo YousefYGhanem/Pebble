@@ -1,11 +1,11 @@
-// A one-line text field: the editing model (edit.rs) drawn with DirectWrite, fed by a window's keyboard, mouse and IME
+// A text field (one line, or a multi-line area for notes): the editing model (edit.rs) drawn with DirectWrite, fed by a window's keyboard, mouse and IME
 // messages. The window passes its messages to `message`; the field says whether it used them and when to redraw.
 use crate::edit::{Edit, Effect, Key};
 use crate::gfx::{Canvas, Font, Gfx};
 use crate::Color;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::UI::Input::Ime::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VIRTUAL_KEY, VK_BACK, VK_CONTROL, VK_DELETE, VK_END, VK_ESCAPE, VK_DOWN, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_UP};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
 
@@ -19,7 +19,7 @@ pub struct Field {
     pub w: f32,
     pub h: f32,
     pub focused: bool,
-    /// how far the text is scrolled left so the caret stays in view
+    /// how far the text is scrolled left (a line) or up (an area) so the caret stays in view
     scroll: f32,
     /// a high surrogate waiting for its pair (WM_CHAR sends emoji in two halves)
     surrogate: Option<u16>,
@@ -28,6 +28,9 @@ pub struct Field {
 /// What the window should do after a message.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome { Ignored, Redraw, Submit(String), Cancel }
+
+/// An area's inner margin, app px.
+const AREA_PAD: f32 = 10.0;
 
 fn utf16_index(s: &str, byte: usize) -> usize { s[..byte].encode_utf16().count() }
 fn byte_index(s: &str, u16i: usize) -> usize {
@@ -44,6 +47,15 @@ impl Field {
         Field { edit: Edit::default(), font, placeholder: placeholder.into(), x, y, w, h, focused: false, scroll: 0.0, surrogate: None }
     }
 
+    /// A multi-line area: wraps, keeps line breaks, Enter starts a new line.
+    pub fn area(font: Font, placeholder: &str, x: f32, y: f32, w: f32, h: f32) -> Field {
+        let mut f = Field::new(font, placeholder, x, y, w, h);
+        f.edit.multiline = true;
+        f
+    }
+
+    fn wrapped(&self, gfx: &Gfx, s: &str) -> Result<crate::gfx::Text> { gfx.text(s, &self.font.clone().wrapped(), self.w - 2.0 * AREA_PAD) }
+
     /// The caret's byte offset in the shown text: after the composition while there is one.
     fn shown_caret(&self) -> usize {
         if self.edit.composing.is_empty() { self.edit.caret } else { self.edit.selection().0 + self.edit.composing.len() }
@@ -59,6 +71,7 @@ impl Field {
     }
 
     pub fn draw(&mut self, c: &mut Canvas, surface: Color, text: Color, muted: Color, accent: Color, caret_on: bool) -> Result<()> {
+        if self.edit.multiline { return self.draw_area(c, surface, text, muted, accent, caret_on) }
         let r = self.h / 2.0;
         let shape = c.gfx.rrect(self.x, self.y, self.w, self.h, r.min(10.0), r.min(10.0))?;
         c.fill(&shape, surface);
@@ -90,12 +103,51 @@ impl Field {
         })?
     }
 
+    fn draw_area(&mut self, c: &mut Canvas, surface: Color, text: Color, muted: Color, accent: Color, caret_on: bool) -> Result<()> {
+        let shape = c.gfx.rrect(self.x, self.y, self.w, self.h, 10.0, 10.0)?;
+        c.fill(&shape, surface);
+        if self.focused { c.stroke(&shape, accent, 1.5); }
+        let shown = self.edit.shown();
+        let t = self.wrapped(c.gfx, if shown.is_empty() { &self.placeholder } else { &shown })?;
+        let (cx, cy, ch) = if shown.is_empty() { (0.0, 0.0, self.font.size * 1.33) } else { t.point_at(utf16_index(&shown, self.shown_caret())) };
+        let inner = self.h - 2.0 * AREA_PAD;
+        if cy + ch - self.scroll > inner { self.scroll = cy + ch - inner; }
+        if cy < self.scroll { self.scroll = cy; }
+        self.scroll = self.scroll.min((t.height - inner).max(0.0)).max(0.0);
+        let (tx, ty) = (self.x + AREA_PAD, self.y + AREA_PAD - self.scroll);
+        let clip = c.gfx.rrect(self.x, self.y + 4.0, self.w, self.h - 8.0, 0.0, 0.0)?;
+        c.layer(&clip, 1.0, |c| -> Result<()> {
+            let (a, b) = self.edit.selection();
+            if a != b && self.edit.composing.is_empty() {
+                // one box per line between the two ends
+                let (p, q) = (t.point_at(utf16_index(&shown, a)), t.point_at(utf16_index(&shown, b)));
+                let mut y = p.1;
+                while y <= q.1 + 0.5 {
+                    let x0 = if (y - p.1).abs() < 0.5 { p.0 } else { 0.0 };
+                    let x1 = if (y - q.1).abs() < 0.5 { q.0 } else { t.width.max(x0 + 4.0) };
+                    c.fill(&c.gfx.rrect(tx + x0, ty + y, (x1 - x0).max(0.0), p.2, 2.0, 2.0)?, accent.alpha(0.35));
+                    y += p.2.max(1.0);
+                }
+            }
+            c.text(&t, tx, ty, if shown.is_empty() { muted } else { text });
+            if self.focused && caret_on { c.fill(&c.gfx.rrect(tx + cx - 0.5, ty + cy + 1.0, 1.5, ch - 2.0, 0.0, 0.0)?, accent); }
+            Ok(())
+        })?
+    }
+
     pub fn contains(&self, x: f32, y: f32) -> bool { x >= self.x && x <= self.x + self.w && y >= self.y && y <= self.y + self.h }
 
+    /// A click at x app px (a one-line field).
+    pub fn click(&mut self, gfx: &Gfx, x: f32, shift: bool) { self.click_at(gfx, x, self.y + self.h / 2.0, shift) }
+
     /// A click at (x, y) app px: focus, and put the caret there (shift extends the selection).
-    pub fn click(&mut self, gfx: &Gfx, x: f32, shift: bool) {
+    pub fn click_at(&mut self, gfx: &Gfx, x: f32, y: f32, shift: bool) {
         self.focused = true;
-        let i = gfx.text(&self.edit.text, &self.font, f32::INFINITY).map_or(0, |t| t.index_at(x - self.x - self.pad() + self.scroll));
+        let i = if self.edit.multiline {
+            self.wrapped(gfx, &self.edit.text).map_or(0, |t| t.index_at_point(x - self.x - AREA_PAD, y - self.y - AREA_PAD + self.scroll))
+        } else {
+            gfx.text(&self.edit.text, &self.font, f32::INFINITY).map_or(0, |t| t.index_at(x - self.x - self.pad() + self.scroll))
+        };
         self.edit.caret = byte_index(&self.edit.text, i);
         if !shift { self.edit.anchor = self.edit.caret; }
     }
@@ -105,6 +157,15 @@ impl Field {
         if !self.focused { return Outcome::Ignored }
         let down = |vk: VIRTUAL_KEY| unsafe { GetKeyState(vk.0 as i32) } < 0;
         let effect = match msg {
+            WM_KEYDOWN if self.edit.multiline && matches!(VIRTUAL_KEY(wp.0 as u16), VK_UP | VK_DOWN) => {
+                // a line up or down, at the same x
+                let Ok(t) = self.wrapped(gfx, &self.edit.text) else { return Outcome::Ignored };
+                let (x, y, h) = t.point_at(utf16_index(&self.edit.text, self.edit.caret));
+                let y = if VIRTUAL_KEY(wp.0 as u16) == VK_UP { y - h / 2.0 } else { y + h * 1.5 };
+                self.edit.caret = if y < 0.0 { 0 } else if y > t.height { self.edit.text.len() } else { byte_index(&self.edit.text, t.index_at_point(x, y)) };
+                if !down(VK_SHIFT) { self.edit.anchor = self.edit.caret; }
+                return Outcome::Redraw;
+            }
             WM_KEYDOWN => {
                 let key = match VIRTUAL_KEY(wp.0 as u16) {
                     VK_LEFT => Key::Left, VK_RIGHT => Key::Right, VK_HOME => Key::Home, VK_END => Key::End,

@@ -527,6 +527,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pebble-extras"
+version = "0.1.0"
+dependencies = [
+ "pebble-core",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "pebble-hub"
 version = "0.1.0"
 dependencies = [
@@ -547,6 +559,22 @@ dependencies = [
  "pebble-ui",
  "serde_json",
  "windows 0.101.0",
+]
+
+[[package]]
+name = "pebble-prayer"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "pebble-shell"
+version = "0.1.0"
+dependencies = [
+ "windows 0.101.0",
+ "windows-core 0.101.0",
 ]
 
 [[package]]

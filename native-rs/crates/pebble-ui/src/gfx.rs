@@ -120,9 +120,19 @@ impl Text {
     }
 
     /// The UTF-16 position nearest to x (a click in a field).
-    pub fn index_at(&self, x: f32) -> usize {
+    pub fn index_at(&self, x: f32) -> usize { self.index_at_point(x, 1.0) }
+
+    /// The caret before UTF-16 position i: its top-left (x, y) and the line's height.
+    pub fn point_at(&self, i: usize) -> (f32, f32, f32) {
+        let (mut x, mut y, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
+        unsafe { let _ = self.layout.HitTestTextPosition(i as u32, false, &mut x, &mut y, &mut m); }
+        (x, m.top, m.height)
+    }
+
+    /// The UTF-16 position nearest to (x, y) in wrapped text.
+    pub fn index_at_point(&self, x: f32, y: f32) -> usize {
         let (mut trailing, mut inside, mut m) = (windows::core::BOOL(0), windows::core::BOOL(0), DWRITE_HIT_TEST_METRICS::default());
-        unsafe { let _ = self.layout.HitTestPoint(x, 1.0, &mut trailing, &mut inside, &mut m); }
+        unsafe { let _ = self.layout.HitTestPoint(x, y, &mut trailing, &mut inside, &mut m); }
         (m.textPosition + if trailing.as_bool() { m.length } else { 0 }) as usize
     }
 }
@@ -385,5 +395,83 @@ impl Canvas<'_> {
             self.rt.PopLayer();
             Ok(r)
         }
+    }
+}
+
+/// A decoded picture (a cover, a clipboard thumbnail): BGRA premultiplied pixels, top row first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Image { pub width: u32, pub height: u32, pub bgra: std::sync::Arc<Vec<u8>> }
+
+impl Image {
+    /// Decodes PNG, JPEG, BMP or GIF bytes with Windows' codecs (WIC), scaled down to fit max×max (0: as is).
+    /// Needs COM on this thread.
+    pub fn decode(bytes: &[u8], max: u32) -> Result<Image> {
+        use windows::Win32::Graphics::Imaging::*;
+        use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+        unsafe {
+            let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let stream = wic.CreateStream()?;
+            stream.InitializeFromMemory(bytes)?;
+            let frame = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?.GetFrame(0)?;
+            let (mut w, mut h) = (0, 0);
+            frame.GetSize(&mut w, &mut h)?;
+            let mut source: IWICBitmapSource = frame.cast()?;
+            if max > 0 && (w > max || h > max) {
+                let k = max as f32 / w.max(h) as f32;
+                (w, h) = (((w as f32 * k).round() as u32).max(1), ((h as f32 * k).round() as u32).max(1));
+                let s = wic.CreateBitmapScaler()?;
+                s.Initialize(&source, w, h, WICBitmapInterpolationModeFant)?;
+                source = s.cast()?;
+            }
+            let conv = wic.CreateFormatConverter()?;
+            conv.Initialize(&source, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+            let mut bgra = vec![0u8; (w * h * 4) as usize];
+            conv.CopyPixels(std::ptr::null(), w * 4, &mut bgra)?;
+            Ok(Image { width: w, height: h, bgra: std::sync::Arc::new(bgra) })
+        }
+    }
+}
+
+impl Canvas<'_> {
+    /// Draws an image filling (x, y, w, h) with rounded corners r, cropped to cover the box (like object-fit: cover).
+    pub fn image(&self, img: &Image, x: f32, y: f32, w: f32, h: f32, r: f32, opacity: f32) -> Result<()> {
+        if img.width == 0 || img.height == 0 { return Ok(()) }
+        unsafe {
+            let props = D2D1_BITMAP_PROPERTIES {
+                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+                dpiX: 96.0, dpiY: 96.0,
+            };
+            let bmp = self.rt.CreateBitmap(D2D_SIZE_U { width: img.width, height: img.height }, Some(img.bgra.as_ptr() as _), img.width * 4, &props)?;
+            let k = (w / img.width as f32).max(h / img.height as f32);
+            let (dw, dh) = (img.width as f32 * k, img.height as f32 * k);
+            let m = Matrix3x2 { m11: k, m22: k, m31: x + (w - dw) / 2.0, m32: y + (h - dh) / 2.0, ..Default::default() };
+            let brush = self.rt.CreateBitmapBrush(&bmp, Some(&D2D1_BITMAP_BRUSH_PROPERTIES {
+                extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+            }), Some(&D2D1_BRUSH_PROPERTIES { opacity, transform: m }))?;
+            let p = self.gfx.rrect(x, y, w, h, r, r)?;
+            self.rt.FillGeometry(&p.0, &brush, None);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::*;
+
+    #[test]
+    fn decodes_and_scales_a_png() {
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
+        let mut png_bytes = vec![];
+        {
+            let mut e = png::Encoder::new(&mut png_bytes, 40, 20);
+            e.set_color(png::ColorType::Rgba);
+            e.set_depth(png::BitDepth::Eight);
+            e.write_header().unwrap().write_image_data(&[255u8, 0, 0, 255].repeat(800)).unwrap();
+        }
+        let img = Image::decode(&png_bytes, 10).unwrap();
+        assert_eq!((img.width, img.height), (10, 5));
+        assert_eq!(&img.bgra[..4], &[0, 0, 255, 255], "red, as BGRA");
+        assert!(Image::decode(b"not a picture", 0).is_err());
     }
 }
