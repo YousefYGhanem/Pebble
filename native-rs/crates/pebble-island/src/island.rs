@@ -2,10 +2,12 @@
 // card and the open page, drawn in a window that never resizes. The app feeds it the hub's sessions and the mouse and
 // keyboard, steps it every frame while something moves, and carries out what it asks for (Effect).
 use crate::agents::{self, Page};
+use crate::day::{Day, Do, PageId, View, Views};
+use crate::pages;
 use crate::modes::{self, Mode};
 use crate::pip::{self, Mood, PipLook};
 use crate::shape::{self, Box};
-use crate::ui::{Action, FieldId, Hit, Pal, Style, Ui};
+use crate::ui::{Action, FieldId, Hit, Pal, SliderId, Style, Ui};
 use crate::words;
 use pebble_core::settings::Settings;
 use pebble_core::t;
@@ -48,6 +50,8 @@ pub enum Effect {
     Release,
     /// the goodbye finished (quitting)
     Gone,
+    /// something a page asks for (play, a note saved, a file opened…)
+    Do(Do),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,6 +72,14 @@ pub struct Island {
     pub tucked: bool,
     pub phase: Phase,
     pub page: Page,
+    /// the open island's page
+    pub page_id: PageId,
+    pub day: Day,
+    views: Views,
+    /// a control pressed and not yet let go: a slider being dragged, a shelf file that may be dragged out
+    press: Option<(f32, f32, Hit)>,
+    /// the note editor changed at (island seconds), not yet saved
+    note_dirty: Option<f32>,
     stopped_since: HashMap<String, i64>,
     last_status: HashMap<String, Status>,
     // motion
@@ -111,7 +123,7 @@ impl Island {
         let pal = Pal::new(&theme);
         let mut i = Island {
             settings, theme, pal, sessions: vec![], usage: vec![], history: vec![], open: false, tucked: false, phase: Phase::Hello,
-            page: Page::default(), stopped_since: HashMap::new(), last_status: HashMap::new(),
+            page: Page::default(), page_id: PageId::Home, day: Day::default(), views: Views::default(), press: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
             rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
             look_x: Spring::new(0.0), look_y: Spring::new(0.0), kick_at: None, kicked_hello: false, blink_at: -10.0, wink: false,
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
@@ -203,8 +215,40 @@ impl Island {
         self.retarget();
     }
 
+    /// The day's pages changed (media, shelf, notes…).
+    pub fn set_day(&mut self, day: Day) { self.day = day; }
+
+    /// The Music page is on screen (the app reads the sound's level 30 times a second only then).
+    pub fn music_showing(&self) -> bool { self.open && !self.tucked && self.page_id == PageId::Music }
+    /// The volume mixer is on screen (the app lists the apps' sound only then).
+    pub fn mixer_showing(&self) -> bool { self.music_showing() && self.views.mixer }
+
+    /// Opens on a page (files dragged over the island open Files).
+    pub fn open_page(&mut self, p: PageId) {
+        self.tucked = false;
+        self.open = true;
+        self.page_id = p;
+        self.retarget();
+    }
+
+    /// A new note: the editor holds it.
+    pub fn show_note(&mut self, id: String) { self.run(Action::View(View::Note(id))); }
+
+    /// Opening: Agents when something needs you or runs, else the page of what plays or counts down, else Home.
+    fn open_now(&mut self) {
+        if !self.open { self.page_id = self.page_for_open(); }
+        self.open = true;
+    }
+
+    fn page_for_open(&self) -> PageId {
+        if self.sessions.iter().any(|s| matches!(s.status, Status::Running | Status::Question)) { return PageId::Agents }
+        if self.day.music_on && self.day.media.as_ref().is_some_and(|m| m.playing) { return PageId::Music }
+        if self.day.focus.is_some() { return PageId::Focus }
+        PageId::Home
+    }
+
     pub fn toggle(&mut self) {
-        if self.tucked { self.tucked = false; self.open = true } else { self.open = !self.open }
+        if self.tucked { self.tucked = false; self.open_now() } else if self.open { self.open = false } else { self.open_now() }
         if !self.open { self.focus_field(None); self.effects.push(Effect::Release); }
         self.retarget();
     }
@@ -214,8 +258,8 @@ impl Island {
     /// Opens on a session (a toast was clicked).
     pub fn expand(&mut self, session: Option<&str>) {
         self.tucked = false;
-        self.open = true;
-        if let Some(id) = session { self.page.select(id); }
+        self.open_now();
+        if let Some(id) = session { self.page.select(id); self.page_id = PageId::Agents; }
         self.retarget();
     }
 
@@ -273,7 +317,7 @@ impl Island {
         if let Some(since) = self.hover_since {
             if mode == Mode::Tucked && t - since > 0.5 { self.tucked = false; self.hover_since = None; self.retarget(); }
             else if self.settings.island.open_on == "hover" && matches!(mode, Mode::Resting | Mode::Medium) && self.peek.is_none() && t - since > 0.35 {
-                self.open = true; self.hover_since = None; self.retarget();
+                self.open_now(); self.hover_since = None; self.retarget();
             } else if !matches!(mode, Mode::Tucked | Mode::Resting | Mode::Medium) || t - since > 0.6 { self.hover_since = None; }
         }
         if let Some(left) = self.left_at && t - left > 0.7 {
@@ -289,11 +333,17 @@ impl Island {
         !self.rect.settled() || springs.iter().any(|s| !s.settled()) || t - self.blink_at < 0.16 || self.kick_at.is_some()
             || matches!(self.phase, Phase::Hello | Phase::Bye) || self.hover_since.is_some() || self.left_at.is_some() || self.peek.is_some()
             || (!self.reduced() && self.mood() == Mood::Dizzy)
+            || self.press.is_some()
+            // the sound wave moves with the music
+            || (!self.reduced() && self.mode() == Mode::Open && self.page_id == PageId::Music && self.day.media.as_ref().is_some_and(|m| m.playing))
     }
 
     /// Something shows a clock that moves each second (a turn's timer).
     pub fn ticking(&self) -> bool {
-        matches!(self.mode(), Mode::Open | Mode::Medium) && self.sessions.iter().any(|s| s.status == Status::Running)
+        let mode = self.mode();
+        self.note_dirty.is_some()
+            || (matches!(mode, Mode::Open | Mode::Medium) && (self.sessions.iter().any(|s| s.status == Status::Running) || self.day.focus.is_some() || !self.day.timers.is_empty()))
+            || (mode == Mode::Open && matches!(self.page_id, PageId::Home | PageId::Music | PageId::Clipboard))
     }
 
     // ---------- Pip ----------
@@ -347,6 +397,16 @@ impl Island {
 
     /// The mouse moved to (x, y) app px over the window (None: it left).
     pub fn mouse_move(&mut self, at: Option<(f32, f32)>) {
+        if let (Some((px, py, hit)), Some((x, y))) = (self.press.clone(), at) {
+            match &hit.action {
+                Action::Slider(_) => self.slide(&hit, x, false),
+                Action::Do(Do::ShelfOpen(path)) if (x - px).hypot(y - py) > 6.0 => {
+                    self.press = None;
+                    self.effects.push(Effect::Do(Do::ShelfDrag(path.clone())));
+                }
+                _ => {}
+            }
+        }
         let was = self.mouse.is_some();
         self.mouse = at.filter(|(x, y)| self.inside(*x, *y));
         let on = self.mouse.is_some();
@@ -376,20 +436,57 @@ impl Island {
         }
         if let Some(hit) = self.hits.iter().rev().find(|h| h.contains(x, y)).cloned() {
             if let Action::Field(id) = &hit.action && let Some(f) = self.fields.get_mut(id) {
-                f.click(gfx, x, shift);
+                f.click_at(gfx, x, y, shift);
                 self.focus_field(Some(id.clone()));
                 self.effects.push(Effect::TakeKeyboard);
                 return;
             }
             self.focus_field(None);
-            self.run(hit.action);
+            match &hit.action {
+                // a slider follows the mouse until it is let go; a shelf file opens on release, or is dragged out
+                Action::Slider(_) => { self.press = Some((x, y, hit.clone())); self.slide(&hit, x, false); }
+                Action::Do(Do::ShelfOpen(_)) => self.press = Some((x, y, hit)),
+                _ => self.run(hit.action),
+            }
             return;
         }
         if self.t - self.poked_at < 0.4 { return }
         match self.mode() {
             Mode::Tucked => { self.tucked = false; self.retarget(); }
-            Mode::Resting | Mode::Medium => { self.open = true; self.retarget(); }
+            Mode::Resting | Mode::Medium => { self.open_now(); self.retarget(); }
             _ => {}
+        }
+    }
+
+    /// The left button was let go.
+    pub fn mouse_up(&mut self, x: f32, _y: f32) {
+        let Some((_, _, hit)) = self.press.take() else { return };
+        match &hit.action {
+            Action::Slider(_) => self.slide(&hit, x, true),
+            a @ Action::Do(Do::ShelfOpen(_)) => self.run(a.clone()),
+            _ => {}
+        }
+    }
+
+    /// A slider pressed or dragged to x; done: let go.
+    fn slide(&mut self, hit: &Hit, x: f32, done: bool) {
+        let Action::Slider(id) = &hit.action else { return };
+        let f = hit.frame;
+        let v = ((x - f.x - 4.0) / (f.w - 8.0).max(1.0)).clamp(0.0, 1.0);
+        match id {
+            SliderId::Volume => {
+                if let Some((level, _)) = &mut self.day.volume { *level = v; }
+                self.effects.push(Effect::Do(Do::Volume(v)));
+            }
+            SliderId::App(pid) => {
+                if let Some(a) = self.day.apps.iter_mut().find(|a| a.pid == *pid) { a.volume = v; }
+                self.effects.push(Effect::Do(Do::AppVolume(*pid, v)));
+            }
+            SliderId::Seek => if let Some(m) = &mut self.day.media {
+                // the line follows the mouse; the player jumps when you let go
+                (m.position_ms, m.at_ms) = ((v as f64 * m.duration_ms as f64) as i64, self.now_ms);
+                if done { self.effects.push(Effect::Do(Do::Seek(m.position_ms))); }
+            },
         }
     }
 
@@ -442,12 +539,30 @@ impl Island {
         match self.focus.clone() {
             Some(Action::Field(FieldId::Reply)) => if let Some(id) = self.page.current(&self.shown()) { self.run(Action::SendReply(id)) },
             Some(Action::Field(FieldId::Own(_))) => if let Some(s) = self.shown().into_iter().find(|s| matches!(s.ask, Some(Ask::Question { .. }))) { self.run(Action::SendAnswers(s.id)) },
+            Some(Action::Field(FieldId::Task | FieldId::TaskTime)) => self.add_task(),
+            Some(Action::Field(FieldId::Minutes)) => {
+                let n = self.field_text(&FieldId::Minutes).trim().parse::<i64>().unwrap_or(0);
+                if (1..=600).contains(&n) { self.views.minutes = n; self.effects.push(Effect::Do(Do::FocusStart { seconds: n * 60, on_break: false })); }
+                self.clear_field(&FieldId::Minutes);
+                self.focus_field(None);
+            }
             _ => {}
         }
     }
 
     /// Esc in a field: the field lets go of the keyboard; a second Esc closes.
     pub fn field_cancel(&mut self) { self.focus_field(None); }
+
+    /// The to-do form: its words, an optional time (today, or tomorrow once that time passed), every day or once.
+    fn add_task(&mut self) {
+        let text = self.field_text(&FieldId::Task).trim().chars().take(300).collect::<String>();
+        if text.is_empty() { return }
+        let due = due_at(&self.field_text(&FieldId::TaskTime), self.now_ms);
+        self.effects.push(Effect::Do(Do::TaskAdd { text, due, daily: self.views.daily }));
+        self.clear_field(&FieldId::Task);
+        self.clear_field(&FieldId::TaskTime);
+        self.views.daily = false;
+    }
 
     fn answer(&mut self, id: String, a: Answer) {
         if !matches!(a, Answer::Permission { choice: Choice::Deny }) { self.love(); }
@@ -519,6 +634,22 @@ impl Island {
             Action::Jump(id) => self.effects.push(Effect::Jump(id)),
             Action::Hide(id) => self.effects.push(Effect::Dismiss(id)),
             Action::Field(id) => { self.focus_field(Some(id)); self.effects.push(Effect::TakeKeyboard); }
+            Action::Page(p) => { self.page_id = p; self.page.scroll = 0.0; }
+            Action::Do(d) => {
+                if let Do::ClipCopy(id) = &d { self.views.copied = Some((*id, self.t + 1.2)); }
+                if let Do::NoteNew = &d { self.views.note = None; self.views.editing = None; }
+                self.effects.push(Effect::Do(d));
+            }
+            Action::View(v) => match v {
+                View::Lyrics(on) => self.views.lyrics = on,
+                View::Mixer => self.views.mixer = !self.views.mixer,
+                View::ClipKind(k) => self.views.clip_kind = k,
+                View::Todo(on) => self.views.todo = on,
+                View::Note(id) => { self.save_note(); self.views.note = Some(id); }
+                View::Minutes(n) if n > 0 => { self.views.minutes = n; self.clear_field(&FieldId::Minutes); }
+                View::Minutes(_) => self.add_task(),
+                View::Daily => self.views.daily = !self.views.daily,
+            },
             _ => {}
         }
         self.retarget();
@@ -605,15 +736,26 @@ impl Island {
                 content_h = match mode {
                     Mode::Medium => { self.medium(&mut ui, ox, oy, target.w, &shown)?; content_h }
                     Mode::Ask => self.ask_card(&mut ui, ox, oy, target.w, &shown)?,
-                    Mode::Open => agents::page(&mut ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked },
-                        ox, oy, target.w, &shown, &self.usage, &self.history, self.now_ms, &self.settings)?,
+                    Mode::Open => {
+                        let badges: Vec<PageId> = if shown.iter().any(|s| s.ask.is_some()) && self.page_id != PageId::Agents { vec![PageId::Agents] } else { vec![] };
+                        pages::nav(&mut ui, ox, oy + 8.0, target.w, self.page_id, &badges)?;
+                        let top = oy + pages::TOP;
+                        pages::TOP + if self.page_id == PageId::Agents {
+                            agents::page(&mut ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked },
+                                ox, top - 10.0, target.w, &shown, &self.usage, &self.history, self.now_ms, &self.settings)? - 10.0
+                        } else {
+                            let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced: self.settings.motion.mode == "reduced" };
+                            pages::draw(&mut ui, &mut cx, self.page_id, ox, top, target.w, &shown)? + 8.0
+                        }
+                    }
                     _ => content_h,
                 };
                 Ok(())
             })??;
         }
+        if mode == Mode::Open && self.page_id == PageId::Notes { self.note_changed(); }
         // done and stopped sessions count as seen once you look at them on the Agents page
-        if mode == Mode::Open && !self.page.history && !self.page.usage
+        if mode == Mode::Open && self.page_id == PageId::Agents && !self.page.history && !self.page.usage
             && let Some(s) = self.page.current(&shown).and_then(|id| shown.iter().find(|s| s.id == id))
             && matches!(s.status, Status::Done | Status::Error) && s.seen_at.is_none()
             && !self.effects.iter().any(|e| matches!(e, Effect::Seen(_))) {
@@ -622,6 +764,29 @@ impl Island {
         self.hits = hits;
         if (content_h - self.content_h).abs() > 0.5 { self.content_h = content_h; self.retarget(); }
         Ok(())
+    }
+
+    /// The note editor: saved half a second after you stop typing.
+    fn note_changed(&mut self) {
+        let Some(id) = self.views.editing.clone() else { return };
+        let text = self.field_text(&FieldId::Note);
+        let stored = self.day.notes.iter().find(|n| n.id == id).map(|n| n.text.as_str());
+        if stored.is_none() || stored == Some(text.as_str()) { self.note_dirty = None; return }
+        match self.note_dirty {
+            None => self.note_dirty = Some(self.t),
+            Some(at) if self.t - at > 0.5 => self.save_note(),
+            _ => {}
+        }
+    }
+
+    fn save_note(&mut self) {
+        let Some(id) = self.views.editing.clone() else { return };
+        let text = self.field_text(&FieldId::Note);
+        if let Some(n) = self.day.notes.iter_mut().find(|n| n.id == id) && n.text != text {
+            n.text = text.clone();
+            self.effects.push(Effect::Do(Do::NoteSave(id, text)));
+        }
+        self.note_dirty = None;
     }
 
     /// The one-line island: a peek, or what the busiest session does.
@@ -699,5 +864,28 @@ impl Island {
             ui.button(&label, None, x0 + i as f32 * (bw + 8.0), cy, bw, style, action)?;
         }
         Ok(cy + 30.0 + 14.0 - y)
+    }
+}
+
+/// "14:30" today as Unix ms, or tomorrow when that time has passed; None when empty or not a time.
+fn due_at(text: &str, now: i64) -> Option<i64> {
+    let (h, m) = text.trim().split_once(':')?;
+    let (h, m) = (h.trim().parse::<i64>().ok()?, m.trim().parse::<i64>().ok()?);
+    if !(0..24).contains(&h) || !(0..60).contains(&m) { return None }
+    let off = pebble_core::time::utc_offset_minutes(now) as i64 * 60_000;
+    let local = now + off;
+    let due = local - local.rem_euclid(86_400_000) + (h * 60 + m) * 60_000 - off;
+    Some(if due <= now { due + 86_400_000 } else { due })
+}
+
+#[cfg(test)]
+mod due_tests {
+    #[test]
+    fn due_is_today_or_tomorrow() {
+        let now = pebble_core::time::now_ms();
+        let d = super::due_at("12:00", now).unwrap();
+        assert!(d > now && d - now <= 86_400_000);
+        assert_eq!(super::due_at("", now), None);
+        assert_eq!(super::due_at("25:00", now), None);
     }
 }

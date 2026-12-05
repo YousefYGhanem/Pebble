@@ -503,7 +503,8 @@ fn notes(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
         if cx.views.editing.as_deref() != Some(id.as_str()) {
             let text = d.notes.iter().find(|n| n.id == id).map(|n| n.text.clone()).unwrap_or_default();
             let f = cx.fields.entry(FieldId::Note).or_insert_with(|| Field::area(pal.font(1.0), "", 0.0, 0.0, 0.0, 0.0));
-            f.edit = pebble_ui::edit::Edit { multiline: true, ..pebble_ui::edit::Edit::new(&text) };
+            f.edit = pebble_ui::edit::Edit::new(&text);
+            f.edit.multiline = true;
             cx.views.editing = Some(id.clone());
         }
         text_field(ui, cx.fields, FieldId::Note, &t("i.notes.write", &[]), x + lw + 12.0, cy, w - lw - 12.0, h, true)?;
