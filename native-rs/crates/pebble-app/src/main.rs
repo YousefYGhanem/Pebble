@@ -14,6 +14,7 @@ mod devtools;
 mod guard;
 mod hotkeys;
 mod instance;
+mod talk;
 mod tray;
 
 use pebble_core::store::{self, Store};
@@ -106,6 +107,7 @@ struct App {
     prev_fg: Option<HWND>,
     tracking: bool,
     today: day::Today,
+    talk: talk::Talk,
     /// the focus guard's calm screen, while it is up
     calm: Option<guard::Calm>,
 }
@@ -162,7 +164,7 @@ impl App {
 
     fn bind_shortcuts(&self) {
         let g = &self.store.settings.general;
-        for (id, keys) in [(hotkeys::TOGGLE, &g.toggle_shortcut), (hotkeys::TUCK, &g.tuck_shortcut), (hotkeys::ALLOW, &g.allow_shortcut), (hotkeys::DENY, &g.deny_shortcut), (hotkeys::MIC, &g.mic_shortcut)] {
+        for (id, keys) in [(hotkeys::TOGGLE, &g.toggle_shortcut), (hotkeys::TUCK, &g.tuck_shortcut), (hotkeys::ALLOW, &g.allow_shortcut), (hotkeys::DENY, &g.deny_shortcut), (hotkeys::MIC, &g.mic_shortcut), (hotkeys::BUDDY, &g.buddy_shortcut), (hotkeys::VOICE, &g.voice_shortcut), (hotkeys::QUICK, &g.quick_shortcut)] {
             if !hotkeys::bind(self.win.hwnd, id, keys) { warn!("shortcuts", "{keys} is taken by another app (or not a shortcut Windows can register)"); }
         }
     }
@@ -287,6 +289,15 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 hotkeys::ALLOW => app.answer_by_key(true),
                 hotkeys::DENY => app.answer_by_key(false),
                 hotkeys::MIC => { app.mic_by_key(); app.changed(); }
+                hotkeys::BUDDY => app.buddy(),
+                // Pip's page with the box ready to type (and Windows voice typing in it)
+                hotkeys::QUICK | hotkeys::VOICE => {
+                    app.island.open_page(pebble_island::day::PageId::Chat);
+                    app.island.chat_focus();
+                    app.take_keyboard();
+                    if wp.0 as i32 == hotkeys::VOICE { std::thread::sleep(std::time::Duration::from_millis(150)); app.chat_do(pebble_island::day::Do::ChatDictate); }
+                    app.changed();
+                }
                 _ => {}
             },
             WM_A11Y => { app.island.press(wp.0 as u64); app.changed(); }
@@ -317,7 +328,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 app.island.mouse_up(x, y);
                 app.changed();
             }
-            WM_MOUSEWHEEL => { app.island.page.wheel(-((wp.0 >> 16) as i16 as f32) / 120.0 * 48.0); app.kick(); }
+            WM_MOUSEWHEEL => { app.island.wheel(-((wp.0 >> 16) as i16 as f32) / 120.0 * 48.0); app.kick(); }
             // clicked elsewhere: the field lets go of the keyboard
             WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => { app.prev_fg = None; app.island.field_cancel(); app.changed(); }
             WM_SETTINGS => app.reload(),
@@ -464,6 +475,42 @@ fn shots(dir: &std::path::Path) -> Result<()> {
             surface.draw(&gfx, 2.0, |c| island.render(c))?;
             surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
+        // Pip's page: empty, a conversation (Markdown, a window seen, reading aloud), an instant answer, no key
+        use pebble_island::chat::{Chat, Instant as Quick, Message};
+        let talk = Chat {
+            name: "Pip".into(), provider: "Free AI".into(), ready: true, speaking: Some(2),
+            look: Some(("main.rs - pebble - Visual Studio Code".into(), "Code.exe".into())),
+            messages: vec![
+                Message { id: 1, user: true, text: "Why does this test fail?".into(), look: Some("main.rs - pebble - Visual Studio Code".into()) },
+                Message { id: 2, user: false, text: "## The cause
+The test expects **3 rounds**, but `ROUNDS` is 4:
+1. the counter starts at *zero*
+2. the last round is a long break
+   - so it counts once more
+```
+assert_eq!(round, ROUNDS - 1);
+```
+Change the test, not the timer.".into(), look: None },
+            ],
+            ..Default::default()
+        };
+        let chats = [
+            ("chat", Chat { messages: vec![], look: None, ..talk.clone() }),
+            ("chat-talk", talk.clone()),
+            ("chat-instant", Chat { messages: vec![], look: None, instant: Some(Quick::Answer { text: "12".into(), sub: "15% of 80".into(), swatch: None, copied: false }), set_box: Some((1, "15% of 80".into())), ..talk.clone() }),
+            ("chat-key", Chat { ready: false, provider: "Anthropic API".into(), messages: vec![], ..talk.clone() }),
+        ];
+        for (name, chat) in chats {
+            let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
+            island.set_state(vec![], usage.clone(), vec![], now);
+            island.set_chat(chat);
+            island.open_page(PageId::Chat);
+            island.step(0.0, 10.0, now);
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; }
+            island.settle();
+            surface.draw(&gfx, 2.0, |c| island.render(c))?;
+            surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
+        }
         let lines = [
             ("line-music", d::Day { focus: None, ..day.clone() }),
             ("line-focus", d::Day { media: None, ..day.clone() }),
@@ -544,12 +591,13 @@ fn main() -> Result<()> {
     let seed = (Instant::now().elapsed().as_nanos() as u32) ^ std::process::id().wrapping_mul(2_654_435_761) | 1;
     APP.with(|cell| {
         let today = day::Today::start(&dir);
-        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None };
+        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir) };
         app.present();
         app.schedule_blink();
         app.bind_shortcuts();
         app.push_state();
         app.push_day();
+        app.push_chat();
         app.kick();
         *cell.borrow_mut() = Some(app);
     });

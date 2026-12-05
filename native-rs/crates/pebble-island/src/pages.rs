@@ -28,6 +28,7 @@ pub struct Ctx<'a> {
     /// the island's clock, seconds
     pub t: f32,
     pub reduced: bool,
+    pub chat: &'a crate::chat::Chat,
 }
 
 /// The page row: an icon per page, the current one an accent pill with its name. Returns its height.
@@ -72,6 +73,7 @@ pub fn draw(ui: &mut Ui, cx: &mut Ctx, page: PageId, x: f32, y: f32, w: f32, ses
         PageId::Clipboard => clipboard(ui, cx, x0, y, inner)?,
         PageId::Notes => notes(ui, cx, x0, y, inner)?,
         PageId::Focus => focus(ui, cx, x0, y, inner)?,
+        PageId::Chat => crate::chat::page(ui, cx, cx.chat, x0, y, inner)?,
         PageId::Agents => 0.0,
     };
     if let Some(msg) = &cx.day.undo {

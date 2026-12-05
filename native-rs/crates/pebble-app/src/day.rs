@@ -75,7 +75,7 @@ pub struct Today {
     notes: Notes,
     todos: Todos,
     focus: focus::Focus,
-    timers: Timers,
+    pub(crate) timers: Timers,
     screen: Screen,
     well: wellness::State,
     undo: Option<(Undone, String, Instant)>,
@@ -136,7 +136,7 @@ pub fn level() -> f32 { f32::from_bits(LEVEL.load(Ordering::Relaxed)) }
 fn name_of(p: &Path) -> String { p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned()) }
 
 /// A to-do's or timer's id as the island's u64.
-fn id64(s: &str) -> u64 {
+pub(crate) fn id64(s: &str) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     s.hash(&mut h);
@@ -280,6 +280,8 @@ impl App {
         let now = now_ms();
         let td = &mut self.today;
         match what {
+            d @ (Do::ChatTyped(_) | Do::ChatEnter(_) | Do::ChatAsk(_) | Do::ChatStop | Do::ChatClear | Do::ChatWindows | Do::ChatLook(_)
+                | Do::ChatDictate | Do::ChatSignIn | Do::ChatSay(_) | Do::ChatSetBox(_)) => return self.chat_do(d),
             Do::MediaToggle => td.job(|| { let _ = media::control(media::Command::PlayPause); }),
             Do::MediaPrevious => td.job(|| { let _ = media::control(media::Command::Previous); }),
             Do::MediaNext => td.job(|| { let _ = media::control(media::Command::Next); }),
@@ -431,6 +433,7 @@ impl App {
     /// Each second: reminders, focus and timers ending, the undo offer running out; each minute: water and stand-up,
     /// screen time, prayer, daily tasks on a new day.
     pub fn day_tick(&mut self) {
+        self.talk_tick();
         let (now, l) = (now_ms(), local());
         let mut changed = self.today.focus.timer.is_some() || !self.today.timers.running().is_empty();
         if self.today.undo.as_ref().is_some_and(|u| u.2.elapsed() >= UNDO_FOR) { self.today.undo = None; changed = true; }

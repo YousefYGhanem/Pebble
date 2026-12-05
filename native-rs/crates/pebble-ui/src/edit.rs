@@ -21,6 +21,8 @@ pub struct Edit {
     pub max_len: Option<usize>,
     /// keeps line breaks; Enter starts a new line, Home and End work per line
     pub multiline: bool,
+    /// multiline, yet Enter sends and Shift+Enter starts a new line (a chat box)
+    pub enter_sends: bool,
     undo: Vec<(String, usize)>,
     redo: Vec<(String, usize)>,
 }
@@ -109,7 +111,7 @@ impl Edit {
             Key::Backspace => self.remove(self.prev(a, ctrl), a),
             Key::Delete if a != b => self.remove(a, b),
             Key::Delete => self.remove(a, self.next(a, ctrl)),
-            Key::Enter if self.multiline => self.insert("\n"),
+            Key::Enter if self.multiline && (shift || !self.enter_sends) => self.insert("\n"),
             Key::Enter => Effect::Submit,
             Key::Escape => Effect::Cancel,
             Key::A if ctrl => { self.anchor = 0; self.caret = self.text.len(); Effect::Changed }
@@ -194,6 +196,15 @@ mod tests {
         short.insert("defgh");
         assert_eq!(short.text, "abcde");
         assert_eq!(short.key(Key::Enter, false, false), Effect::Submit);
+    }
+
+    #[test]
+    fn a_chat_box_sends_on_enter_and_breaks_lines_on_shift_enter() {
+        let mut e = Edit { multiline: true, enter_sends: true, ..Edit::default() };
+        e.insert("hi");
+        assert_eq!(e.key(Key::Enter, false, true), Effect::Changed);
+        assert_eq!(e.text, "hi\n");
+        assert_eq!(e.key(Key::Enter, false, false), Effect::Submit);
     }
 
     #[test]

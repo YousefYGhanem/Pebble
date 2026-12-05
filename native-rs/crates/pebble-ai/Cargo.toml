@@ -1,0 +1,23 @@
+[package]
+name = "pebble-ai"
+description = "Pebble Native: Pip's chat back end (providers, streaming, models, keys) and the natural Piper voices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pebble-core.workspace = true
+serde.workspace = true
+# voices.json keeps its order, so "the first voice of a language" is the same one Electron picks
+serde_json = { workspace = true, features = ["preserve_order"] }
+base64 = "0.23"
+sha2 = "0.11"
+md-5 = "0.11"
+# Windows' own TLS (schannel), as pebble-agents
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

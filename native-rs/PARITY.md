@@ -201,7 +201,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Permission card: "{project} wants to use {tool}" with the summary of the change | M1 | done | |
 | Permission buttons: Allow, Always allow (when offered), Deny | M1 | wip | risky tools are not highlighted as the likely choice |
 | Question card: pick options (single or multi-select) or type your own answer; Send answer | M1 | wip | answers go in `updatedInput.answers` |
-| Plan card: Markdown plan, Approve plan, Send feedback, Keep planning | M1 | wip | feedback text optional; plan text is plain, not Markdown (M3) |
+| Plan card: Markdown plan, Approve plan, Send feedback, Keep planning | M1 | done | the plan as Markdown (headings, lists, code, bold, italics) since M3 |
 | Compact ask card answers a one-question, up to three options question in place, plus "Other..." | M1 | done | recommended option highlighted |
 | Tab and Enter answer from the keyboard; Esc leaves it waiting | M1 | wip | |
 | Ctrl+Alt+Y allows the newest waiting permission or approves a plan, from any app | M1 | wip | `allowShortcut`; shown on the button; handler checked live (WM_HOTKEY); the physical key press not yet |
@@ -360,52 +360,52 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Ctrl+Alt+K opens Pip's page with the box ready to type | M3 | todo | `quickShortcut` |
-| Chat messages with Markdown answers; streaming text | M3 | todo | |
-| "Pip is thinking" dots; Stop button while busy; Clear | M3 | todo | |
-| Empty state with starter buttons (examples, Look at a window, Explain an error, Speak) | M3 | todo | |
-| Enter sends, Shift+Enter new line; Tab asks Pip even with an instant answer | M3 | todo | |
-| Provider: Free AI (Pollinations, no key), the default | M3 | todo | |
-| Provider: Claude Code (your plan), run in an empty folder with Pebble's hooks off | M3 | todo | |
-| Provider: Codex (your ChatGPT login) | M3 | todo | |
-| Provider: Anthropic API, OpenAI API, Gemini API, DeepSeek API with your key | M3 | todo | |
-| Model list fetched from the provider; "Default (model)" | M3 | todo | `chat.model` |
-| API keys kept encrypted (DPAPI) in `keys.secrets`, sent only to that provider | M3 | todo | storage comes from M0 core; the Pip's chat key fields land in M3 |
-| "Needs a key for {provider}" with Open Settings | M3 | todo | |
-| Sign in for the `claude` and `codex` commands; `/login` in the box opens it | M3 | todo | the Claude desktop app's sign-in does not count |
-| Conversation kept in memory only | M3 | todo | |
-| Look: Ctrl+Alt+B shows Pip the window under the mouse | M3 | todo | `buddyShortcut` |
-| Look: the eye button lists windows to pick from | M3 | todo | |
-| Look: Pip gets the picture and the OCR text with your next message; DeepSeek gets text only | M3 | todo | |
-| Look: "Pip sees {title}" chip with remove | M3 | todo | |
-| Look: suggestion chip per app (page, code, error, text, sheet, any) | M3 | todo | by process name |
-| Look: screenshots in `chat` folder, deleted with Clear | M3 | todo | |
-| Look: failure notification "Pip could not look" | M3 | todo | |
-| Voice: Ctrl+Alt+Space or the mic starts Windows voice typing in the box | M3 | todo | `voiceShortcut` |
-| Read aloud: speaker on each answer; stop reading | M3 | todo | |
-| Read answers aloud automatically | M3 | todo | `chat.readAloud` |
-| Voices: Windows voices, each answer read in its own language | M3 | todo | |
-| Voices: Natural (Piper) engine, 22 MB, downloaded once, checked | M3 | todo | `chat.voice: natural` |
-| Voices: each language's voice (about 60 MB) downloaded on first use, with a notification | M3 | todo | |
-| Voices: download failure message and Try again; Windows voices read meanwhile | M3 | todo | |
-| Voices: "Could not read it aloud" when no voice exists | M3 | todo | |
-| Instant: sums and percentages ("what's 15% of 80"), brackets, sqrt sin cos tan log ln abs round floor ceil pi e, `^` | M3 | todo | |
-| Instant: unit conversion (length, mass, volume, data, time, speed, temperature) | M3 | todo | "how many miles is 5 km" |
-| Instant: currency conversion with today's rates (Frankfurter), money words and signs | M3 | todo | "Getting today's exchange rates..." |
-| Instant: time in another city ("what time is it in Tokyo", "9am tokyo in hebron") | M3 | todo | |
-| Instant: translate ("translate good morning to French") via the chat provider | M3 | todo | `quick.translateTo`, `auto` for Arabic and English into each other |
-| Instant: timers from words ("set a timer for 10 minutes for tea", "remind me in 5 min", `timer 10m pasta`) | M3 | todo | 1 s to 7 days |
-| Instant: `timers` lists and stops timers | M3 | todo | |
-| Instant: colours (`#53e4ff`, `rgb(...)`, `hsl(...)`) shown in the other two forms | M3 | todo | |
-| Instant: `pick` reads the colour under the mouse | M3 | todo | |
-| Instant: clipboard tools json, minify, upper, lower, title, camel, snake, kebab, base64, unbase64, url, unurl, trim, count | M3 | todo | `quick.tools` |
-| Instant: hashes sha1, sha256, sha512 of what you copied | M3 | todo | |
-| Instant: `uuid`, `now` and `timestamp` (Unix time) | M3 | todo | |
-| Instant: `explain this` and `summarize this` send what you copied to the chat provider | M3 | todo | `quick.copyToAi`; only on Enter; shows the character count |
-| Instant: "Copy some text first" hint when a tool has nothing to work on | M3 | todo | |
-| Instant: `ask ...` and polite openings ("hey pip, please", "can you") | M3 | todo | |
-| Instant answer row shows the result; Enter copies it | M3 | todo | "Enter copies", "Copied" |
-| Anything else goes to Pip as a message | M3 | todo | |
+| Ctrl+Alt+K opens Pip's page with the box ready to type | M3 | wip | `quickShortcut` |
+| Chat messages with Markdown answers; streaming text | M3 | done | checked live: a Free AI answer streamed in |
+| "Pip is thinking" dots; Stop button while busy; Clear | M3 | done | checked live: the dots, then the answer; Clear |
+| Empty state with starter buttons (examples, Look at a window, Explain an error, Speak) | M3 | done | checked live |
+| Enter sends, Shift+Enter new line; Tab asks Pip even with an instant answer | M3 | wip | Enter checked live; Shift+Enter in tests; Tab not yet live |
+| Provider: Free AI (Pollinations, no key), the default | M3 | done | checked live: streamed an answer (`live_free_ai`, run by hand) |
+| Provider: Claude Code (your plan), run in an empty folder with Pebble's hooks off | M3 | wip | |
+| Provider: Codex (your ChatGPT login) | M3 | wip | |
+| Provider: Anthropic API, OpenAI API, Gemini API, DeepSeek API with your key | M3 | wip | |
+| Model list fetched from the provider; "Default (model)" | M3 | wip | `chat.model` |
+| API keys kept encrypted (DPAPI) in `keys.secrets`, sent only to that provider | M3 | wip | keys.secrets encrypted with DPAPI (pebble-ai keys); the key fields come with the Settings window (M5) |
+| "Needs a key for {provider}" with Open Settings | M3 | wip | "needs a key" with Open Settings in --shots; Open Settings opens settings.json until M5 |
+| Sign in for the `claude` and `codex` commands; `/login` in the box opens it | M3 | wip | the Claude desktop app's sign-in does not count |
+| Conversation kept in memory only | M3 | wip | |
+| Look: Ctrl+Alt+B shows Pip the window under the mouse | M3 | wip | `buddyShortcut` |
+| Look: the eye button lists windows to pick from | M3 | done | checked live: the list, a window picked |
+| Look: Pip gets the picture and the OCR text with your next message; DeepSeek gets text only | M3 | wip | |
+| Look: "Pip sees {title}" chip with remove | M3 | done | checked live: "Pip sees *ship - Notepad", removed |
+| Look: suggestion chip per app (page, code, error, text, sheet, any) | M3 | done | checked live: Notepad → "Make this text clearer" |
+| Look: screenshots in `chat` folder, deleted with Clear | M3 | done | checked live: Clear deleted the screenshot |
+| Look: failure notification "Pip could not look" | M3 | wip | |
+| Voice: Ctrl+Alt+Space or the mic starts Windows voice typing in the box | M3 | wip | `voiceShortcut` |
+| Read aloud: speaker on each answer; stop reading | M3 | wip | checked live with a Windows voice; stop not yet |
+| Read answers aloud automatically | M3 | wip | `chat.readAloud` |
+| Voices: Windows voices, each answer read in its own language | M3 | wip | Windows voice checked live (English) |
+| Voices: Natural (Piper) engine, 22 MB, downloaded once, checked | M3 | wip | download, unzip and hash check ported; not run for real yet |
+| Voices: each language's voice (about 60 MB) downloaded on first use, with a notification | M3 | wip | not run for real yet |
+| Voices: download failure message and Try again; Windows voices read meanwhile | M3 | wip | |
+| Voices: "Could not read it aloud" when no voice exists | M3 | wip | |
+| Instant: sums and percentages ("what's 15% of 80"), brackets, sqrt sin cos tan log ln abs round floor ceil pi e, `^` | M3 | done | checked live: 15% of 80 → 12 |
+| Instant: unit conversion (length, mass, volume, data, time, speed, temperature) | M3 | wip | "how many miles is 5 km" |
+| Instant: currency conversion with today's rates (Frankfurter), money words and signs | M3 | wip | rates fetched live from Frankfurter (`live_rates`, run by hand) |
+| Instant: time in another city ("what time is it in Tokyo", "9am tokyo in hebron") | M3 | wip | Windows time zones; about 115 cities and zones (Tokyo checked against Windows) |
+| Instant: translate ("translate good morning to French") via the chat provider | M3 | wip | `quick.translateTo`, `auto` for Arabic and English into each other |
+| Instant: timers from words ("set a timer for 10 minutes for tea", "remind me in 5 min", `timer 10m pasta`) | M3 | wip | 1 s to 7 days |
+| Instant: `timers` lists and stops timers | M3 | wip | |
+| Instant: colours (`#53e4ff`, `rgb(...)`, `hsl(...)`) shown in the other two forms | M3 | wip | |
+| Instant: `pick` reads the colour under the mouse | M3 | wip | |
+| Instant: clipboard tools json, minify, upper, lower, title, camel, snake, kebab, base64, unbase64, url, unurl, trim, count | M3 | wip | `quick.tools` |
+| Instant: hashes sha1, sha256, sha512 of what you copied | M3 | wip | |
+| Instant: `uuid`, `now` and `timestamp` (Unix time) | M3 | wip | |
+| Instant: `explain this` and `summarize this` send what you copied to the chat provider | M3 | wip | `quick.copyToAi`; only on Enter; shows the character count |
+| Instant: "Copy some text first" hint when a tool has nothing to work on | M3 | wip | |
+| Instant: `ask ...` and polite openings ("hey pip, please", "can you") | M3 | wip | |
+| Instant answer row shows the result; Enter copies it | M3 | wip | the row shows live; Enter copying not yet checked live |
+| Anything else goes to Pip as a message | M3 | wip | |
 | Instant: Arabic phrases (for example the Arabic words for timer, explain, summarize, ask, colour) | Later | todo | with Arabic |
 | Fix in Word | M6 | todo | see "Fix in Word" |
 
