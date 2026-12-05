@@ -81,7 +81,7 @@ pub fn draw(ui: &mut Ui, cx: &mut Ctx, page: PageId, x: f32, y: f32, w: f32, ses
         ui.rect(x0, by, inner, 34.0, 17.0, pal.s2)?;
         ui.text(msg, &pal.font(0.9), x0 + 14.0, by + 8.0, inner - 120.0, pal.text)?;
         let label = t("i.common.undo", &[]);
-        let bw = ui.layout(&label, &pal.font(0.93), 200.0)?.width + 28.0;
+        let bw = ui.layout(&label, &pal.font(0.93).semibold(), 200.0)?.width + 30.0;
         ui.button(&label, None, x0 + inner - bw - 4.0, by + 2.0, bw, Style::Likely, Action::Do(Do::Undo))?;
         h += 42.0;
     }
