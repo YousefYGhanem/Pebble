@@ -35,7 +35,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | A waiting question or plan brings the island back even when tucked | M1 | wip | |
 | Right-click the island tucks and untucks it | M1 | wip | right-click tuck checked live; untuck by right-click not yet |
 | Ctrl+Alt+H tucks and brings it back (key can change) | M1 | wip | `tuckShortcut` |
-| Everything rests while tucked (services pause) | M4 | todo | see "Rest levels" in PC |
+| Everything rests while tucked (services pause) | M4 | wip | see "Rest levels" in PC |
 | Busiest session wins: question, then error, then running, then done, then ready | M1 | wip | ties: newest first |
 | "Done" stays until seen, then fades after `doneSeconds` (default 8, 1–600) | M1 | wip | |
 | A stop (error, limit) shows about 15 s by itself, then the island goes quiet | M1 | wip | Agents page and History keep it |
@@ -53,9 +53,9 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Medium line: clicking the music line opens the Music page | M2 | wip | |
 | Medium line: a named timer shows its name and countdown, `+N` for more | M2 | wip | timers run and end with peek, chime and toast; starting one comes with Pip's page (M3) |
 | Medium line: focus shows "Focus · time left" or "paused" | M2 | done | |
-| Medium line: a connector's live activity shows icon, title, text, a clock and a progress bar | M4 | todo | click opens its link, else the Widgets page |
+| Medium line: a connector's live activity shows icon, title, text, a clock and a progress bar | M4 | wip | click opens its link, else the Widgets page |
 | Medium line: a reminder (to-do or water or stand-up) with Done / In 10 min or Drank / Later | M2 | done | stays up to 10 minutes; hovering leaves it in place; to-do reminder checked live (Done / In 10 min snoozes 10 min); water and stand-up drawn in --shots |
-| Medium line: a peek shows an icon in a ring, a title, a short line and a value | M4 | todo | gone after 3 s; tones ok, warn, info |
+| Medium line: a peek shows an icon in a ring, a title, a short line and a value | M4 | done | gone after 3 s; tones ok, warn, info; keyboard language peek seen live |
 | Medium line is held in place while pointing at a reminder, a peek or a meeting's Join | M2 | wip | so its buttons are easy to hit |
 | Split pill: a small pill left of the island runs while an agent works and music plays | M1 | todo | 36 wide; running line, ticks when done; no split pill yet |
 | Minimal "compact" mode: only signs (a mark, the cover, Pip), no words, max 200 wide | M6 | todo | `island.compact` |
@@ -81,7 +81,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Tip "drag a file out of the shelf" shows once with the first file | M2 | todo | `tipsSeen: drop` |
 | Undo bar after clearing the clipboard list, the shelf, a file, a note, a to-do | M2 | done | actions run after a few seconds unless undone; checked live on the clipboard list; Native acts at once and Undo restores (no delayed action) |
 | Resting chips: time, battery, CPU, RAM, next prayer left and right of Pip | M2 | wip | time, CPU, RAM and next prayer drawn; battery comes with M4 accessory batteries |
-| Resting chip from a connector (`widget:plugin/widget`) | M4 | todo | |
+| Resting chip from a connector (`widget:plugin/widget`) | M4 | done | `widget:weather/now` checked live |
 | Battery chip is red when 15% or less, green when charging | M2 | todo | |
 | A red muted-mic icon shows on the resting and medium island while the mic is muted | M2 | wip | a red badge on Pip; checked in --shots |
 | Living skin: embers glow while the CPU works hard (over 70%) | M5 | todo | `island.skins` |
@@ -206,7 +206,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Tab and Enter answer from the keyboard; Esc leaves it waiting | M1 | wip | |
 | Ctrl+Alt+Y allows the newest waiting permission or approves a plan, from any app | M1 | wip | `allowShortcut`; shown on the button; handler checked live (WM_HOTKEY); the physical key press not yet |
 | Ctrl+Alt+N denies it or keeps it planning, from any app | M1 | wip | `denyShortcut`; questions with choices still need a click; handler checked live (WM_HOTKEY); the physical key press not yet |
-| Pending question while a full-screen game runs: only the thin line shows; answer by pointing at it | M4 | todo | gone again after |
+| Pending question while a full-screen game runs: only the thin line shows; answer by pointing at it | M4 | wip | gone again after; the ask card shows instead of the thin line |
 | Today with your agents on Home: tasks done, time worked, files changed, share of each CLI's week used today | M2 | todo | `today.json`; yesterday's until today has something |
 | `pebble notify` shows a message on the island plus a Windows notification | M1 | wip | `--title`, `--kind error` |
 | `pebble ask` waits for your answer and prints it; exit 1 unanswered, 2 when Pebble is off | M1 | wip | `--options Yes,No` |
@@ -225,8 +225,8 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Tile: Music (cover, title, artist) with its own play and pause button | M2 | wip | "Nothing playing" otherwise |
 | Tile: Focus (time left, paused, or "Start a timer") | M2 | done | |
 | Tile: Files ("N on the shelf", or "Empty" and a drop hint) | M2 | done | always the same place |
-| Up to four connector cards under the tiles | M4 | todo | |
-| Accessory batteries row, lowest first, with a bar; low in red; charging bolt | M4 | todo | |
+| Up to four connector cards under the tiles | M4 | done | checked live (countdowns, local servers, weather) |
+| Accessory batteries row, lowest first, with a bar; low in red; charging bolt | M4 | done | checked live (Razer Viper V3) |
 | One-line day: next prayer, top app today, glasses of water | M2 | wip | each only when present |
 | To-do line: "Tasks today n/m done" and the next task with its time; click goes to Notes | M2 | done | |
 | Quick control: system volume slider | M2 | wip | |
@@ -415,39 +415,39 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Connector host: enable and disable each, status On, Off, Needs attention, Starting | M4 | todo | |
-| Settings fields per connector (text, list, number, choice) with "needed" marks | M4 | todo | |
-| Secret fields move into DPAPI storage on save; the file then says `(saved encrypted)` | M4 | todo | Replace and Remove buttons |
-| `connectors.json` for settings and keys; "Edit connectors.json" | M4 | todo | |
-| Schedules per connector (every 15 s to 1 h) | M4 | todo | |
-| Widget kinds: card, chip, activity; tones ok, warn, info | M4 | todo | |
-| Widget with a link opens it; card is disabled without one | M4 | todo | |
-| Cards on Home (up to four) and on the Widgets page | M4 | todo | |
-| Chips beside Pip on the resting island | M4 | todo | |
-| Live activity takes the medium island while it lasts | M4 | todo | |
-| Widgets page: empty state listing what to switch on, "Fix in Settings" for a problem | M4 | todo | |
-| Connector notifications switch (Settings → General → Which notifications) | M4 | todo | `notify.connectors` |
-| Connectors pause when the island is tucked, you are away, a game runs, or on battery; refresh once on waking | M4 | todo | |
-| Webhook address copy button | M4 | todo | |
-| "Find values" picker: lists values found at an address, with a filter and "watching: value" | M4 | todo | |
-| GitHub: needs a token; reviews waiting for you | M4 | todo | notification "Review requested" |
-| GitHub: unread notifications; chip "N reviews · M unread" | M4 | todo | |
-| GitHub: open PRs' CI as a live activity (checks done of all, a look every 30 s), then passed or failed | M4 | todo | notifications "CI passed", "CI failed" |
-| GitHub: card on Home | M4 | todo | |
-| Weather: Open-Meteo, city (or your prayer city when blank), celsius or fahrenheit | M4 | todo | |
-| Weather: chip with icon and temperature, card, "Rain in the next hour" | M4 | todo | notification "Rain is coming" once |
-| Calendar: secret iCal link (encrypted); next event card and chip | M4 | todo | |
-| Calendar: reminder N minutes before | M4 | todo | `remindMinutes` |
-| Calendar Join: two minutes before an online meeting (Teams, Zoom, Meet, Webex) a Join activity shows until ten minutes in | M4 | todo | |
-| Live scores: team and ESPN league code; your match live in the island (score and minute) | M4 | todo | notification "Goal!" per goal; unofficial endpoint |
-| News feeds: RSS and Atom addresses; card with newest items | M4 | todo | notification for new items (up to 3) |
-| Watch a value: address, Find values, label, how often (30s, 5m, 1h) | M4 | todo | |
-| Watch a value: chip and card; notification on change, or only above or below your limits | M4 | todo | price alert |
-| Countdowns: "Name: 2026-12-31" with optional time; nearest as chip, all on a card | M4 | todo | notification on the day |
-| Local servers: ports (3000, 5173, 8080, 4200, 8000 or yours) as a chip and a card you click to open | M4 | todo | notification when one stops |
-| DeepSeek balance: API key; chip and card; warns below a limit | M4 | todo | |
-| Webhook inbox: local address; POST `{"title","text","progress","link"}` | M4 | todo | notification, or a live activity with progress |
-| Windows apps: words like `zoom`, `teams: meeting`, `obs64`; activity with how long it has been open | M4 | todo | from window titles; not in ROADMAP's list of 10, but in `plugins/apps` |
+| Connector host: enable and disable each, status On, Off, Needs attention, Starting | M4 | wip | pebble-connectors; the Settings list is M5 |
+| Settings fields per connector (text, list, number, choice) with "needed" marks | M4 | wip | pebble-connectors fields; the Settings window is M5 |
+| Secret fields move into DPAPI storage on save; the file then says `(saved encrypted)` | M4 | wip | Replace and Remove buttons; tested; Replace and Remove come with the Settings window (M5) |
+| `connectors.json` for settings and keys; "Edit connectors.json" | M4 | wip | used live; the Edit button comes with Settings (M5) |
+| Schedules per connector (every 15 s to 1 h) | M4 | wip | |
+| Widget kinds: card, chip, activity; tones ok, warn, info | M4 | wip | |
+| Widget with a link opens it; card is disabled without one | M4 | wip | |
+| Cards on Home (up to four) and on the Widgets page | M4 | done | checked live |
+| Chips beside Pip on the resting island | M4 | done | checked live |
+| Live activity takes the medium island while it lasts | M4 | wip | |
+| Widgets page: empty state listing what to switch on, "Fix in Settings" for a problem | M4 | done | checked live: DeepSeek without a key |
+| Connector notifications switch (Settings → General → Which notifications) | M4 | wip | `notify.connectors` |
+| Connectors pause when the island is tucked, you are away, a game runs, or on battery; refresh once on waking | M4 | wip | |
+| Webhook address copy button | M4 | wip | |
+| "Find values" picker: lists values found at an address, with a filter and "watching: value" | M4 | wip | |
+| GitHub: needs a token; reviews waiting for you | M4 | wip | notification "Review requested" |
+| GitHub: unread notifications; chip "N reviews · M unread" | M4 | wip | |
+| GitHub: open PRs' CI as a live activity (checks done of all, a look every 30 s), then passed or failed | M4 | wip | notifications "CI passed", "CI failed" |
+| GitHub: card on Home | M4 | wip | |
+| Weather: Open-Meteo, city (or your prayer city when blank), celsius or fahrenheit | M4 | done | Amman checked live |
+| Weather: chip with icon and temperature, card, "Rain in the next hour" | M4 | done | notification "Rain is coming" once; chip and card live; the rain notification not seen live |
+| Calendar: secret iCal link (encrypted); next event card and chip | M4 | wip | |
+| Calendar: reminder N minutes before | M4 | wip | `remindMinutes` |
+| Calendar Join: two minutes before an online meeting (Teams, Zoom, Meet, Webex) a Join activity shows until ten minutes in | M4 | wip | |
+| Live scores: team and ESPN league code; your match live in the island (score and minute) | M4 | wip | notification "Goal!" per goal; unofficial endpoint |
+| News feeds: RSS and Atom addresses; card with newest items | M4 | wip | notification for new items (up to 3) |
+| Watch a value: address, Find values, label, how often (30s, 5m, 1h) | M4 | wip | |
+| Watch a value: chip and card; notification on change, or only above or below your limits | M4 | wip | price alert |
+| Countdowns: "Name: 2026-12-31" with optional time; nearest as chip, all on a card | M4 | done | notification on the day; checked live |
+| Local servers: ports (3000, 5173, 8080, 4200, 8000 or yours) as a chip and a card you click to open | M4 | done | notification when one stops; checked live: the card turns to None running when the server stops |
+| DeepSeek balance: API key; chip and card; warns below a limit | M4 | wip | |
+| Webhook inbox: local address; POST `{"title","text","progress","link"}` | M4 | wip | notification, or a live activity with progress |
+| Windows apps: words like `zoom`, `teams: meeting`, `obs64`; activity with how long it has been open | M4 | wip | from window titles; not in ROADMAP's list of 10, but in `plugins/apps` |
 | Third-party JS connectors, plugins folder, `docs/PLUGINS.md` SDK | Later | n/a | not supported in Native by decision; documented |
 | "Add your own connector (plugins folder)..." button | Later | n/a | same decision |
 | Permission prompt when a added connector's permissions change | Later | n/a | same decision |
@@ -459,46 +459,46 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Game mode: hide while something runs full screen on the island's screen | M4 | todo | `island.gameMode`, default on |
-| Full-screen detection per display | M4 | todo | |
-| Game strip: a slim line over a full-screen game or video, clicks go to the game | M4 | todo | `island.gameStrip`, off by default |
-| Game strip: Ctrl+Alt+G switches it on or off from anywhere | M4 | todo | `stripShortcut` |
-| Game strip items: time, CPU, CPU temperature, memory, GPU, GPU temperature, your agents, the song | M4 | todo | default time, cpu, gpu, gpuTemp, ram |
-| Game strip: choose and reorder items with arrows | M4 | todo | `strip.items` |
-| Game strip: a reading the PC doesn't give is left out; CPU temperature only on PCs that report it | M4 | todo | |
-| Game strip: width grows with what it shows (max 640, height 24) | M4 | todo | |
-| Game strip: note that frames per second are not shown | M4 | todo | needs admin tracing |
-| GPU usage as Task Manager reads it | M4 | todo | performance counters |
-| GPU temperature from the driver (WDDM 2.4+) | M4 | todo | |
-| CPU temperature from an ACPI thermal zone, only believable values (30 to 110 degrees) | M4 | todo | |
+| Game mode: hide while something runs full screen on the island's screen | M4 | wip | `island.gameMode`, default on |
+| Full-screen detection per display | M4 | wip | |
+| Game strip: a slim line over a full-screen game or video, clicks go to the game | M4 | wip | `island.gameStrip`, off by default |
+| Game strip: Ctrl+Alt+G switches it on or off from anywhere | M4 | wip | `stripShortcut` |
+| Game strip items: time, CPU, CPU temperature, memory, GPU, GPU temperature, your agents, the song | M4 | wip | default time, cpu, gpu, gpuTemp, ram |
+| Game strip: choose and reorder items with arrows | M4 | wip | `strip.items` |
+| Game strip: a reading the PC doesn't give is left out; CPU temperature only on PCs that report it | M4 | wip | |
+| Game strip: width grows with what it shows (max 640, height 24) | M4 | wip | |
+| Game strip: note that frames per second are not shown | M4 | wip | needs admin tracing |
+| GPU usage as Task Manager reads it | M4 | done | performance counters; read live (2–18%) |
+| GPU temperature from the driver (WDDM 2.4+) | M4 | done | read live (47–50 °C) |
+| CPU temperature from an ACPI thermal zone, only believable values (30 to 110 degrees) | M4 | done | none believable on this PC, so left out |
 | CPU and memory use readings | M2 | done | |
-| Accessory batteries: Bluetooth devices that report a battery (mice, keyboards, headphones) | M4 | todo | |
-| Accessory batteries: game controllers (Xbox and others) | M4 | todo | |
-| Accessory batteries: Razer wireless devices through the receiver | M4 | todo | HID feature report |
-| Accessory batteries: Logitech wireless devices | M4 | todo | named in ROADMAP; the 0.5.3 settings text lists Bluetooth, Xbox, Razer, Logitech |
-| Battery peek when an accessory connects, and when it runs low or critical | M4 | todo | `BATTERY_LOW` threshold; notification "{name}: battery almost empty" |
-| Peek: charger connected, with battery level ring | M4 | todo | |
-| Peek: sound device changed ("Sound plays here now") | M4 | todo | |
-| Peek: Caps Lock on or off | M4 | todo | |
-| Peek: keyboard language changed | M4 | todo | language shown in your language |
-| Peek: system mute and unmute | M4 | todo | |
-| Peek: microphone muted or on (every app) | M4 | todo | |
-| Peek: network offline and back online | M4 | todo | |
+| Accessory batteries: Bluetooth devices that report a battery (mice, keyboards, headphones) | M4 | wip | |
+| Accessory batteries: game controllers (Xbox and others) | M4 | wip | |
+| Accessory batteries: Razer wireless devices through the receiver | M4 | done | HID feature report; checked live (Razer Viper V3 HyperSpeed, 61%) |
+| Accessory batteries: Logitech wireless devices | M4 | wip | named in ROADMAP; the 0.5.3 settings text lists Bluetooth, Xbox, Razer, Logitech |
+| Battery peek when an accessory connects, and when it runs low or critical | M4 | wip | `BATTERY_LOW` threshold; notification "{name}: battery almost empty" |
+| Peek: charger connected, with battery level ring | M4 | wip | |
+| Peek: sound device changed ("Sound plays here now") | M4 | wip | |
+| Peek: Caps Lock on or off | M4 | wip | |
+| Peek: keyboard language changed | M4 | done | language shown in your language; seen live |
+| Peek: system mute and unmute | M4 | wip | |
+| Peek: microphone muted or on (every app) | M4 | wip | |
+| Peek: network offline and back online | M4 | wip | |
 | Peek: update ready | M6 | todo | "Restart from Home to update" |
 | Peek: usage warning ("{agent}: N% used", "limit reached") | M1 | wip | island.rs `show_peek` |
-| Peek: prayer time, timer done, disk almost full | M4 | todo | |
-| Peeks switch (Settings → General → Notifications) | M4 | todo | `features.peeks` |
-| Peeks are skipped in test scenes | M4 | todo | |
-| Disk space: peek and notification when the Windows drive is under 8% or 5 GB free, at most once a day | M4 | todo | |
+| Peek: prayer time, timer done, disk almost full | M4 | wip | |
+| Peeks switch (Settings → General → Notifications) | M4 | done | `features.peeks`; `show_peek` checks `features.peeks` |
+| Peeks are skipped in test scenes | M4 | done | Native has no test scenes |
+| Disk space: peek and notification when the Windows drive is under 8% or 5 GB free, at most once a day | M4 | wip | |
 | Mic mute shortcut Ctrl+Alt+M mutes the microphone for every app | M2 | wip | `micShortcut` |
 | Wi-Fi and Bluetooth switches (radios) | M2 | wip | |
 | Power mode read and set | M2 | wip | |
-| Rest level: tucked pauses everything except agents; a question brings the island back | M4 | todo | |
-| Rest level: away (as long as Pip takes to fall asleep) or a full-screen game pauses the same, except music | M4 | todo | `features.rest.away`, `games` |
-| Rest level: on battery pauses connectors and PC readings | M4 | todo | `features.rest.battery` |
-| Coming back wakes everything within a few seconds | M4 | todo | |
+| Rest level: tucked pauses everything except agents; a question brings the island back | M4 | wip | |
+| Rest level: away (as long as Pip takes to fall asleep) or a full-screen game pauses the same, except music | M4 | wip | `features.rest.away`, `games` |
+| Rest level: on battery pauses connectors and PC readings | M4 | wip | `features.rest.battery` |
+| Coming back wakes everything within a few seconds | M4 | wip | |
 | Resting uses about 0% CPU; tucked about 0.1% | M7 | todo | budget check |
-| Keyboard layout, Caps Lock and mute readings from Windows | M4 | todo | |
+| Keyboard layout, Caps Lock and mute readings from Windows | M4 | done | read live (pebble-win peeks) |
 
 ---
 
@@ -677,7 +677,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Notifications per source honoured (asks, done, connectors, extras); problems with Pebble itself always show | M1 | wip | asks, done, extras; no connectors yet |
 | Sleep detection from system idle time; wake on resume | M1 | todo | no idle or resume check yet |
 | Display added or removed re-places the island | M6 | todo | |
-| Foreground window, drag position and full-screen watchers | M4 | todo | |
+| Foreground window, drag position and full-screen watchers | M4 | wip | |
 | Windows services (replace `native/*.cs`): audio and mixer, media, windows, capture, OCR, radios, power mode, sensors, accessory batteries, keyboard layout, Caps Lock, mic mute, speech, dictation, UI Automation, SendInput typing | M2 | wip | M2 to M4 as each feature lands |
 | Hook commands `PebbleNative.exe hook window`, `reply`, `status`, `relay` answer in milliseconds | M1 | done | hub cli.rs |
 | `pebble` CLI on PATH (`notify`, `ask`) | M1 | todo | `PebbleNative.exe notify`/`ask` work, but nothing puts `pebble` on PATH |

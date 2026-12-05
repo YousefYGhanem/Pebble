@@ -175,6 +175,7 @@ impl Island {
     /// What the one-line island shows, most pressing first (an agent's line beats a timer, focus and music).
     /// (Electron's order: a drop, a reminder, a peek, a timer, music unless an agent stopped, an agent, focus.)
     fn line(&self, shown: &[Session]) -> Line {
+        if self.day.strip { return Line::Strip }
         if self.dropping { return Line::Drop }
         if self.day.reminder.is_some() { return Line::Reminder }
         if self.peek.is_some() { return Line::Peek }
@@ -182,11 +183,24 @@ impl Island {
         if !self.day.timers.is_empty() && busy.is_none() { return Line::Timer }
         if self.day.playing() && !busy.is_some_and(|s| s.status == Status::Error) { return Line::Music }
         if busy.is_some() { return Line::Agent }
+        if self.activity().is_some() { return Line::Activity }
         if self.day.focus.is_some() { return Line::Focus }
         Line::Quiet
     }
 
-    /// Chips left and right of Pip on the resting island ("time", "cpu", "ram", "prayer"; battery and widgets later).
+    /// A connector's live thing (a match, a call, an upload): it takes the one-line island while it lasts.
+    fn activity(&self) -> Option<&crate::widgets::Widget> { self.day.widgets.iter().find(|w| w.kind == crate::widgets::Kind::Activity) }
+
+    /// The game strip's items: what this PC gives of the chosen readings.
+    fn strip_items(&self) -> (Vec<String>, bool) {
+        let top = self.shown().into_iter().next().filter(|s| s.status != Status::Ready).map(|s| s.project);
+        let song = self.day.media.as_ref().filter(|m| m.playing && self.day.music_on).map(|m| m.title.clone());
+        let items = &self.settings.strip.items;
+        let list = items.iter().filter_map(|i| crate::widgets::strip_item(i, self.now_ms, self.day.cpu, self.day.ram, self.day.sensors, top.as_deref(), song.as_deref())).collect();
+        (list, items.iter().any(|i| i == "agent" || i == "music"))
+    }
+
+    /// Chips left and right of Pip on the resting island ("time", "cpu", "ram", "prayer", "battery", a widget).
     fn chips(&self) -> [Option<String>; 2] {
         let c = &self.settings.island.chips;
         [&c.left, &c.right].map(|k| match k.as_str() {
@@ -194,6 +208,8 @@ impl Island {
             "cpu" => Some(format!("{}% {}", self.day.cpu, t("i.home.cpuChip", &[]))),
             "ram" => Some(format!("{}% {}", self.day.ram, t("i.home.ramChip", &[]))),
             "prayer" => self.day.prayer.as_ref().map(|(n, at)| format!("{} {}", t(&format!("prayer.{n}"), &[]), pebble_core::time::clock_time(*at))),
+            "battery" => self.day.battery.map(|(level, charging)| format!("{}{level}%", if charging { "⚡" } else { "" })),
+            k if k.starts_with("widget:") => self.day.widgets.iter().find(|w| w.chip_key() == k).map(|w| w.text.clone()),
             _ => None,
         })
     }
@@ -201,11 +217,12 @@ impl Island {
     fn target(&self) -> Rect {
         let mode = self.mode();
         let t = modes::size_for(mode, &self.settings.island, self.content_h);
+        if mode == Mode::Medium && self.day.strip { let (items, long) = self.strip_items(); return Rect { w: crate::widgets::strip_width(&items, long), h: 24.0, r: 12.0 } }
         if mode == Mode::Medium && self.peek.is_some() { return Rect { w: t.w.max(340.0), h: t.h.max(52.0), r: 26.0 } }
         if mode == Mode::Medium && self.day.reminder.is_some() { return Rect { w: t.w.max(440.0), h: t.h.max(52.0), r: 26.0 } }
         if mode == Mode::Medium && self.settings.island.compact == "minimal" { return Rect { w: t.w.min(200.0), ..t } }
         let c = &self.settings.island.chips;
-        let room = [&c.left, &c.right].iter().filter(|k| k.as_str() != "none").count() as f32 * 52.0;
+        let room: f32 = [&c.left, &c.right].iter().map(|k| if k.as_str() == "none" { 0.0 } else if k.starts_with("widget:") { 110.0 } else { 52.0 }).sum();
         if mode == Mode::Resting && room > 0.0 { return Rect { w: t.w + room, ..t } }
         t
     }
@@ -427,7 +444,11 @@ impl Island {
     }
 
     /// The point is on the island.
+    /// The game strip shows: the island takes no clicks (they go to the game) and never opens under the mouse.
+    pub fn passes_clicks(&self) -> bool { self.day.strip && self.mode() == Mode::Medium }
+
     pub fn inside(&self, x: f32, y: f32) -> bool {
+        if self.passes_clicks() { return false }
         let b = self.bounds();
         if self.mode() == Mode::Tucked { return (x - self.window_w / 2.0).abs() < 90.0 && y < 12.0 }
         x >= b.x - 6.0 && x <= b.x + b.w + 6.0 && y <= b.y + b.h + 6.0
@@ -898,7 +919,7 @@ impl Island {
         let [left, right] = self.chips();
         for (text, at_right) in [(left, false), (right, true)] {
             let Some(text) = text else { continue };
-            let tl = ui.layout(&text, &pal.font(0.72).semibold(), 70.0)?;
+            let tl = ui.layout(&text, &pal.font(0.72).semibold(), if text.chars().count() > 8 { 104.0 } else { 70.0 })?;
             let tx = if at_right { x + w - 10.0 - tl.width } else { x + 10.0 };
             ui.c.text(&tl, tx, y + (h - tl.height) / 2.0, pal.muted);
         }
@@ -924,6 +945,13 @@ impl Island {
             ui.text(&p.sub, &pal.font(0.82), x + 56.0, cy + 1.0, tw, pal.muted)?;
             if let Some(v) = value { ui.c.text(&v, x + w - 56.0 - v.width, y + (h - v.height) / 2.0, pal.text); }
             return Ok(())
+        }
+        if self.line(shown) == Line::Strip {
+            let (items, _) = self.strip_items();
+            return crate::widgets::strip(ui, &items, x, y, w, h)
+        }
+        if let (Line::Activity, Some(a)) = (self.line(shown), self.activity()) {
+            return crate::widgets::activity(ui, a, self.now_ms, x, y, w, h)
         }
         let mid = y + h / 2.0;
         let clock = |s: i64| { let s = s.max(0); if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) } };
@@ -1040,7 +1068,7 @@ impl Island {
 
 /// What the medium line shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Line { Quiet, Drop, Peek, Reminder, Agent, Timer, Focus, Music }
+enum Line { Quiet, Strip, Drop, Peek, Reminder, Agent, Activity, Timer, Focus, Music }
 
 /// "14:30" today as Unix ms, or tomorrow when that time has passed; None when empty or not a time.
 fn due_at(text: &str, now: i64) -> Option<i64> {

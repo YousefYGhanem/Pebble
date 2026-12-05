@@ -74,6 +74,10 @@ pub fn draw(ui: &mut Ui, cx: &mut Ctx, page: PageId, x: f32, y: f32, w: f32, ses
         PageId::Notes => notes(ui, cx, x0, y, inner)?,
         PageId::Focus => focus(ui, cx, x0, y, inner)?,
         PageId::Chat => crate::chat::page(ui, cx, cx.chat, x0, y, inner)?,
+        PageId::Widgets => {
+            head(ui, &t("i.page.widgets", &[]), x0, y)?;
+            34.0 + crate::widgets::page(ui, &cx.day.widgets, &cx.day.trouble, x0, y + 34.0, inner)?
+        }
         PageId::Agents => 0.0,
     };
     if let Some(msg) = &cx.day.undo {
@@ -187,6 +191,11 @@ fn home(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Session])
         line(ui, &t("i.home.dropHint", &[]), vx, vy + h + 2.0)?;
     } else { value(ui, &t("i.home.onShelf", &[("n", &d.shelf.len().to_string())]), vx, vy, false)?; }
     cy += th + 12.0;
+
+    // up to four connector cards, then the accessories' batteries
+    let cards: Vec<&crate::widgets::Widget> = d.widgets.iter().filter(|w| w.kind == crate::widgets::Kind::Card).take(4).collect();
+    if !cards.is_empty() { cy += crate::widgets::cards(ui, &cards, x, cy, w, 4, 76.0)? + 10.0; }
+    if !d.batteries.is_empty() { cy += crate::widgets::batteries(ui, &d.batteries, x, cy, w)? + 10.0; }
 
     // the day at a glance: prayer, screen time, water, each only when there is one
     let mut parts: Vec<(&str, String)> = vec![];

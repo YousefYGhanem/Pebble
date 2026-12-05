@@ -218,7 +218,9 @@ impl App {
                 Remind::Water => d::Reminder { icon: "water", title: t("well.water", &[]), sub: sub.clone(), yes: t("i.well.drank", &[]), no: t("i.well.later", &[]) },
                 Remind::Stand => d::Reminder { icon: "stand", title: t("well.stand", &[]), sub: sub.clone(), yes: t("i.todo.done", &[]), no: t("i.well.later", &[]) },
             }),
+            ..Default::default()
         };
+        let day = self.pc_day(day);
         self.island.set_day(day);
     }
 
@@ -282,6 +284,7 @@ impl App {
         match what {
             d @ (Do::ChatTyped(_) | Do::ChatEnter(_) | Do::ChatAsk(_) | Do::ChatStop | Do::ChatClear | Do::ChatWindows | Do::ChatLook(_)
                 | Do::ChatDictate | Do::ChatSignIn | Do::ChatSay(_) | Do::ChatSetBox(_)) => return self.chat_do(d),
+            d @ Do::WidgetOpen(..) => return self.pc_do(d),
             Do::MediaToggle => td.job(|| { let _ = media::control(media::Command::PlayPause); }),
             Do::MediaPrevious => td.job(|| { let _ = media::control(media::Command::Previous); }),
             Do::MediaNext => td.job(|| { let _ = media::control(media::Command::Next); }),

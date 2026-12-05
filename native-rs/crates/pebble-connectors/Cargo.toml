@@ -1,0 +1,23 @@
+[package]
+name = "pebble-connectors"
+description = "Pebble Native: the connector host and the built-in connectors (GitHub, weather, calendar, scores, feeds…)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pebble-core.workspace = true
+pebble-win.workspace = true
+serde.workspace = true
+# "Find values" lists a JSON answer's values in their own order, as Electron does
+serde_json = { workspace = true, features = ["preserve_order"] }
+regex.workspace = true
+# Windows' own TLS (schannel), as pebble-ai
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
