@@ -207,7 +207,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Ctrl+Alt+Y allows the newest waiting permission or approves a plan, from any app | M1 | wip | `allowShortcut`; shown on the button; handler checked live (WM_HOTKEY); the physical key press not yet |
 | Ctrl+Alt+N denies it or keeps it planning, from any app | M1 | wip | `denyShortcut`; questions with choices still need a click; handler checked live (WM_HOTKEY); the physical key press not yet |
 | Pending question while a full-screen game runs: only the thin line shows; answer by pointing at it | M4 | wip | gone again after; the ask card shows instead of the thin line |
-| Today with your agents on Home: tasks done, time worked, files changed, share of each CLI's week used today | M2 | todo | `today.json`; yesterday's until today has something |
+| Today with your agents on Home: tasks done, time worked, files changed, share of each CLI's week used today | M2 | done | M7: `today.json` from finished tasks and usage; yesterday's until today has something; opens Agents |
 | `pebble notify` shows a message on the island plus a Windows notification | M1 | wip | `--title`, `--kind error` |
 | `pebble ask` waits for your answer and prints it; exit 1 unanswered, 2 when Pebble is off | M1 | wip | `--options Yes,No` |
 
@@ -683,7 +683,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | `pebble` CLI on PATH (`notify`, `ask`) | M1 | wip | built (M7 audit); not checked live yet — was: `PebbleNative.exe notify`/`ask` work, but nothing puts `pebble` on PATH |
 | MCP server (`PebbleNative.exe mcp`) with `notify` and `ask_user` | M1 | wip | hub cli.rs `mcp` |
 | Browser and VS Code extension packages | M6 | wip | the browser extension ships in the installer; VS Code extension unchanged; built; not checked live yet (reused unchanged) |
-| History file (`history.json`), today's summary (`today.json`), notes, screen time, key and secrets files | M2 | wip | |
+| History file (`history.json`), today's summary (`today.json`), notes, screen time, key and secrets files | M2 | done | M7: today.json joined the rest |
 | Electron dev tooling (`npm run dev`, `npm run app`, electron-builder, `app-update.yml`) | Later | n/a | replaced by cargo and the Native installer |
 
 ---

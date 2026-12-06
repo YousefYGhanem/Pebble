@@ -205,6 +205,31 @@ fn home(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Session])
     if !cards.is_empty() { cy += crate::widgets::cards(ui, &cards, x, cy, w, 4, 76.0)? + 10.0; }
     if !d.batteries.is_empty() { cy += crate::widgets::batteries(ui, &d.batteries, x, cy, w)? + 10.0; }
 
+    // what your agents did today (yesterday's, until today has something); it opens Agents
+    if let Some((today, a)) = &d.agents_day {
+        use pebble_state::today::{Unit, spent_of};
+        let label = t(if *today { "i.day.today" } else { "i.day.yesterday" }, &[]);
+        let mut facts = vec![t("i.day.done", &[("n", &a.tasks.to_string())])];
+        if a.seconds > 0 { facts.push(t("i.day.time", &[("time", &span(u64::from(a.seconds)))])); }
+        if a.files > 0 { facts.push(t("i.day.files", &[("n", &a.files.to_string())])); }
+        let mut spent: Vec<_> = a.spent.iter().map(|(ag, s)| (ag.name(), s.unit, spent_of(s))).filter(|x| x.2 > 0.0).collect();
+        spent.sort_by(|p, q| p.0.cmp(q.0));
+        for (name, unit, n) in spent {
+            facts.push(match unit {
+                Unit::Percent => t("i.day.week", &[("agent", name), ("n", &format!("{n:.0}"))]),
+                Unit::Tokens => t("i.day.tokens", &[("agent", name), ("n", &if n >= 1e6 { format!("{:.1}M", n / 1e6) } else if n >= 1e3 { format!("{:.0}k", n / 1e3) } else { format!("{n:.0}") })]),
+            });
+        }
+        let f = Frame { x, y: cy, w, h: 36.0 };
+        ui.rect(x, cy, w, f.h, 12.0, if ui.hovered(f) { pal.s2 } else { pal.s1 })?;
+        icons::draw(ui.c, "agents", x + 12.0, cy + 11.5, 13.0, pal.muted)?;
+        let lw = ui.layout(&label, &pal.font(0.85), w / 2.0)?.width;
+        ui.text(&label, &pal.font(0.85), x + 30.0, cy + 9.5, lw + 2.0, pal.muted)?;
+        ui.text(&facts.join(" · "), &pal.font(0.86), x + 42.0 + lw, cy + 9.5, w - lw - 54.0, pal.text)?;
+        ui.hit(f, Action::Page(PageId::Agents), &format!("{label}: {}", facts.join(", ")), Role::Button)?;
+        cy += f.h + 10.0;
+    }
+
     // the day at a glance: prayer, screen time, water, each only when there is one
     let mut parts: Vec<(&str, String)> = vec![];
     if let Some((name, at)) = &d.prayer {

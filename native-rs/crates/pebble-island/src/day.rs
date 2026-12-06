@@ -159,6 +159,8 @@ pub struct Day {
     pub strip: bool,
     /// the phone drop, while it runs
     pub drop: Option<PhoneDrop>,
+    /// what your agents did: (today's? else yesterday's, the day)
+    pub agents_day: Option<(bool, pebble_state::today::Day)>,
 }
 
 /// The phone drop on the Files page: a QR code your phone's camera opens.

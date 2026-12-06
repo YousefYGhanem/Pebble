@@ -9,7 +9,7 @@ use pebble_core::{info, t, warn};
 use pebble_hub::{Event, Hub, Options, WindowInfo};
 use pebble_island::island::{Effect, Peek};
 use pebble_island::modes::Mode;
-use pebble_state::today::{UsageWindow, usage_alerts};
+use pebble_state::today::{self, Days, UsageWindow, usage_alerts};
 use pebble_state::{Agent, Ask, HistoryItem, Session, Usage, history};
 use std::collections::{HashMap, HashSet};
 use std::os::windows::process::CommandExt;
@@ -55,6 +55,9 @@ pub struct Agents {
     pub hub: Option<Hub>,
     pub history: Vec<HistoryItem>,
     history_file: PathBuf,
+    /// what your agents did today and yesterday (today.json)
+    pub days: Days,
+    days_file: PathBuf,
     rx: Receiver<Msg>,
     install: pebble_agents::Install,
     dsh: Option<pebble_agents::dsh::Follower>,
@@ -82,6 +85,9 @@ impl Agents {
         };
         let history_file = dir.join("history.json");
         let history = std::fs::read_to_string(&history_file).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let days_file = dir.join("today.json");
+        let days = std::fs::read_to_string(&days_file).ok().and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_else(|| { let now = pebble_core::time::now_ms(); Days { today: today::empty_day(now, pebble_core::time::utc_offset_minutes(now)), yesterday: None } });
         let exe = std::env::current_exe().unwrap_or_default();
         let app_id = app_id();
         let name = if crate::installed() { "Pebble Native" } else { "Pebble Native (dev)" };
@@ -101,7 +107,7 @@ impl Agents {
             }
         });
         let mut a = Agents {
-            hub, history, history_file, rx, install: pebble_agents::Install { port, token, exe }, dsh: None,
+            hub, history, history_file, days, days_file, rx, install: pebble_agents::Install { port, token, exe }, dsh: None,
             alerted: HashMap::new(), checked_bg: HashSet::new(), later: vec![], done_batch: vec![], codex_last: String::new(), counts: (0, 0), tip: crate::tray::tip(0, 0, false),
         };
         a.apply(settings);
@@ -145,6 +151,13 @@ impl Agents {
     pub fn close(&mut self) {
         if let Some(f) = self.dsh.take() { f.stop(); }
         if let Some(h) = &self.hub { h.close(); }
+    }
+
+    /// today.json gets the change (only when there is one).
+    fn set_days(&mut self, d: Days) {
+        if d == self.days { return }
+        self.days = d;
+        if let Ok(v) = serde_json::to_value(&self.days) && let Err(e) = write_json_atomic(&self.days_file, &v) { warn!("today", "not saved: {e}"); }
     }
 
     fn save_history(&self) {
@@ -277,6 +290,13 @@ impl App {
                 self.agents.save_history();
                 self.push_state();
                 self.pip_finished(&s);
+                if s.agent != Agent::Cli && s.prompt.is_some() {
+                    let now = pebble_core::time::now_ms();
+                    let seconds = s.started_at.map_or(0, |at| ((now - at).max(0) / 1000) as u32);
+                    let d = today::add_task(&self.agents.days, now, pebble_core::time::utc_offset_minutes(now), today::Task { agent: s.agent, seconds, files: s.files.len() as u32 });
+                    self.agents.set_days(d);
+                    self.push_day();
+                }
                 if !self.island_seen() {
                     if self.agents.done_batch.is_empty() { self.later(Duration::from_secs(3), Later::DoneToasts); }
                     self.agents.done_batch.push(s);
@@ -292,7 +312,13 @@ impl App {
                     }
                 });
             },
-            Msg::Hub(Event::Usage(agent, prev, next)) => { self.push_state(); self.usage_alert(agent, prev.as_ref(), &next); }
+            Msg::Hub(Event::Usage(agent, prev, next)) => {
+                let now = pebble_core::time::now_ms();
+                let d = today::add_usage(&self.agents.days, now, pebble_core::time::utc_offset_minutes(now), agent, &next);
+                self.agents.set_days(d);
+                self.push_state();
+                self.usage_alert(agent, prev.as_ref(), &next);
+            }
             Msg::Expand(Some(t)) if t == OPEN_DIAGNOSTICS => self.settings_open(Some(pebble_settings::Tab::Advanced)),
             Msg::Expand(id) => self.island.expand(id.as_deref()),
             Msg::Poll(p) => self.poll(p, hub),

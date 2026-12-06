@@ -174,6 +174,14 @@ impl Today {
 
 impl App {
     /// Everything the pages show, from what the services know now.
+    /// Home's "Today with your agents": today's once it has something, yesterday's until then.
+    fn agents_day(&self) -> Option<(bool, pebble_state::today::Day)> {
+        let now = now_ms();
+        let d = pebble_state::today::days_at(&self.agents.days, now, pebble_core::time::utc_offset_minutes(now));
+        let busy = |x: &pebble_state::today::Day| x.tasks > 0 || x.spent.values().any(|s| pebble_state::today::spent_of(s) > 0.0);
+        if busy(&d.today) { Some((true, d.today)) } else { d.yesterday.filter(busy).map(|y| (false, y)) }
+    }
+
     pub fn push_day(&mut self) {
         if self.scene.is_some() { return }
         crate::phone::set_shelf(&self.today.shelf);
@@ -215,6 +223,7 @@ impl App {
             glasses: td.well.glasses,
             update: crate::updates::ready(),
             drop: self.phone_view(),
+            agents_day: self.agents_day(),
             undo: td.undo.as_ref().map(|u| u.1.clone()),
             reminder: td.remind.as_ref().map(|(r, sub, _)| match r {
                 Remind::Task(_) => d::Reminder { icon: "task", title: t("m.todoDue", &[]), sub: sub.clone(), yes: t("i.todo.done", &[]), no: t("i.todo.snooze", &[]) },
