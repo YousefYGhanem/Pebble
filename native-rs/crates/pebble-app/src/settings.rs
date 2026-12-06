@@ -324,14 +324,15 @@ impl App {
     fn diag_inputs(&self) -> pebble_diag::diag::Inputs {
         let v = self.settings_view();
         pebble_diag::diag::Inputs {
-            version: format!("Pebble Native {}", crate::VERSION),
+            version: crate::VERSION.to_string(),
             hub_port: self.prefs.port as u16,
             phone_drop: None, // shortcut: the network profile and firewall rule are read when the drop starts (Files page), not here
             agents: v.agents.iter().map(|a| pebble_diag::diag::Agent { name: a.name.clone(), available: a.available, hooks_installed: a.connected, connected: a.connected }).collect(),
             connectors: self.connectors.views().into_iter().filter(|c| c.enabled).map(|c| pebble_diag::diag::Connector {
                 name: c.name, enabled: true, running: c.status == pebble_connectors::Status::On, problem: c.error }).collect(),
             chat_provider: self.store.settings.chat.provider.clone(),
-            chat_key_present: v.chat_keys.iter().any(|(p, on)| *p == self.store.settings.chat.provider && *on),
+            // the free AI and the CLI providers need no key
+            chat_key_present: !pebble_ai::provider(&self.store.settings.chat.provider).key || v.chat_keys.iter().any(|(p, on)| *p == self.store.settings.chat.provider && *on),
             extension_heard_secs_ago: self.chat_heard(),
             aumid: crate::agents::app_id().into(),
         }

@@ -775,5 +775,8 @@ fn main() -> Result<()> {
     }
     APP.with(|cell| if let Some(mut app) = cell.borrow_mut().take() { app.agents.close(); app.today.save(); });
     info!("app", "quit");
+    // Everything is saved. Returning would run Windows' process exit, where releasing a COM/WinRT object kept in a
+    // static can hang under the loader lock (seen live: one thread left, the process never ended), so end it here.
+    unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), 0); }
     Ok(())
 }
