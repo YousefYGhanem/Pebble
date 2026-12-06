@@ -468,6 +468,7 @@ impl Island {
     /// Hover intent and leaving: what waits for a moment.
     fn tick(&mut self, t: f32) {
         let mode = self.mode();
+        self.tips(mode);
         if let Some(since) = self.hover_since {
             if mode == Mode::Tucked && t - since > 0.5 { self.tucked = false; self.hover_since = None; self.retarget(); }
             else if self.settings.island.open_on == "hover" && matches!(mode, Mode::Resting | Mode::Medium) && self.peek.is_none() && self.day.reminder.is_none() {
@@ -749,6 +750,20 @@ impl Island {
         self.effects.push(Effect::Answer(id, a));
     }
 
+    /// A tip shows once, the first time its moment comes, and goes when the moment is over.
+    fn tips(&mut self, mode: Mode) {
+        match self.views.tip {
+            Some("ask") if mode != Mode::Ask => self.views.tip = None,
+            Some("tuck" | "drop") if mode != Mode::Open => self.views.tip = None,
+            Some(_) => {}
+            None if !self.in_scene => if let Some(tip) = next_tip(mode, self.page_id, self.day.shelf.len(), &self.settings.general.tips_seen) {
+                self.views.tip = Some(tip);
+                self.effects.push(Effect::Do(Do::TipSeen(tip)));
+            },
+            None => {}
+        }
+    }
+
     fn field_text(&self, id: &FieldId) -> String { self.fields.get(id).map(|f| f.edit.text.clone()).unwrap_or_default() }
     fn clear_field(&mut self, id: &FieldId) { if let Some(f) = self.fields.get_mut(id) { f.edit = Default::default(); } }
 
@@ -825,6 +840,7 @@ impl Island {
             Action::View(v) => match v {
                 View::Lyrics(on) => self.views.lyrics = on,
                 View::Mixer => self.views.mixer = !self.views.mixer,
+                View::TipOk => self.views.tip = None,
                 View::ClipKind(k) => self.views.clip_kind = k,
                 View::Todo(on) => self.views.todo = on,
                 View::Note(id) => { self.save_note(); self.views.note = Some(id); }
@@ -1199,6 +1215,10 @@ impl Island {
         let waiting = shown.iter().filter(|x| x.ask.is_some()).count();
         let who = if waiting > 1 { format!("{} · {}", s.agent.name(), t("i.ask.queue", &[("n", "1"), ("total", &waiting.to_string())])) } else { s.agent.name().into() };
         cy += ui.text(&who, &pal.font(0.78), x0, cy, text_w, pal.muted)? + 2.0;
+        if self.views.tip == Some("ask") {
+            let keys = self.settings.general.toggle_shortcut.replace("Control", "Ctrl");
+            cy += ui.text(&t("i.tip.ask", &[("keys", &keys)]), &pal.font(0.8).lines(2), x0, cy, text_w, pal.accent_text)? + 4.0;
+        }
         let wrapped = |n| pal.font(1.0).lines(n);
         let buttons: Vec<(String, Style, Action)> = match s.ask.as_ref().unwrap() {
             Ask::Permission { tool, summary, .. } => {
@@ -1250,6 +1270,16 @@ fn due_at(text: &str, now: i64) -> Option<i64> {
     Some(if due <= now { due + 86_400_000 } else { due })
 }
 
+/// The tip whose moment is now and that wasn't shown before: answering from the keyboard on the first question, dragging
+/// a file out on the first Files page with one, right-click to tuck on the first open island.
+pub fn next_tip(mode: Mode, page: PageId, shelf: usize, seen: &[String]) -> Option<&'static str> {
+    let new = |t: &str| !seen.iter().any(|s| s == t);
+    if mode == Mode::Ask && new("ask") { return Some("ask") }
+    if mode != Mode::Open { return None }
+    if page == PageId::Files && shelf > 0 && new("drop") { return Some("drop") }
+    new("tuck").then_some("tuck")
+}
+
 #[cfg(test)]
 mod due_tests {
     #[test]
@@ -1259,5 +1289,21 @@ mod due_tests {
         assert!(d > now && d - now <= 86_400_000);
         assert_eq!(super::due_at("", now), None);
         assert_eq!(super::due_at("25:00", now), None);
+    }
+}
+
+#[cfg(test)]
+mod tip_tests {
+    use super::{Mode, PageId, next_tip};
+
+    #[test]
+    fn each_tip_once_at_its_moment() {
+        let seen = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(next_tip(Mode::Ask, PageId::Home, 0, &[]), Some("ask"));
+        assert_eq!(next_tip(Mode::Ask, PageId::Home, 0, &seen(&["ask"])), None);
+        assert_eq!(next_tip(Mode::Open, PageId::Files, 2, &[]), Some("drop"));
+        assert_eq!(next_tip(Mode::Open, PageId::Files, 0, &[]), Some("tuck"));
+        assert_eq!(next_tip(Mode::Open, PageId::Home, 0, &seen(&["tuck"])), None);
+        assert_eq!(next_tip(Mode::Resting, PageId::Home, 0, &[]), None);
     }
 }

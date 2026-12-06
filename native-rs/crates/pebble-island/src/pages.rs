@@ -88,6 +88,17 @@ pub fn draw(ui: &mut Ui, cx: &mut Ctx, page: PageId, x: f32, y: f32, w: f32, ses
         }
         PageId::Agents => 0.0,
     };
+    if let Some(tip @ ("tuck" | "drop")) = cx.views.tip {
+        // a once-only tip and "Got it"
+        let pal = ui.pal;
+        let by = y + h + 4.0;
+        let label = t("i.tip.ok", &[]);
+        let bw = ui.layout(&label, &pal.font(0.93).semibold(), 200.0)?.width + 30.0;
+        ui.rect(x0, by, inner, 34.0, 17.0, pal.s2)?;
+        ui.text(&t(&format!("i.tip.{tip}"), &[]), &pal.font(0.86), x0 + 14.0, by + 9.0, inner - bw - 28.0, pal.text)?;
+        ui.button(&label, None, x0 + inner - bw - 4.0, by + 2.0, bw, Style::Normal, Action::View(View::TipOk))?;
+        h += 42.0;
+    }
     if let Some(msg) = &cx.day.undo {
         // an undo offer: what just happened, and Undo
         let pal = ui.pal;

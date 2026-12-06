@@ -329,6 +329,10 @@ impl App {
             }
             Do::RadioList(wifi) => td.job(move || if wifi { radios::open_wifi_list() } else { radios::open_bluetooth_list() }),
             Do::Settings(tab) => self.settings_open(pebble_settings::Tab::from_key(tab)),
+            Do::TipSeen(tip) => {
+                let mut seen = self.store.settings.general.tips_seen.clone();
+                if !seen.iter().any(|s| s == tip) { seen.push(tip.to_string()); self.save(&serde_json::json!({ "general": { "tipsSeen": seen } })); }
+            }
             Do::Update => unsafe { let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(self.win.hwnd), windows::Win32::UI::WindowsAndMessaging::WM_COMMAND, windows::Win32::Foundation::WPARAM(crate::tray::UPDATE), windows::Win32::Foundation::LPARAM(0)); },
             Do::DropStart | Do::DropStop | Do::DropHelp | Do::DropNetwork | Do::DropAllow => {} // phone_do
             Do::ShelfOpen(p) => { if let Err(e) = pebble_shell::open::open(Path::new(&p)) { warn!("shelf", "could not open: {e}"); } }

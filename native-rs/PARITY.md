@@ -76,9 +76,9 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | New page slides in from the side it sits on in the row | M1 | wip | built (M7 audit); not checked live yet — was: none with reduced motion; no page row yet |
 | On open, picks Agents when something needs you or runs, else the page of what the line shows (music, focus, activity), else Home | M1 | wip | built (M7 audit); not checked live yet — was: decided once per open; always opens on Agents (the only page) |
 | Hide pages you don't use (Home and Agents always stay) | M5 | done | `island.hiddenPages`; pages.rs `shown_pages`; the current page stays in the row |
-| Tip "answer from the keyboard" shows once on the first question | M1 | todo | `tipsSeen: ask`; "Got it"; no tips yet |
-| Tip "right-click to tuck" shows once on the first open island | M1 | todo | `tipsSeen: tuck`; no tips yet |
-| Tip "drag a file out of the shelf" shows once with the first file | M2 | todo | `tipsSeen: drop` |
+| Tip "answer from the keyboard" shows once on the first question | M1 | done | M7: a line on the ask card while it waits; `tipsSeen: ask` |
+| Tip "right-click to tuck" shows once on the first open island | M1 | done | M7: a bar with "Got it" under the page; `tipsSeen: tuck` |
+| Tip "drag a file out of the shelf" shows once with the first file | M2 | done | M7: on the Files page with a file on the shelf; `tipsSeen: drop` |
 | Undo bar after clearing the clipboard list, the shelf, a file, a note, a to-do | M2 | done | actions run after a few seconds unless undone; checked live on the clipboard list; Native acts at once and Undo restores (no delayed action) |
 | Resting chips: time, battery, CPU, RAM, next prayer left and right of Pip | M2 | wip | time, CPU, RAM and next prayer drawn; battery comes with M4 accessory batteries |
 | Resting chip from a connector (`widget:plugin/widget`) | M4 | done | `widget:weather/now` checked live |

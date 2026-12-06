@@ -201,6 +201,8 @@ pub enum Do {
     RadioList(bool),
     /// open Settings on a section ("" = where it was)
     Settings(&'static str),
+    /// a tip was shown: it goes into general.tipsSeen
+    TipSeen(&'static str),
     Update,
     /// the phone drop: start, stop, make the network Private, allow it in the firewall, the steps to try
     DropStart, DropStop, DropNetwork, DropAllow, DropHelp,
@@ -236,7 +238,7 @@ pub enum Do {
 
 /// A choice that only changes what a page shows.
 #[derive(Clone, Debug, PartialEq)]
-pub enum View { Lyrics(bool), Mixer, ClipKind(u8), Todo(bool), Note(String), Minutes(i64), Daily }
+pub enum View { Lyrics(bool), Mixer, ClipKind(u8), Todo(bool), Note(String), Minutes(i64), Daily, TipOk }
 
 /// The pages' own state (what each shows), kept by the island between frames.
 #[derive(Clone, Debug, Default)]
@@ -259,6 +261,8 @@ pub struct Views {
     /// the box's words last told to the app, and the last `set_box` applied
     pub chat_typed: String,
     pub chat_set: u64,
+    /// a once-only tip showing now: "ask", "tuck" or "drop"
+    pub tip: Option<&'static str>,
 }
 
 #[cfg(test)]
