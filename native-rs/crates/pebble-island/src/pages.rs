@@ -370,11 +370,12 @@ fn music(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     // the progress line you can click or drag to jump, and the times
     let py = cy + cover + 14.0;
     let frac = if m.duration_ms > 0 { pos as f32 / m.duration_ms as f32 } else { 0.0 };
+    let wavy = m.playing && !cx.reduced; // flat when paused
     if m.can_seek && m.duration_ms > 0 {
-        ui.slider(x, py, player_w, frac, &t("i.music.position", &[]), &words::clock(pos), pal.text, Action::Slider(SliderId::Seek))?;
+        ui.slider_line(x, py, player_w, frac, &t("i.music.position", &[]), &words::clock(pos), pal.text, Action::Slider(SliderId::Seek), wavy)?;
     } else {
-        ui.rect(x, py + 10.0, player_w, 4.0, 2.0, pal.s3)?;
-        ui.rect(x, py + 10.0, player_w * frac, 4.0, 2.0, pal.text)?;
+        ui.line(x, py + 12.0, player_w, pal.s3, wavy)?;
+        ui.line(x, py + 12.0, player_w * frac, pal.text, wavy)?;
     }
     ui.text(&words::clock(pos), &pal.font(0.8), x, py + 24.0, 80.0, pal.muted)?;
     if m.duration_ms > 0 {

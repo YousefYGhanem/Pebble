@@ -93,22 +93,25 @@ pub fn local() -> Local { Local { tz_min: utc_offset_minutes(now_ms()) } }
 fn worker(rx: mpsc::Receiver<Job>) {
     let mut cpu = sysinfo::Cpu::new();
     let (mut np_was, mut track, mut sound_was, mut mixer_was) = (None, String::new(), None, None);
-    let mut i = 0u64;
+    let (mut i, mut quick) = (0u64, 0u8);
     loop {
         let mut ran = false;
-        match rx.recv_timeout(Duration::from_millis(1000)) {
-            Ok(job) => { job(); ran = true; while let Ok(j) = rx.try_recv() { j(); } }
+        quick = quick.saturating_sub(1);
+        // after a control, look again soon: the player takes a moment to report its new state
+        match rx.recv_timeout(Duration::from_millis(if quick > 0 { 150 } else { 1000 })) {
+            Ok(job) => { job(); ran = true; quick = 6; while let Ok(j) = rx.try_recv() { j(); } }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
         let np = media::now_playing().unwrap_or_else(|e| { if i == 0 { warn!("media", "{e}"); } None });
         let key = np.as_ref().map(track_key).unwrap_or_default();
+        // the song first: a new cover starts the lyrics lookup, which reads the song
+        if np_was.as_ref() != Some(&np) { np_was = Some(np.clone()); post(Msg::Day(Sys::Media(np))); }
         if key != track {
             track = key.clone();
             let cover = if key.is_empty() { None } else { media::cover().ok().flatten().and_then(|c| Image::decode(&c.bytes, 192).ok()) };
             post(Msg::Day(Sys::Cover(key, cover)));
         }
-        if np_was.as_ref() != Some(&np) { np_was = Some(np.clone()); post(Msg::Day(Sys::Media(np))); }
         if ran || i.is_multiple_of(2) {
             let sp = audio::speakers().ok();
             let rs = radios::radios().unwrap_or_default();
@@ -299,7 +302,11 @@ impl App {
                 | Do::ChatDictate | Do::ChatSignIn | Do::ChatSay(_) | Do::ChatSetBox(_)
                 | Do::WordCheck | Do::WordTick(_) | Do::WordApply | Do::WordClose) => return self.chat_do(d),
             d @ Do::WidgetOpen(..) => return self.pc_do(d),
-            Do::MediaToggle => td.job(|| { let _ = media::control(media::Command::PlayPause); }),
+            Do::MediaToggle => {
+                // the button flips at once; the player's own report follows within ~150 ms
+                if let Some(n) = td.np.as_mut() { n.status = if n.status == media::Status::Playing { media::Status::Paused } else { media::Status::Playing }; }
+                td.job(|| { let _ = media::control(media::Command::PlayPause); });
+            }
             Do::MediaPrevious => td.job(|| { let _ = media::control(media::Command::Previous); }),
             Do::MediaNext => td.job(|| { let _ = media::control(media::Command::Next); }),
             Do::Seek(ms) => td.job(move || { let _ = media::control(media::Command::Seek { ms }); }),

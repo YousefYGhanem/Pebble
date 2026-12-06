@@ -168,14 +168,42 @@ impl Ui<'_, '_> {
 
     /// A slider: value 0–1 along w; dragging it sends `action` (the island turns the mouse into a value).
     pub fn slider(&mut self, x: f32, y: f32, w: f32, value: f32, label: &str, shown: &str, color: Color, action: Action) -> Result<()> {
+        self.slider_line(x, y, w, value, label, shown, color, action, false)
+    }
+
+    /// A slider whose line is a still wave (the song's position while it plays, MusicPage.svelte `.wavy`).
+    pub fn slider_line(&mut self, x: f32, y: f32, w: f32, value: f32, label: &str, shown: &str, color: Color, action: Action, wavy: bool) -> Result<()> {
         let v = value.clamp(0.0, 1.0);
         let cy = y + 12.0;
-        self.rect(x, cy - 2.0, w, 4.0, 2.0, self.pal.s3)?;
-        self.rect(x, cy - 2.0, w * v, 4.0, 2.0, color)?;
+        if wavy { self.line(x, cy, w, self.pal.s3, true)?; self.line(x, cy, w * v, color, true)?; } else {
+            self.rect(x, cy - 2.0, w, 4.0, 2.0, self.pal.s3)?;
+            self.rect(x, cy - 2.0, w * v, 4.0, 2.0, color)?;
+        }
         self.c.circle(x + w * v, cy, 6.0, self.pal.text);
         self.hit(Frame { x: x - 4.0, y, w: w + 8.0, h: 24.0 }, action, label, Role::Slider)?;
         if let Some(h) = self.hits.last_mut() { h.value = Some(shown.into()); }
         Ok(())
+    }
+
+    /// A progress line from (x, cy), w long: flat and 4 px thick, or a still wave (18 px long, 5 px high) in step from x.
+    pub fn line(&mut self, x: f32, cy: f32, w: f32, color: Color, wavy: bool) -> Result<()> {
+        if w < 0.5 { return Ok(()) }
+        if !wavy { return self.rect(x, cy - 2.0, w, 4.0, 2.0, color) }
+        let mut b = self.c.gfx.path()?;
+        b.move_to(x, cy);
+        let (mut sx, mut up) = (x, true);
+        while sx < x + w - 0.01 {
+            // half a wave: a quadratic with its control 5 px off the line; the last one cut at the end (its first part)
+            let k = ((x + w - sx) / 9.0).min(1.0);
+            let c = cy + if up { -5.0 } else { 5.0 };
+            let (cx1, cy1) = (sx + 4.5 * k, cy + (c - cy) * k);
+            let (ex, ey) = (sx + 9.0 * k, (1.0 - k) * (1.0 - k) * cy + 2.0 * (1.0 - k) * k * c + k * k * cy);
+            b.quad_to(cx1, cy1, ex, ey);
+            sx += 9.0;
+            up = !up;
+        }
+        let p = b.finish()?;
+        self.c.stroke_round(&p, color, 2.4)
     }
 
     /// A checkbox with its label to the right. Returns its width.
