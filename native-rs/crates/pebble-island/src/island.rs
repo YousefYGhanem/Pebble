@@ -138,6 +138,8 @@ pub struct Island {
     /// measured last frame: the ask card's or the page's height
     content_h: f32,
     hits: Vec<Hit>,
+    /// the toggle shortcut opened the island: focus its first target once the open island is painted
+    focus_first: bool,
     effects: Vec<Effect>,
     window_w: f32,
     now_ms: i64,
@@ -174,7 +176,7 @@ impl Island {
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
             pip_done: 0, custom_outfits: vec![], day_start_ms: pebble_core::time::now_ms(),
             mouse: None, hover_since: None, left_at: None, focus: None, fields: HashMap::new(), picked: BTreeMap::new(), ask_shown: None, peek: None, dropping: false,
-            content_h: 0.0, hits: vec![], effects: vec![], window_w, now_ms: pebble_core::time::now_ms(), t: 0.0, particles: Default::default(), pip_at: (0.0, 0.0, 0.0),
+            content_h: 0.0, hits: vec![], focus_first: false, effects: vec![], window_w, now_ms: pebble_core::time::now_ms(), t: 0.0, particles: Default::default(), pip_at: (0.0, 0.0, 0.0),
             idle_s: 0, was_sleepy: false, speed: 0.0, last_move: None, system_animations: feel::system_animations(),
             slide_prev: None, slide: None, say: String::new(), alert: String::new(), album: None,
         };
@@ -398,7 +400,7 @@ impl Island {
 
     pub fn toggle(&mut self) {
         if self.tucked { self.tucked = false; self.open_now() } else if self.open { self.open = false } else { self.open_now() }
-        if !self.open { self.focus_field(None); self.effects.push(Effect::Release); }
+        if !self.open { self.focus_field(None); self.focus_first = false; self.effects.push(Effect::Release); }
         self.retarget();
     }
 
@@ -742,7 +744,7 @@ impl Island {
 
     /// The toggle shortcut gave the island the keyboard: start on the question if there is one.
     pub fn focus_first(&mut self) {
-        if self.focus.is_none() && let Some(h) = self.hits.first() { self.focus = Some(h.action.clone()); }
+        self.focus_first = true;
     }
 
     /// The text field with the keyboard, if any (the app passes it the keyboard and IME messages).
@@ -1099,6 +1101,10 @@ impl Island {
             self.effects.push(Effect::Seen(vec![s.id.clone()]));
         }
         self.hits = hits;
+        if self.focus_first && self.open && let Some(h) = self.hits.first() {
+            self.focus_first = false;
+            if self.focus.is_none() { self.focus = Some(h.action.clone()); }
+        }
         if (content_h - self.content_h).abs() > 0.5 { self.content_h = content_h; self.retarget(); }
         Ok(())
     }

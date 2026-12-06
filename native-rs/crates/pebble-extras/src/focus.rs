@@ -5,8 +5,6 @@ use crate::{Local, round_js};
 
 /// Rounds in one cycle (Pomodoro): after the fourth comes the long break.
 pub const ROUNDS: u32 = 4;
-/// The preset lengths, in minutes.
-pub const PRESETS: [u32; 5] = [5, 15, 25, 45, 60];
 /// The custom length field's range, in minutes.
 pub const MIN_MINUTES: u32 = 1;
 /// The custom length field's range, in minutes.

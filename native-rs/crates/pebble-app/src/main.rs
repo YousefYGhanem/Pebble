@@ -356,7 +356,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_CLOSE => app.quit(),
             agents::WM_MSG => app.drain(),
             WM_HOTKEY => match wp.0 as i32 {
-                hotkeys::TOGGLE => { app.toggle(); if app.island.open { app.take_keyboard(); } }
+                hotkeys::TOGGLE => { app.toggle(); if app.island.open { app.island.focus_first(); app.take_keyboard(); } }
                 hotkeys::TUCK => { app.island.tuck(); app.changed(); }
                 hotkeys::ALLOW => app.answer_by_key(true),
                 hotkeys::DENY => app.answer_by_key(false),

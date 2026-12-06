@@ -28,7 +28,6 @@ pub use chat::{ChatUpdate, Item, Kind, apply_chat, asks_you, read_chat};
 
 /// Electron Pebble serves the extension on its hub port (47901); Native listens on its own so both can run. The
 /// extension's popup has a port field: you type this one there.
-pub const ELECTRON_PORT: u16 = 47901;
 pub const DEFAULT_PORT: u16 = 47931;
 /// The header the extension carries its pairing key in.
 pub const KEY_HEADER: &str = "X-Pebble-Ext";
