@@ -39,6 +39,7 @@ import { ConnectorHost } from './connectors/host'
 import { describePermissions } from '../shared/connectors'
 import { translate, translateOr } from '../shared/i18n'
 import { Chat } from './ai/chat'
+import { ask as askAi } from './ai/providers'
 import { diagnose } from './diagnostics'
 import { Updater } from './updater'
 import { DshWatch, use as useDsh } from './agents/dsh'
@@ -495,6 +496,11 @@ const settingsWin = new SettingsWindow({
   icon: () => iconFile(`${store.settings.general.icon}.ico`),
   updates: updater,
   chatModels: () => ({ provider: store.settings.chat.provider, list: chat.models() }),
+  freeAi: async (system, text) => {
+    let out = ''
+    await askAi({ provider: 'free', model: 'openai', system, messages: [{ role: 'user', text, at: Date.now() }], sandbox: chat.folder, signal: AbortSignal.timeout(20000), onText: t => { out += t } })
+    return out
+  },
   diagnose: () => diagnose({
     version: app.getVersion(), port: store.settings.server.port, nativeExe: hookExe(),
     agents: agents().map(a => ({ name: a.name, available: a.available(), connected: connected(a) })),

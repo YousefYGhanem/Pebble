@@ -791,7 +791,7 @@
   "general.denyShortcut": "Deny the agent's request (or keep it planning)",
   "m.tray.report": "Report a problem…",
   "report.title": "Report a problem",
-  "report.hint": "opens a filled-in issue on GitHub; you check it there before sending",
+  "report.hint": "Pip writes its title and fixes the spelling with the free AI, then it opens on GitHub for you to check before sending",
   "report.kind": "What kind",
   "report.crash": "Crash",
   "report.slow": "Slow or stutters",
@@ -804,5 +804,6 @@
   "report.log": "Add the recent log",
   "report.logHint": "Pebble's last 60 log lines; keys and tokens are never in it",
   "report.github": "Needs a free GitHub account",
-  "report.open": "Open on GitHub…"
+  "report.open": "Open on GitHub…",
+  "report.tidying": "Writing the title…"
 }
