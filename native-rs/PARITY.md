@@ -121,7 +121,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Pip shrinks a little and sits lower when wearing a hat in a small island | M1 | done | below 44 px tall: 0.8× and 0.22× lower, also for your own SVG outfits |
 | Pip squashes with the jelly kick | M0 | done | |
 | Focus timer ring around Pip that empties as time passes | M2 | wip | drawn on the resting and medium island; checked in --shots |
-| Chirps (no words): hello, bye, done, question, love, poke, grumpy, dizzy, achievement | M1 | todo | off with `features.sound`; no sounds yet |
+| Chirps (no words): hello, bye, done, question, love, poke, grumpy, dizzy, achievement | M1 | done | M7: synthesized like the chime (sound.ts's notes), from the island's moments; off with `features.sound`; not checked by ear |
 | Outfit unlocks: glasses 10, cap 25, headphones 50, crown 100 finished tasks | M5 | done | pip.rs `wearable`, `outfit_for` |
 | Seasonal outfits worn by themselves (`outfit: auto`): witch Oct 24 to 31, Santa Dec 1 to 26, party Dec 31 to Jan 1 | M5 | done | |
 | Your own outfits: an SVG in the outfits folder sits on his head | M5 | wip | built (M7 audit); not checked live yet — was: <data>\outfits\*.svg (200 KB max), polled every 2 s; shapes, fill, stroke, opacity, groups; no transforms, gradients or CSS classes |

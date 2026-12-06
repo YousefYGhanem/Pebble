@@ -56,6 +56,8 @@ pub enum Effect {
     Gone,
     /// something a page asks for (play, a note saved, a file opened…)
     Do(Do),
+    /// Pip's voice (pebble_win::sound::play_chirp), when sounds are on
+    Chirp(&'static str),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -210,7 +212,7 @@ impl Island {
     pub fn set_idle(&mut self, seconds: u64) {
         self.idle_s = seconds;
         let now = feel::sleepy(seconds, self.settings.pip.sleep_after_minutes);
-        if self.was_sleepy && !now { self.cheer(); }
+        if self.was_sleepy && !now { self.cheer("hello"); }
         self.was_sleepy = now;
     }
 
@@ -334,10 +336,10 @@ impl Island {
             if s.status == Status::Error { self.stopped_since.entry(s.id.clone()).or_insert(now_ms); } else { self.stopped_since.remove(&s.id); }
             let before = self.last_status.get(&s.id).copied();
             if s.status == Status::Done && before.is_some_and(|b| b != Status::Done) {
-                self.cheer();
+                self.cheer("done");
                 if s.started_at.is_some_and(|at| now_ms - at > 120_000) { self.confetti(); } // a long task
             }
-            if s.ask.is_some() && before != Some(Status::Question) { self.kick(); }
+            if s.ask.is_some() && before != Some(Status::Question) { self.kick(); self.effects.push(Effect::Chirp("question")); }
             match feel::announcement(s, before) { Some((text, true)) => self.alert = text, Some((text, false)) => self.say = text, None => {} }
         }
         self.last_status = sessions.iter().map(|s| (s.id.clone(), s.status)).collect();
@@ -411,7 +413,7 @@ impl Island {
     }
 
     /// A usage limit is near: Pip looks worried for a moment.
-    pub fn worry(&mut self) { self.worried_at = self.t; self.kick(); }
+    pub fn worry(&mut self) { self.worried_at = self.t; self.kick(); self.effects.push(Effect::Chirp("question")); }
 
     /// A short line for a moment (3 s).
     pub fn show_peek(&mut self, p: Peek) {
@@ -422,6 +424,7 @@ impl Island {
 
     /// Quitting: the eyes close, the island shrinks into the edge, then Effect::Gone.
     pub fn bye(&mut self) {
+        self.effects.push(Effect::Chirp("bye"));
         if self.reduced() { self.phase = Phase::Gone; self.effects.push(Effect::Gone); return }
         self.phase = Phase::Bye;
         self.open = false;
@@ -438,7 +441,7 @@ impl Island {
     pub fn set_pip(&mut self, done: u32, custom: Vec<(String, pip::SvgOutfit)>) { self.pip_done = done; self.custom_outfits = custom; }
 
     /// An achievement was earned: confetti, and Pip loves it and jumps.
-    pub fn celebrate(&mut self) { self.confetti(); self.love(); self.kick(); }
+    pub fn celebrate(&mut self) { self.effects.push(Effect::Chirp("achievement")); self.confetti(); self.love(); self.kick(); }
 
     /// Confetti falls out of the island (none with reduced motion).
     pub fn confetti(&mut self) {
@@ -456,9 +459,10 @@ impl Island {
     }
 
     pub fn kick(&mut self) { if !self.reduced() { self.kick_at = Some(self.t); } }
-    fn cheer(&mut self) { self.happy_at = self.t; self.kick(); }
+    fn cheer(&mut self, chirp: &'static str) { self.happy_at = self.t; self.kick(); self.effects.push(Effect::Chirp(chirp)); }
     pub fn love(&mut self) {
         self.loved_at = self.t;
+        self.effects.push(Effect::Chirp("love"));
         let (x, y, size) = self.pip_at;
         if !self.reduced() && size > 0.0 { self.particles.hearts(x, y + size); }
     }
@@ -472,7 +476,7 @@ impl Island {
         self.t = t;
         self.now_ms = now_ms;
         if self.phase == Phase::Hello {
-            if !self.kicked_hello && t - self.hello_at > 0.48 { self.kicked_hello = true; self.kick(); }
+            if !self.kicked_hello && t - self.hello_at > 0.48 { self.kicked_hello = true; self.kick(); self.effects.push(Effect::Chirp("hello")); }
             if t - self.hello_at > if self.reduced() { 0.0 } else { 1.1 } { self.phase = Phase::Normal; self.retarget(); }
         }
         if let Some((_, at)) = &self.peek && t - at > 3.0 { self.peek = None; self.retarget(); }
@@ -630,6 +634,7 @@ impl Island {
             self.pokes.push(self.t);
             self.poked_at = self.t;
             self.kick();
+            self.effects.push(Effect::Chirp(match self.pokes.len() { n if n >= 6 => "dizzy", n if n >= 3 => "grumpy", _ => "poke" }));
             return;
         }
         if let Some(hit) = self.hits.iter().rev().find(|h| h.contains(x, y)).cloned() {

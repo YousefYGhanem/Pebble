@@ -25,7 +25,7 @@ pub enum Noise {
     Waves,
 }
 
-enum Cmd { Chime(f32), Noise(Option<(Noise, f32)>) }
+enum Cmd { Chime(f32), Chirp(&'static str, f32), Noise(Option<(Noise, f32)>) }
 
 fn send(cmd: Cmd) {
     static TX: OnceLock<Sender<Cmd>> = OnceLock::new();
@@ -39,6 +39,9 @@ fn send(cmd: Cmd) {
 
 /// Plays the soft chime (focus end, timers, prayer). volume 0–1: 1 is as loud as the Electron app's chime.
 pub fn play_chime(volume: f32) { send(Cmd::Chime(volume)) }
+
+/// Pip's voice, no words: "hello", "bye", "done", "question", "love", "poke", "grumpy", "dizzy", "achievement".
+pub fn play_chirp(kind: &'static str, volume: f32) { send(Cmd::Chirp(kind, volume)) }
 
 /// Plays a focus sound in a loop until stop_noise (fades in; the same kind and volume again does nothing).
 /// volume 0–1: 1 is as loud as the Electron app's.
@@ -101,6 +104,11 @@ fn run(rx: Receiver<Cmd>) {
     loop {
         match rx.recv_timeout(Duration::from_millis(250)) {
             Ok(Cmd::Chime(v)) => chimes.extend(Out::open(vec![chime(v)])),
+            Ok(Cmd::Chirp(k, v)) => {
+                // pokes never sound exactly the same
+                let jitter = if k == "poke" { 0.85 + (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos()) % 1000) as f32 * 0.0003 } else { 1.0 };
+                chimes.extend(Out::open(vec![notes(chirp_notes(k), v, jitter)]));
+            }
             Ok(Cmd::Noise(want)) => {
                 if want.is_some_and(|(k, v)| noise.as_ref().is_some_and(|n| n.0 == k && n.1 == v)) { continue }
                 noise = None;
@@ -123,11 +131,29 @@ fn run(rx: Receiver<Cmd>) {
 
 /// The chime: Pip's "done" chirp, three rising notes; each a sine gliding in pitch with a quiet octave on top, a quick
 /// attack and a soft fade.
-fn chime(volume: f32) -> Vec<f32> {
-    const NOTES: [(f32, f32, f32, f32); 3] = [(660.0, 660.0, 0.0, 0.1), (880.0, 880.0, 0.11, 0.1), (1180.0, 1320.0, 0.22, 0.16)];
+fn chime(volume: f32) -> Vec<f32> { notes(chirp_notes("done"), volume, 1.0) }
+
+/// (from Hz, to Hz, start s, length s) per note: the island's chirps (sound.ts).
+fn chirp_notes(kind: &str) -> &'static [(f32, f32, f32, f32)] {
+    match kind {
+        "hello" => &[(520.0, 780.0, 0.0, 0.12), (780.0, 1040.0, 0.13, 0.14)],
+        "bye" => &[(880.0, 660.0, 0.0, 0.12), (660.0, 440.0, 0.13, 0.18)],
+        "question" => &[(700.0, 900.0, 0.0, 0.1), (900.0, 1150.0, 0.14, 0.14)],
+        "love" => &[(600.0, 900.0, 0.0, 0.16), (900.0, 1200.0, 0.15, 0.2)],
+        "poke" => &[(900.0, 1300.0, 0.0, 0.06)],
+        "grumpy" => &[(420.0, 320.0, 0.0, 0.16)],
+        "dizzy" => &[(1000.0, 500.0, 0.0, 0.12), (900.0, 450.0, 0.12, 0.12), (800.0, 400.0, 0.24, 0.16)],
+        "achievement" => &[(523.0, 523.0, 0.0, 0.1), (659.0, 659.0, 0.1, 0.1), (784.0, 784.0, 0.2, 0.1), (1047.0, 1100.0, 0.3, 0.26)],
+        _ => &[(660.0, 660.0, 0.0, 0.1), (880.0, 880.0, 0.11, 0.1), (1180.0, 1320.0, 0.22, 0.16)],
+    }
+}
+
+fn notes(notes: &[(f32, f32, f32, f32)], volume: f32, jitter: f32) -> Vec<f32> {
     let rate = RATE as f32;
-    let mut out = vec![0.0; (0.42 * rate) as usize];
-    for (from, to, start, len) in NOTES {
+    let end = notes.iter().map(|n| n.2 + n.3).fold(0.0, f32::max) + 0.04;
+    let mut out = vec![0.0; (end * rate) as usize];
+    for &(from, to, start, len) in notes {
+        let (from, to) = (from * jitter, to * jitter);
         for (mult, gain) in [(1.0, 0.07 * volume), (2.0, 0.07 * 0.25 * volume)] {
             let mut phase = 0.0f32;
             for i in 0..((len + 0.02) * rate) as usize {
@@ -188,6 +214,10 @@ mod tests {
     fn chime_is_short_and_in_range() {
         let c = chime(1.0);
         assert_eq!(c.len(), (0.42 * RATE as f32) as usize);
+        for k in ["hello", "bye", "question", "love", "poke", "grumpy", "dizzy", "achievement"] {
+            let s = notes(chirp_notes(k), 1.0, 0.9);
+            assert!(s.iter().all(|x| x.is_finite() && x.abs() <= 1.0) && s.iter().any(|x| x.abs() > 0.03), "{k}");
+        }
         assert!(c.iter().all(|s| s.is_finite() && s.abs() <= 1.0));
         assert!(c.iter().any(|s| s.abs() > 0.03), "audible");
         assert!(chime(0.0).iter().all(|s| *s == 0.0));

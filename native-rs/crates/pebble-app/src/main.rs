@@ -134,6 +134,7 @@ impl App {
                 Effect::Gone if self.scene.is_some() => self.island.hello(),
                 Effect::Gone => unsafe { let _ = PostMessageW(Some(self.win.hwnd), WM_GONE, WPARAM(0), LPARAM(0)); },
                 Effect::Do(d) => self.day_do(d),
+                Effect::Chirp(k) => if self.store.settings.features.sound { pebble_win::sound::play_chirp(k, 1.0); },
                 e => self.agent_effect(e),
             }
         }
