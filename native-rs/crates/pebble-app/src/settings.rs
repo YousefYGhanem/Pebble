@@ -24,8 +24,6 @@ pub struct Prefs {
     pub island: (bool, bool),
     pub diag: Option<Vec<(String, Option<bool>, String)>>,
     pub diag_running: bool,
-    /// Report a problem: Pip's free AI is writing the title
-    pub reporting: bool,
 }
 
 /// What a thread found.
@@ -34,8 +32,6 @@ pub enum Ev {
     Found(String, String, Result<Vec<pebble_connectors::Found>, String>),
     City(Option<(String, f64, f64)>, String),
     Diag(Vec<(String, Option<bool>, String)>),
-    /// Report a problem: the GitHub link, with the AI's title and spelling when it answered
-    Report(String),
 }
 
 pub(crate) fn documents() -> PathBuf {
@@ -94,7 +90,6 @@ impl App {
             update: crate::updates::view(),
             diag: self.prefs.diag.clone(),
             diag_running: self.prefs.diag_running,
-            reporting: self.prefs.reporting,
             shortcuts_taken: self.prefs.taken.clone(),
             pip: pebble_settings::PipView { done: p.done, wearable: p.wearable.iter().map(|s| s.to_string()).collect(), custom: p.custom },
             pebble_found: pebble_core::import::pebble_dir().is_dir(),
@@ -172,7 +167,6 @@ impl App {
                 None => self.prefs.error = Some(format!("\"{asked}\" was not found. Try the city's name in English.")),
             },
             PrefsMsg::Ev(Ev::Diag(lines)) => { self.prefs.diag = Some(lines); self.prefs.diag_running = false; }
-            PrefsMsg::Ev(Ev::Report(link)) => { self.prefs.reporting = false; open_url(&link); }
         }
         self.settings_push();
     }
@@ -293,35 +287,13 @@ impl App {
                 crate::clipboard::set(&pebble_diag::diag::report_text(&lines));
             },
             Act::Report(kind, text, with_diag, with_log) => {
-                use pebble_diag::report::{Kind, hide_home, parse_tidy, recent_log, url, TIDY_PROMPT};
-                if self.prefs.reporting { return }
+                use pebble_diag::report::{Kind, recent_log, url};
                 let kind = match kind.as_str() { "crash" => Kind::Crash, "slow" => Kind::Slow, "other" => Kind::Other, _ => Kind::Broken };
                 let diag = with_diag.then(|| self.prefs.diag.as_ref().map(|d| d.iter().map(|(n, ok, detail)| pebble_diag::diag::Line { name: n.clone(), ok: *ok, detail: detail.clone() }).collect::<Vec<_>>()))
                     .flatten().map(|l| pebble_diag::diag::report_text(&l));
                 let log = with_log.then(|| recent_log(&dir.join("logs").join("pebble.log"), 60));
-                let sandbox = self.talk.ai.folder().to_path_buf();
-                self.prefs.reporting = true;
-                // Pip's free AI writes the title and fixes the spelling, for at most 20 s; without an answer the report goes as written
-                let _ = std::thread::Builder::new().name("report".into()).spawn(move || {
-                    let text = hide_home(&text); // the AI never sees the user folder
-                    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    let (ask_text, ask_stop) = (text.clone(), stop.clone());
-                    // shortcut: a server that never answers keeps this thread until it closes (the report has gone on without it)
-                    let _ = std::thread::Builder::new().name("report-ai".into()).spawn(move || {
-                        let mut out = String::new();
-                        let messages = [pebble_ai::Message::user(&ask_text)];
-                        let r = pebble_ai::providers::ask(&pebble_ai::providers::Ask { provider: "free", model: "openai", key: None, system: TIDY_PROMPT, messages: &messages, sandbox: &sandbox, stop: &ask_stop }, &mut |t| out += t);
-                        let _ = tx.send(r.map(|_| out));
-                    });
-                    let answer = match rx.recv_timeout(std::time::Duration::from_secs(20)) {
-                        Ok(Ok(a)) => a,
-                        Ok(Err(e)) => { warn!("report", "the free AI: {e}"); String::new() }
-                        Err(_) => { stop.store(true, std::sync::atomic::Ordering::Relaxed); warn!("report", "the free AI took too long"); String::new() }
-                    };
-                    let (title, text) = parse_tidy(&answer, &text);
-                    post(Msg::Prefs(PrefsMsg::Ev(Ev::Report(url(kind, title.as_deref(), &text, diag.as_deref(), log.as_deref(), crate::VERSION)))));
-                });
+                // GitHub's AI writes the title and fixes the spelling once it is posted (.github/workflows/tidy-issue.yml)
+                open_url(&url(kind, &text, diag.as_deref(), log.as_deref(), crate::VERSION));
             }
             Act::InstallUpdate => unsafe {
                 let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(self.win.hwnd), windows::Win32::UI::WindowsAndMessaging::WM_COMMAND,

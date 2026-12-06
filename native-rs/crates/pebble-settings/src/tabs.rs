@@ -465,10 +465,10 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
                 let f = ui.row(&t(label), Some(&t(hint)), None, Ui::SWITCH.0, Ui::SWITCH.1)?;
                 ui.switch_on(f, on, &t(label), On::Local(key.into()), false)?;
             }
-            let open = t(if v.reporting { "report.tidying" } else { "report.open" });
+            let open = t("report.open");
             let ow = ui.button_size(&open)?;
             let f = ui.row(&t("report.github"), None, None, ow, 30.0)?;
-            ui.button(f.x, f.y, &open, On::Local("report:open".into()), true, v.reporting)?;
+            ui.button(f.x, f.y, &open, On::Local("report:open".into()), true, false)?;
             ui.end()?;
 
             let y = ui.y + 6.0;
