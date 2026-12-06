@@ -667,11 +667,16 @@ fn main() -> Result<()> {
     let (pos, scale, w, h) = screens::placement(&store.settings, view::window_width(&store.settings), view::WINDOW_HEIGHT);
     let win = Layered::new(&gfx, instance::CLASS, w!("Pebble Native"), pos, w, h)?;
     let hwnd = win.hwnd;
-    tray::add(hwnd, &store.settings.general.icon, &tray::tip(0, 0, false));
-    if instance::electron_pebble_runs() {
-        tray::notice(hwnd, "Pebble is running too", "Pebble Native and Pebble both sit at the top of the screen. Quit one of them from its tray icon.");
-    }
     let hwnd_bits = hwnd.0 as usize; // HWND isn't Send; the watcher only posts to it
+    // the tray waits on Explorer (about 240 ms measured): it comes up beside the first frame, not before it
+    let tray_icon = store.settings.general.icon.clone();
+    let _ = std::thread::Builder::new().name("tray".into()).spawn(move || {
+        let hwnd = HWND(hwnd_bits as *mut _);
+        tray::add(hwnd, &tray_icon, &tray::tip(0, 0, false));
+        if instance::electron_pebble_runs() {
+            tray::notice(hwnd, "Pebble is running too", "Pebble Native and Pebble both sit at the top of the screen. Quit one of them from its tray icon.");
+        }
+    });
     updates::start(hwnd, WM_UPDATE, installed(), store.settings.general.updates, VERSION);
     store.watch(move || unsafe { let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_SETTINGS, WPARAM(0), LPARAM(0)); });
 

@@ -719,7 +719,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | First frame under 150 ms | M7 | todo | prototype: 84 ms |
 | Frame rate capped at 60 | M1 | wip | 16 ms timer |
 | Island uses the software Direct2D target | M0 | wip | built (M7 audit); not checked live yet — was: avoids the 200 ms device start |
-| Startup and size budgets enforced in CI | M7 | todo | |
+| Startup and size budgets enforced in CI | M7 | done | native-ci.yml: 15 MB, and the first frame under 150 ms (best of 3 starts in a throwaway profile); the tray icon now comes up beside the first frame (it waited ~240 ms on Explorer). On this PC RivaTuner's hooks add ~200 ms to the first Direct2D surface |
 | A week of daily use without leaks or high CPU | M7 | todo | |
 
 ---
