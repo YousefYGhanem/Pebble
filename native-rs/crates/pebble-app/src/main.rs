@@ -555,6 +555,7 @@ Change the test, not the timer.".into(), look: None },
             ("line-focus", d::Day { media: None, ..day.clone() }),
             ("line-activity", d::Day { media: None, focus: None, widgets: scenes::activities(), ..day.clone() }),
             ("line-strip", d::Day { strip: true, ..day.clone() }),
+            ("line-split", d::Day { focus: None, ..day.clone() }),
             ("line-reminder", d::Day { reminder: Some(d::Reminder { icon: "water", title: "Drink water".into(), sub: "Time for a glass of water".into(), yes: "Drank".into(), no: "Later".into() }), ..day.clone() }),
         ];
         let mut chipped = settings.clone();
@@ -581,7 +582,7 @@ Change the test, not the timer.".into(), look: None },
         surface.save_png(&dir.join(format!("{id}-resting-pip.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         for (name, dd) in lines {
             let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
-            island.set_state(vec![], usage.clone(), vec![], now);
+            island.set_state(if name == "line-split" { vec![scenes::running(now)] } else { vec![] }, usage.clone(), vec![], now);
             island.set_day(dd);
             island.step(0.0, 10.0, now);
             island.settle();

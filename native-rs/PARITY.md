@@ -57,7 +57,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Medium line: a reminder (to-do or water or stand-up) with Done / In 10 min or Drank / Later | M2 | done | stays up to 10 minutes; hovering leaves it in place; to-do reminder checked live (Done / In 10 min snoozes 10 min); water and stand-up drawn in --shots |
 | Medium line: a peek shows an icon in a ring, a title, a short line and a value | M4 | done | gone after 3 s; tones ok, warn, info; keyboard language peek seen live |
 | Medium line is held in place while pointing at a reminder, a peek or a meeting's Join | M2 | wip | so its buttons are easy to hit |
-| Split pill: a small pill left of the island runs while an agent works and music plays | M1 | todo | 36 wide; running line, ticks when done; no split pill yet |
+| Split pill: a small pill left of the island runs while an agent works and music plays | M1 | done | M7: 36 wide; a running line in the agent's colour, a tick when done; hovering it counts as the island; scene "split" |
 | Minimal "compact" mode: only signs (a mark, the cover, Pip), no words, max 200 wide | M6 | wip | built; not checked live yet (`island.compact`) |
 | Position along the top: left, middle or right (as far as it still opens on screen) | M6 | wip | built; not checked live yet (`island.position`) |
 | Choose the screen (main or a display) | M6 | wip | built; not checked live yet (`island.display`; follows display added or removed) |
@@ -252,7 +252,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Real sound wave in the island from the audio level | M2 | wip | |
 | Apps: each app's own volume and mute (like Windows' volume mixer) | M2 | done | "No app is playing sound" empty state |
 | Music on and off | M2 | wip | `music.enabled` |
-| Island moves an agent to the split pill while music shows | M2 | todo | |
+| Island moves an agent to the split pill while music shows | M2 | done | M7: music keeps the line, the agent goes to the split pill |
 | Music pauses at prayer time when set | M2 | wip | `prayer.pauseMusic` |
 | Empty state "Nothing is playing. Start music in any app" | M2 | done | |
 

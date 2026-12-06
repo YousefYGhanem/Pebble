@@ -367,6 +367,18 @@ impl Canvas<'_> {
         Ok(())
     }
 
+    /// A dashed round-capped line: `dash` and `gap` in px, the pattern moved along by `offset` px (a running line).
+    pub fn stroke_dashed(&self, p: &Path, c: Color, width: f32, dash: f32, gap: f32, offset: f32) -> Result<()> {
+        unsafe {
+            let style = self.gfx.d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES {
+                startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND,
+                dashStyle: D2D1_DASH_STYLE_CUSTOM, dashOffset: offset / width, ..Default::default()
+            }, Some(&[dash / width, gap / width]))?;
+            self.rt.DrawGeometry(&p.0, self.solid(c), width, &style);
+        }
+        Ok(())
+    }
+
     pub fn circle(&self, cx: f32, cy: f32, r: f32, c: Color) {
         unsafe { self.rt.FillEllipse(&D2D1_ELLIPSE { point: v(cx, cy), radiusX: r, radiusY: r }, self.solid(c)) }
     }

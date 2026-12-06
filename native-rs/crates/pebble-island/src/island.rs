@@ -95,6 +95,8 @@ pub struct Island {
     eye_y: Spring,
     look_x: Spring,
     look_y: Spring,
+    /// the split pill's width: an agent's own small pill left of the island while music holds the line
+    split: Spring,
     kick_at: Option<f32>,
     kicked_hello: bool,
     /// when the hello started (island seconds): at start, or again from a test scene
@@ -162,7 +164,7 @@ impl Island {
             settings, theme, pal, sessions: vec![], usage: vec![], history: vec![], open: false, tucked: false, phase: Phase::Hello,
             page: Page::default(), page_id: PageId::Home, day: Day::default(), chat: Default::default(), views: Views::default(), press: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
             rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
-            look_x: Spring::new(0.0), look_y: Spring::new(0.0), kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, blink_at: -10.0, wink: false,
+            look_x: Spring::new(0.0), look_y: Spring::new(0.0), split: Spring::new(0.0), kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, blink_at: -10.0, wink: false,
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
             pip_done: 0, custom_outfits: vec![], day_start_ms: pebble_core::time::now_ms(),
             mouse: None, hover_since: None, left_at: None, focus: None, fields: HashMap::new(), picked: BTreeMap::new(), ask_shown: None, peek: None, dropping: false,
@@ -184,6 +186,7 @@ impl Island {
             self.eyes = Spring::new(100.0);
             for sp in [&mut self.top, &mut self.eye_dx, &mut self.eye_y] { *sp = Spring::new(sp.target); }
         }
+        self.split = Spring::new(if self.split_status().is_some() { SPLIT_W } else { 0.0 });
     }
 
     pub fn set_theme(&mut self, settings: Settings, theme: Theme) {
@@ -237,6 +240,14 @@ impl Island {
         if self.activity().is_some() { return Line::Activity }
         if self.day.focus.is_some() { return Line::Focus }
         Line::Quiet
+    }
+
+    /// The agent in the split pill: music holds the one-line island while it works (or just finished).
+    fn split_status(&self) -> Option<Status> {
+        if self.phase != Phase::Normal || !matches!(self.mode(), Mode::Medium | Mode::Resting) { return None }
+        let shown = self.shown();
+        if self.line(&shown) != Line::Music { return None }
+        shown.first().map(|s| s.status).filter(|s| matches!(s, Status::Running | Status::Question | Status::Done))
     }
 
     /// A connector's live thing (a match, a call, an upload): it takes the one-line island while it lasts.
@@ -456,8 +467,10 @@ impl Island {
             if self.rect.target().h == 0.0 && self.rect.value().h < 0.6 { self.phase = Phase::Gone; self.rect.snap(DOT); self.effects.push(Effect::Gone); }
         }
         let speed = self.settings.motion.speed as f32;
+        self.split.target = if self.split_status().is_some() { SPLIT_W } else { 0.0 };
+        if self.reduced() { self.split.value = self.split.target; self.split.velocity = 0.0; }
         self.rect.step(dt, speed);
-        for (sp, response) in [(&mut self.top, 0.38), (&mut self.eyes, 0.2), (&mut self.eye_dx, 0.38), (&mut self.eye_y, 0.38), (&mut self.look_x, 0.25), (&mut self.look_y, 0.25)] {
+        for (sp, response) in [(&mut self.top, 0.38), (&mut self.eyes, 0.2), (&mut self.eye_dx, 0.38), (&mut self.eye_y, 0.38), (&mut self.split, 0.38), (&mut self.look_x, 0.25), (&mut self.look_y, 0.25)] {
             sp.step(dt, response / speed, 1.0);
         }
         if self.kick_at.is_some_and(|k| t - k > 1.2) { self.kick_at = None; }
@@ -490,13 +503,15 @@ impl Island {
 
     /// Something still moves or waits (frames are drawn only then).
     pub fn animating(&self, t: f32) -> bool {
-        let springs = [&self.top, &self.eyes, &self.eye_dx, &self.eye_y, &self.look_x, &self.look_y];
+        let springs = [&self.top, &self.eyes, &self.eye_dx, &self.eye_y, &self.split, &self.look_x, &self.look_y];
         !self.rect.settled() || springs.iter().any(|s| !s.settled()) || t - self.blink_at < 0.16 || self.kick_at.is_some()
             || matches!(self.phase, Phase::Hello | Phase::Bye) || self.hover_since.is_some() || self.left_at.is_some() || self.peek.is_some()
             || (!self.reduced() && matches!(self.mood(), Mood::Dizzy | Mood::Dancing))
             || self.slide.is_some_and(|(at, _)| t - at < 0.24)
             || self.press.is_some()
             || self.particles.alive()
+            // the split pill's line runs while its agent works
+            || (!self.reduced() && self.split.value > 0.5 && self.split_status() == Some(Status::Running))
             // the sound wave moves with the music
             || (!self.reduced() && self.day.playing() && match self.mode() { Mode::Open => self.page_id == PageId::Music, Mode::Medium => self.line(&self.shown()) == Line::Music, _ => false })
     }
@@ -551,7 +566,8 @@ impl Island {
         if self.passes_clicks() { return false }
         let b = self.bounds();
         if self.mode() == Mode::Tucked { return (x - self.window_w / 2.0).abs() < 90.0 && y < 12.0 }
-        x >= b.x - 6.0 && x <= b.x + b.w + 6.0 && y <= b.y + b.h + 6.0
+        let left = b.x - if self.split.value > 4.0 { 8.0 + self.split.value } else { 6.0 };
+        x >= left && x <= b.x + b.w + 6.0 && y <= b.y + b.h + 6.0
     }
 
     // ---------- mouse and keyboard ----------
@@ -919,6 +935,32 @@ impl Island {
             notch, fill: if thin { line } else { pal.bg }, alpha: if patterned { 0.0 } else if thin { 1.0 } else { 1.0 - self.settings.island.see_through as f32 / 100.0 },
             shadow: self.settings.island.style == "floating" && !thin, edge: (!thin).then_some(edge),
         })?;
+        if self.split.value > 0.5 && !thin {
+            // the split pill: a ring that runs while the agent works, a tick when it is done
+            let (w, h) = (self.split.value, b.h.min(self.settings.island.height as f32));
+            let (x, y) = (b.x - 8.0 - w, b.y);
+            let pill = c.gfx.rrect(x, y, w, h, h / 2.0, h / 2.0)?;
+            c.fill(&pill, Color { a: 1.0 - self.settings.island.see_through as f32 / 100.0, ..pal.bg });
+            let inset = 5.0;
+            if h - inset * 2.0 >= 4.0 && w - inset * 2.0 >= 4.0 {
+                let (iw, ih) = (w - inset * 2.0, h - inset * 2.0);
+                let ring = c.gfx.rrect(x + inset, y + inset, iw, ih, ih / 2.0, ih / 2.0)?;
+                let color = Color { a: (w / 30.0).min(1.0), ..pal.status(status) };
+                if status == Status::Done {
+                    c.stroke(&ring, color, 2.5);
+                    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+                    let mut tick = c.gfx.path()?;
+                    tick.move_to(cx - 4.0, cy);
+                    tick.line_to(cx - 1.0, cy + 3.0);
+                    tick.line_to(cx + 4.5, cy - 3.5);
+                    c.stroke_round(&tick.finish()?, color, 2.0)?;
+                } else {
+                    let around = 2.0 * (iw - ih) + std::f32::consts::PI * ih;
+                    let moved = if self.reduced() { 0.0 } else { self.t / 1.6 * around * 0.9 };
+                    c.stroke_dashed(&ring, color, 2.5, around * 0.3, around * 0.7, -moved)?;
+                }
+            }
+        }
         if patterned {
             let whole = shape::path(c.gfx, b, notch)?;
             c.layer(&whole, 1.0, |c| -> Result<()> {
@@ -1254,6 +1296,9 @@ impl Island {
         Ok(cy + 30.0 + 14.0 - y)
     }
 }
+
+/// the split pill's width (app px)
+const SPLIT_W: f32 = 36.0;
 
 /// What the medium line shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

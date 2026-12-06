@@ -9,7 +9,7 @@ use pebble_state::{Agent, Ask, Diff, QOption, Question, Session, Status, Step, S
 /// (id, label in Settings)
 pub const SCENES: &[(&str, &str)] = &[
     ("resting", "Resting"), ("working", "Working"), ("ask", "Asks permission"), ("question", "Asks a question"), ("plan", "Has a plan"),
-    ("reply", "Done, waits for a reply"), ("done", "Done"), ("error", "Error"), ("open", "Open page"), ("tucked", "Tucked"),
+    ("reply", "Done, waits for a reply"), ("done", "Done"), ("error", "Error"), ("open", "Open page"), ("split", "Split pill"), ("tucked", "Tucked"),
     ("pip-curious", "Pip: curious"), ("pip-focused", "Pip: focused"), ("pip-alert", "Pip: asks you"), ("pip-happy", "Pip: happy (+ confetti)"),
     ("pip-love", "Pip: love (+ hearts)"), ("pip-sleepy", "Pip: sleepy"), ("pip-dizzy", "Pip: dizzy"), ("pip-grumpy", "Pip: grumpy"),
     ("pip-dancing", "Pip: dancing"), ("pip-sad", "Pip: sad (error)"),
@@ -140,7 +140,7 @@ pub fn play(island: &mut Island, name: &str, now: i64) -> bool {
         "open" => (sessions, open) = (vec![running(now)], true),
         "tucked" => island.tucked = true,
         "music" => today = d::Day { focus: None, ..full.clone() },
-        "music-agent" => (sessions, today) = (vec![running(now)], d::Day { focus: None, ..full.clone() }),
+        "music-agent" | "split" => (sessions, today) = (vec![running(now)], d::Day { focus: None, ..full.clone() }),
         "focus" => today = d::Day { media: None, ..full.clone() },
         "drop" => island.set_dropping(true),
         "strip" => today = d::Day { strip: true, ..quiet.clone() },
