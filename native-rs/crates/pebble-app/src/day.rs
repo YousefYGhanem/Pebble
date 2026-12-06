@@ -175,6 +175,7 @@ impl Today {
 impl App {
     /// Everything the pages show, from what the services know now.
     pub fn push_day(&mut self) {
+        if self.scene.is_some() { return }
         crate::phone::set_shelf(&self.today.shelf);
         let s = &self.store.settings;
         let (now, l) = (now_ms(), local());

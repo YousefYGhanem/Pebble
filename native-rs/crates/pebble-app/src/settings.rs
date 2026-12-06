@@ -85,6 +85,8 @@ impl App {
             pick: self.prefs.pick.clone(),
             displays: crate::screens::choices(),
             chat_ext: (crate::chatapps::extension_folder().display().to_string(), crate::chatapps::PORT),
+            scenes: crate::scenes::SCENES.iter().map(|(id, label)| (id.to_string(), label.to_string())).collect(),
+            scene: self.scene.clone(),
             update: crate::updates::view(),
             diag: self.prefs.diag.clone(),
             diag_running: self.prefs.diag_running,
@@ -223,6 +225,7 @@ impl App {
             Act::ConnectorPickClose => self.prefs.pick = None,
             Act::CopyWebhook(_) => crate::clipboard::set(&self.connectors.webhook_address()),
             Act::CopyChatKey => crate::clipboard::set(&self.chat_key()),
+            Act::Scene(s) => self.play_scene(s),
             Act::ChatKey(provider, key) => {
                 self.prefs.error = self.talk.ai.set_key(&provider, &key).err();
                 if self.store.settings.chat.provider == provider { self.prefs.models = None; }

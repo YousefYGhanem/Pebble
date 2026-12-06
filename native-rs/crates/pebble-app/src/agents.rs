@@ -193,6 +193,7 @@ impl App {
 
     pub fn push_state(&mut self) {
         let Some(h) = &self.agents.hub else { return };
+        if self.scene.is_some() { return }
         let mut sessions = h.sessions();
         self.agents.counts = (sessions.iter().filter(|s| s.status == pebble_state::Status::Running).count(), sessions.iter().filter(|s| s.ask.is_some()).count());
         sessions.extend(self.chat.sessions());

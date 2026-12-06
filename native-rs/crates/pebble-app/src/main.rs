@@ -24,6 +24,7 @@ mod icon;
 mod instance;
 mod pc;
 mod pip;
+mod scenes;
 mod screens;
 mod phone;
 mod settings;
@@ -70,6 +71,8 @@ const WM_SETTINGS: u32 = WM_APP + 3;
 const WM_OPEN_SETTINGS: u32 = WM_APP + 9;
 /// WM_OPEN_SETTINGS with this wparam: the welcome tour (a section is its index + 1)
 const WELCOME: usize = 100;
+/// a second launch plays a test scene (wparam: its index + 1, 0 = off)
+const WM_SCENE: u32 = WM_APP + 10;
 /// a screen reader pressed an item (wparam: its id)
 const WM_A11Y: u32 = WM_APP + 4;
 /// an update is downloaded and verified (the updater thread)
@@ -107,6 +110,8 @@ struct App {
     prefs: settings::Prefs,
     phone: phone::Phone,
     chat: pebble_chatapps::Bridge,
+    /// test mode: the scene playing (the real sessions and day wait)
+    scene: Option<String>,
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -126,6 +131,7 @@ impl App {
             match e {
                 Effect::TakeKeyboard => self.take_keyboard(),
                 Effect::Release => self.release_keyboard(),
+                Effect::Gone if self.scene.is_some() => self.island.hello(),
                 Effect::Gone => unsafe { let _ = PostMessageW(Some(self.win.hwnd), WM_GONE, WPARAM(0), LPARAM(0)); },
                 Effect::Do(d) => self.day_do(d),
                 e => self.agent_effect(e),
@@ -344,6 +350,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
             WM_SHOW => app.toggle(),
             WM_OPEN_SETTINGS if wp.0 == WELCOME => app.welcome_open(),
+            WM_SCENE => app.play_scene(wp.0.checked_sub(1).and_then(|i| scenes::SCENES.get(i)).map(|(id, _)| id.to_string())),
             WM_OPEN_SETTINGS => app.settings_open(wp.0.checked_sub(1).and_then(|i| pebble_settings::Tab::ALL.get(i).copied())),
             WM_CLOSE => app.quit(),
             agents::WM_MSG => app.drain(),
@@ -460,79 +467,14 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
 /// Every view as a PNG at 2x, for each built-in theme: `<dir>/<theme>-<view>.png`. The scenes are made up and fixed
 /// (the clock in the header shows this PC's local time of a fixed moment).
 fn shots(dir: &std::path::Path) -> Result<()> {
-    use pebble_state::{Agent, Ask, Diff, QOption, Question, Session, Status, Step, StepKind, Usage, Window};
+    use pebble_state::Session;
     let _ = std::fs::create_dir_all(dir);
     let gfx = Gfx::new()?;
     let settings = pebble_core::settings::Settings::default();
     let w = view::window_width(&settings);
     let now = 1_796_385_600_000; // 2026-12-04 12:00 UTC
-    let step = |kind, text: &str| Step { at: now - 20_000, kind, text: text.into(), failed: false };
-    let running = Session {
-        id: "a1b2c3d4-run".into(), agent: Agent::Claude, project: "pebble".into(), cwd: Some(r"C:\Projects\pebble".into()), status: Status::Running,
-        detail: "Editing island.rs".into(), prompt: Some("Make the island spring open faster and keep Pip's blink".into()),
-        at: now, started_at: Some(now - 94_000), context: Some(38.0), model: Some("Opus 5.5".into()), window_pid: Some(1),
-        steps: vec![step(StepKind::Read, "island.rs"), step(StepKind::Search, "spring response"), step(StepKind::Run, "cargo test -p pebble-island"), step(StepKind::Edit, "island.rs")],
-        diff: Some(Diff { file: "src/island.rs".into(), line: 263, removed: vec!["    sp.step(dt, response / speed, 1.0);".into()], added: vec!["    sp.step(dt, response * 0.8 / speed, 1.0);".into(), "    // a touch quicker, as Pebble 0.5.3 feels".into()] }),
-        ..Default::default()
-    };
-    let permission = Session {
-        id: "e5f6a7b8-ask".into(), agent: Agent::Codex, project: "site".into(), status: Status::Question, detail: "Run npm run build".into(), at: now,
-        ask: Some(Ask::Permission { tool: "Bash".into(), summary: "npm run build".into(), input: serde_json::from_str(r#"{"command":"npm run build"}"#).unwrap(), can_always: true }),
-        ..Default::default()
-    };
-    let question = Session {
-        id: "c9d0e1f2-q".into(), agent: Agent::Claude, project: "videos".into(), status: Status::Question, detail: "Asks you".into(), at: now,
-        prompt: Some("Cut the launch film".into()),
-        ask: Some(Ask::Question { input: Default::default(), questions: vec![Question {
-            question: "Which length should the launch film be?".into(), header: Some("Length".into()), multi_select: false,
-            options: vec![QOption { label: "30 seconds (Recommended)".into(), description: None }, QOption { label: "60 seconds".into(), description: None }, QOption { label: "90 seconds".into(), description: None }],
-        }] }),
-        ..Default::default()
-    };
-    let usage = vec![(Agent::Claude, Usage { five_hour: Some(Window { used: 62.0, resets_at: now + 2 * 3_600_000 }), seven_day: Some(Window { used: 81.0, resets_at: now + 3 * 86_400_000 }), ..Default::default() })];
-    // (name, sessions, open, tab)
+    let (running, permission, question, usage, day) = (scenes::running(now), scenes::permission(now), scenes::question(now), scenes::usage(now), scenes::day(now));
     use pebble_island::day::{self as d, PageId};
-    use pebble_island::widgets as wd;
-    let task = |id: &str, text: &str, due: Option<i64>, done: bool| d::Task { id: id.into(), text: text.into(), due, daily: false, done };
-    let day = d::Day {
-        music_on: true,
-        media: Some(d::Media { title: "Blue in Green".into(), artist: "Miles Davis".into(), album: "Kind of Blue".into(), app: "Spotify.exe".into(), playing: true,
-            can_previous: true, can_next: true, can_seek: true, position_ms: 94_000, duration_ms: 337_000, at_ms: now }),
-        lyrics: vec![(80_000, "(piano)".into()), (92_000, "a quiet line, sung low".into()), (101_000, "the next one waits".into())],
-        level: 0.6, volume: Some((0.42, false)), mic_muted: Some(false), power: Some(d::Power::Balanced), cpu: 12, ram: 48, wifi: Some(true), bluetooth: Some(false),
-        shelf: vec![d::ShelfFile { path: r"C:\Users\you\Downloads\report.pdf".into(), name: "report.pdf".into(), size: 482_113, icon: None },
-            d::ShelfFile { path: r"C:\Users\you\Pictures\Pebble\Snip.png".into(), name: "Snip 2026-12-04 11.58.png".into(), size: 91_204, icon: None }],
-        clipboard_on: true,
-        clips: vec![d::Clip { id: 1, text: Some("cargo test -p pebble-island".into()), thumb: None, size: String::new(), pinned: true, at: now - 60_000 },
-            d::Clip { id: 2, text: Some("sk-a••••••mnop".into()), thumb: None, size: String::new(), pinned: false, at: now - 300_000 },
-            d::Clip { id: 3, text: Some("Meet at 4 in the small room".into()), thumb: None, size: String::new(), pinned: false, at: now - 900_000 }],
-        notes: vec![d::Note { id: "n1".into(), text: "Release notes 0.2.0\nHome, Music, Files, Clipboard, Notes, Focus".into(), at: now - 120_000 },
-            d::Note { id: "n2".into(), text: "Groceries\nmilk, dates, bread".into(), at: now - 86_400_000 }],
-        tasks: vec![task("t1", "Send the invoice", Some(now + 3_600_000), false), task("t2", "Water the plants", None, true), task("t3", "Call the bank", None, false)],
-        focus: Some(d::Focus { left_s: 1112, total_s: 1500, paused: false, on_break: false, round: 1, rounds: 4 }),
-        focus_sound: "rain".into(),
-        prayer: Some(("asr".into(), now + 2 * 3_600_000)),
-        screen: vec![("Code".into(), 7_380), ("Chrome".into(), 3_100)],
-        glasses: 3,
-        widgets: vec![
-            wd::Widget { connector: "github".into(), id: "reviews".into(), kind: wd::Kind::Card, title: Some("GitHub".into()), text: "2 reviews · 5 unread".into(), icon: Some("agents".into()), tone: wd::Tone::Warn,
-                lines: vec!["Fix the island's spring".into(), "Pebble Native M4".into()], link: Some("https://github.com/pulls/review-requested".into()), ..Default::default() },
-            wd::Widget { connector: "weather".into(), id: "now".into(), kind: wd::Kind::Card, title: Some("Amman".into()), text: "14° · Partly cloudy".into(), icon: Some("⛅".into()),
-                lines: vec!["Rain in the next hour".into()], ..Default::default() },
-            wd::Widget { connector: "calendar".into(), id: "next".into(), kind: wd::Kind::Card, title: Some("Calendar".into()), text: "Design review · 15:00".into(), icon: Some("history".into()),
-                lines: vec!["in 3 h".into()], ..Default::default() },
-            wd::Widget { connector: "countdowns".into(), id: "all".into(), kind: wd::Kind::Card, title: Some("Countdowns".into()), text: "New year · 27 days".into(), icon: Some("🎉".into()), tone: wd::Tone::Ok, ..Default::default() },
-            wd::Widget { connector: "weather".into(), id: "chip".into(), kind: wd::Kind::Chip, text: "⛅ 14°".into(), ..Default::default() },
-        ],
-        trouble: vec![wd::Trouble { name: "DeepSeek balance".into(), problem: "needs your API key".into() }],
-        batteries: vec![
-            wd::Battery { name: "MX Master 3S".into(), kind: wd::Accessory::Mouse, level: 14, charging: false },
-            wd::Battery { name: "Xbox Wireless Controller".into(), kind: wd::Accessory::Controller, level: 62, charging: true },
-            wd::Battery { name: "WH-1000XM5".into(), kind: wd::Accessory::Headset, level: 80, charging: false },
-        ],
-        sensors: wd::Sensors { gpu: Some(87), gpu_temp: Some(71), cpu_temp: None },
-        ..Default::default()
-    };
     let pages = [("home", PageId::Home), ("widgets", PageId::Widgets), ("music", PageId::Music), ("files", PageId::Files), ("clipboard", PageId::Clipboard), ("notes", PageId::Notes), ("focus", PageId::Focus)];
     let views: [(&str, Vec<Session>, bool, &str); 7] = [
         ("resting", vec![], false, ""),
@@ -611,8 +553,7 @@ Change the test, not the timer.".into(), look: None },
         let lines = [
             ("line-music", d::Day { focus: None, ..day.clone() }),
             ("line-focus", d::Day { media: None, ..day.clone() }),
-            ("line-activity", d::Day { media: None, focus: None, widgets: vec![wd::Widget { connector: "scores".into(), id: "live".into(), kind: wd::Kind::Activity, title: Some("Arsenal 2–1 Chelsea".into()), text: "67'".into(), icon: Some("⚽".into()), ..Default::default() },
-                wd::Widget { connector: "webhook".into(), id: "upload".into(), kind: wd::Kind::Activity, title: Some("Upload".into()), text: "site build".into(), progress: Some(64.0), ..Default::default() }], ..day.clone() }),
+            ("line-activity", d::Day { media: None, focus: None, widgets: scenes::activities(), ..day.clone() }),
             ("line-strip", d::Day { strip: true, ..day.clone() }),
             ("line-reminder", d::Day { reminder: Some(d::Reminder { icon: "water", title: "Drink water".into(), sub: "Time for a glass of water".into(), yes: "Drank".into(), no: "Later".into() }), ..day.clone() }),
         ];
@@ -690,10 +631,13 @@ fn main() -> Result<()> {
     let settings_arg = args.iter().find_map(|a| a.strip_prefix("--settings")).map(|t| t.trim_start_matches('=').to_string());
     let settings_tab = settings_arg.as_deref().and_then(pebble_settings::Tab::from_key);
     let welcome_arg = args.iter().any(|a| a == "--welcome");
+    // --scene=name plays a test scene, --scene=off ends it
+    let scene_arg = args.iter().find_map(|a| a.strip_prefix("--scene=")).map(|s| scenes::SCENES.iter().position(|(id, _)| *id == s).map_or(0, |i| i + 1));
     let Some(_lock) = instance::claim() else {
         if let Some(h) = instance::running() {
             match &settings_arg {
                 _ if welcome_arg => instance::tell_with(h, WM_OPEN_SETTINGS, WELCOME),
+                _ if scene_arg.is_some() => instance::tell_with(h, WM_SCENE, scene_arg.unwrap_or(0)),
                 Some(_) => instance::tell_with(h, WM_OPEN_SETTINGS, settings_tab.and_then(|t| pebble_settings::Tab::ALL.iter().position(|x| *x == t)).map_or(0, |i| i + 1)),
                 None => instance::tell(h, WM_SHOW),
             }
@@ -740,7 +684,7 @@ fn main() -> Result<()> {
     APP.with(|cell| {
         let today = day::Today::start(&dir);
         let chat = chatapps::start(&dir, &store.settings.chat_apps.desktop);
-        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default(), phone: phone::Phone::default(), chat };
+        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default(), phone: phone::Phone::default(), chat, scene: None };
         app.prefs.port = app.agents.install().port as i64;
         // Start with Windows follows what is saved (the installer or another copy may have changed the Run key)
         if pebble_win::startup::is_on() != app.store.settings.general.start_with_windows && let Err(e) = pebble_win::startup::set(app.store.settings.general.start_with_windows) {
@@ -755,6 +699,7 @@ fn main() -> Result<()> {
         app.push_pip();
         app.push_chat();
         app.kick();
+        if let Some(i) = scene_arg { app.play_scene(i.checked_sub(1).and_then(|i| scenes::SCENES.get(i)).map(|(id, _)| id.to_string())); }
         if settings_arg.is_some() { app.settings_open(settings_tab); }
         if welcome_arg || !app.store.settings.general.welcomed { app.welcome_open(); }
         app.whats_new_after_update();

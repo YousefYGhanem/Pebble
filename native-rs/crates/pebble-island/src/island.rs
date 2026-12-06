@@ -97,6 +97,12 @@ pub struct Island {
     look_y: Spring,
     kick_at: Option<f32>,
     kicked_hello: bool,
+    /// when the hello started (island seconds): at start, or again from a test scene
+    hello_at: f32,
+    /// a test scene holds Pip in this mood
+    pub mood_override: Option<Mood>,
+    /// a test scene plays: no peeks
+    pub in_scene: bool,
     pub blink_at: f32,
     pub wink: bool,
     // Pip's moods (seconds on the island's clock)
@@ -156,7 +162,7 @@ impl Island {
             settings, theme, pal, sessions: vec![], usage: vec![], history: vec![], open: false, tucked: false, phase: Phase::Hello,
             page: Page::default(), page_id: PageId::Home, day: Day::default(), chat: Default::default(), views: Views::default(), press: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
             rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
-            look_x: Spring::new(0.0), look_y: Spring::new(0.0), kick_at: None, kicked_hello: false, blink_at: -10.0, wink: false,
+            look_x: Spring::new(0.0), look_y: Spring::new(0.0), kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, blink_at: -10.0, wink: false,
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
             pip_done: 0, custom_outfits: vec![], day_start_ms: pebble_core::time::now_ms(),
             mouse: None, hover_since: None, left_at: None, focus: None, fields: HashMap::new(), picked: BTreeMap::new(), ask_shown: None, peek: None, dropping: false,
@@ -383,7 +389,7 @@ impl Island {
 
     /// A short line for a moment (3 s).
     pub fn show_peek(&mut self, p: Peek) {
-        if !self.settings.features.peeks { return }
+        if !self.settings.features.peeks || self.in_scene { return }
         self.peek = Some((p, self.t));
         self.retarget();
     }
@@ -393,6 +399,13 @@ impl Island {
         if self.reduced() { self.phase = Phase::Gone; self.effects.push(Effect::Gone); return }
         self.phase = Phase::Bye;
         self.open = false;
+    }
+
+    /// The hello again (a test scene): from a dot, the island grows and Pip opens their eyes.
+    pub fn hello(&mut self) {
+        (self.phase, self.kicked_hello, self.hello_at) = (Phase::Hello, false, self.t);
+        self.rect.snap(DOT);
+        self.retarget();
     }
 
     /// Pip's progress: finished tasks and your own outfits (id, drawing).
@@ -416,9 +429,9 @@ impl Island {
         pip::outfit_for(&self.settings.pip.outfit, self.pip_done, (m, d), &custom)
     }
 
-    fn kick(&mut self) { if !self.reduced() { self.kick_at = Some(self.t); } }
+    pub fn kick(&mut self) { if !self.reduced() { self.kick_at = Some(self.t); } }
     fn cheer(&mut self) { self.happy_at = self.t; self.kick(); }
-    fn love(&mut self) {
+    pub fn love(&mut self) {
         self.loved_at = self.t;
         let (x, y, size) = self.pip_at;
         if !self.reduced() && size > 0.0 { self.particles.hearts(x, y + size); }
@@ -433,8 +446,8 @@ impl Island {
         self.t = t;
         self.now_ms = now_ms;
         if self.phase == Phase::Hello {
-            if !self.kicked_hello && t > 0.48 { self.kicked_hello = true; self.kick(); }
-            if t > if self.reduced() { 0.0 } else { 1.1 } { self.phase = Phase::Normal; self.retarget(); }
+            if !self.kicked_hello && t - self.hello_at > 0.48 { self.kicked_hello = true; self.kick(); }
+            if t - self.hello_at > if self.reduced() { 0.0 } else { 1.1 } { self.phase = Phase::Normal; self.retarget(); }
         }
         if let Some((_, at)) = &self.peek && t - at > 3.0 { self.peek = None; self.retarget(); }
         self.eyes.target = match self.phase { Phase::Bye | Phase::Gone => 0.0, Phase::Hello => if self.rect.progress() > 0.85 { 100.0 } else { 0.0 }, Phase::Normal => 100.0 };
@@ -500,6 +513,7 @@ impl Island {
     fn top_status(&self) -> Status { self.shown().first().map_or(Status::Ready, |s| s.status) }
 
     fn mood(&self) -> Mood {
+        if let Some(m) = self.mood_override { return m }
         let t = self.t;
         feel::mood_for(&feel::MoodIn {
             pokes: self.pokes.iter().filter(|p| t - **p < 3.0).count(),

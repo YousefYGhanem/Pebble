@@ -409,6 +409,9 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
         Tab::Advanced => {
             ui.h1(&t("tab.advanced"), None)?;
             ui.card()?;
+            let scenes = std::iter::once(choice(t("advanced.sceneOff"), v.scene.is_none(), Act::Scene(None)))
+                .chain(v.scenes.iter().map(|(id, label)| choice(label.clone(), v.scene.as_deref() == Some(id.as_str()), Act::Scene(Some(id.clone())))));
+            ui.select_row(&t("advanced.scene"), Some(&t("advanced.sceneHint")), "advanced.scene", scenes.collect())?;
             let edited = v.settings.server.port != v.port_now;
             let rw = if edited { ui.button_size(&t("advanced.restartNow"))? + 8.0 } else { 0.0 };
             let f = ui.row(&t("advanced.port"), Some(&t("advanced.portHint")), None, 90.0 + rw, 30.0)?;

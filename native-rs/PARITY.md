@@ -90,10 +90,10 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Living skin: vines after 8+ hours since the first start today | M5 | done | grow to full at 12 hours; today's first start in day-start.json |
 | Skins draw only on the resting island and hold still when nothing moves | M5 | done | embers move only while frames are drawn |
 | Album colour on the island's rim while music plays | M2 | wip | built (M7 audit); not checked live yet — was: from the cover |
-| Test scenes: resting, working, ask, question, plan, reply, done, error, open, split, tucked | M1 | todo | Settings → Advanced → Test mode and `--scene=`; no `--scene=` yet; `--shots` makes pictures of 7 views |
-| Test scenes: nine Pip moods (curious, focused, alert, happy, love, sleepy, dizzy, grumpy, dancing, sad) | M1 | todo | happy adds confetti, love adds hearts; no moods test scenes yet |
-| Test scenes: music, music plus agent, focus, drop, strip, activity, hello, bye, jelly | M2 | wip | |
-| Test scenes: pages home, music, files, phone, clipboard, notes, focus, widgets, Pip's chat | M2 | wip | --shots draws home, music, files, clipboard, notes, focus; phone, widgets and Pip's chat come later |
+| Test scenes: resting, working, ask, question, plan, reply, done, error, open, split, tucked | M1 | done | M7: `scenes.rs`, Settings → Advanced → Test mode and `--scene=`; split waits for the split pill row; ask checked live |
+| Test scenes: nine Pip moods (curious, focused, alert, happy, love, sleepy, dizzy, grumpy, dancing, sad) | M1 | done | M7: the scene holds Pip's mood; happy adds confetti, love adds hearts |
+| Test scenes: music, music plus agent, focus, drop, strip, activity, hello, bye, jelly | M2 | done | M7: bye comes back with the hello instead of quitting (checked live) |
+| Test scenes: pages home, music, files, phone, clipboard, notes, focus, widgets, Pip's chat | M2 | done | M7: plus Agents; the phone scene shows a QR for a made-up link (checked live) |
 | Reduced motion: all springs and particles are skipped, state changes snap | M1 | wip | built (M7 audit); not checked live yet — was: `motion.mode` system, full, reduced; Settings value only; the Windows setting is not read |
 | Motion speed 0.5×–2× | M5 | done | `motion.speed` divides the island's spring response (island.rs `step`) |
 
@@ -488,7 +488,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Peek: usage warning ("{agent}: N% used", "limit reached") | M1 | wip | island.rs `show_peek` |
 | Peek: prayer time, timer done, disk almost full | M4 | wip | |
 | Peeks switch (Settings → General → Notifications) | M4 | done | `features.peeks`; `show_peek` checks `features.peeks` |
-| Peeks are skipped in test scenes | M4 | done | Native has no test scenes |
+| Peeks are skipped in test scenes | M4 | done | M7: `Island::in_scene` stops every peek |
 | Disk space: peek and notification when the Windows drive is under 8% or 5 GB free, at most once a day | M4 | wip | |
 | Mic mute shortcut Ctrl+Alt+M mutes the microphone for every app | M2 | wip | `micShortcut` |
 | Wi-Fi and Bluetooth switches (radios) | M2 | wip | |
@@ -565,7 +565,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Reminders tab: water (every N min), stand up (after N min), hours From and To | M5 | done | shots checked; live check pending |
 | Reminders tab: prayer (show, city and Find, method, Asr, notify, pause music) | M5 | done | shots checked; live check pending |
 | Connectors tab: list with On or Off, fields, Find values, Copy webhook address, Edit connectors.json | M5 | done | connectors themselves M4; shots checked; live check pending |
-| Advanced: Test mode scene picker and "Off (real sessions)" | M5 | todo | needs the test scenes (M1 row); `--shots` covers them for now |
+| Advanced: Test mode scene picker and "Off (real sessions)" | M5 | done | M7 |
 | Advanced: port for agents (47911) with restart note | M5 | done | `server.port` 1024–65535; shots checked; live check pending |
 | Advanced: Edit settings.json, Open log, Clear history, Restart, Quit | M5 | done | shots checked; live check pending |
 | Advanced: Report a problem (kind, description, diagnostics and recent log with the user folder hidden, GitHub problem form; tray item opens it) | M6 | wip | built; not checked live yet (added after 0.5.3; see ROADMAP "Changes to Pebble after 0.5.3") |
@@ -658,7 +658,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Tray tooltip says what goes on ("N working", "N needs you", "tucked away") | M1 | wip | built (M7 audit); not checked live yet — was: tray tooltip is fixed text |
 | Tray icon follows the chosen app icon | M5 | done | `tray::set_icon` on a `general.icon` change; shots checked; live check pending |
 | Global shortcuts registered, re-registered on change, with taken-by-another-app detection | M1 | wip | nine shortcuts: toggle, tuck, buddy, voice, quick, strip, allow, deny, mic; only 4 registered: toggle, tuck, allow, deny |
-| Command line: `--settings`, `--welcome`, `--quit`, `--scene=name` and `--scene=off` | M1 | wip | only `--quit`, `--version`, `--shots` so far; no `--settings`, `--welcome`, `--scene` |
+| Command line: `--settings`, `--welcome`, `--quit`, `--scene=name` and `--scene=off` | M1 | done | M7: all five; a second launch tells the running one (checked live) |
 | Command line: `--shots` renders every view to PNG | M0 | wip | built (M7 audit); not checked live yet — was: replaces `--capture` |
 | Start with Windows | M5 | done | pebble-win `startup`, the General switch; reconciled at start; shots checked; live check pending |
 | Installer: per-user NSIS, no admin; uninstall removes hooks from every agent and shell | M0 | wip | built (M7 audit); not checked live yet |
