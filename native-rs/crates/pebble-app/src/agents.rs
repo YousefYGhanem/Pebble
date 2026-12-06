@@ -51,6 +51,17 @@ pub fn app_id() -> &'static str { if crate::installed() { "dev.pebble.native" } 
 
 enum Later { AskToast(String), DoneToasts, Background }
 
+/// The link that makes Pebble's VS Code / Cursor extension show the terminal tab whose shell is one of `chain`; None when
+/// the session isn't in one of those editors or the extension isn't installed there (the link would only show an error).
+fn editor_link(process: Option<&str>, chain: &[u32], home: &std::path::Path) -> Option<String> {
+    let name = process?.trim_end_matches(".exe").trim_end_matches(".EXE").to_lowercase();
+    let (scheme, dir) = match name.as_str() { "code" => ("vscode", ".vscode"), "code - insiders" => ("vscode-insiders", ".vscode-insiders"), "cursor" => ("cursor", ".cursor"), _ => return None };
+    if chain.is_empty() { return None }
+    let installed = std::fs::read_dir(home.join(dir).join("extensions")).ok()?.flatten().any(|e| e.file_name().to_string_lossy().to_lowercase().starts_with("pebble.pebble-"));
+    let pids: Vec<String> = chain.iter().map(u32::to_string).collect();
+    installed.then(|| format!("{scheme}://pebble.pebble/focus?pids={}", pids.join(",")))
+}
+
 pub struct Agents {
     pub hub: Option<Hub>,
     pub history: Vec<HistoryItem>,
@@ -413,6 +424,9 @@ impl App {
                     let hwnd = s.window_handle.unwrap_or(0) as isize;
                     let _ = std::thread::Builder::new().name("jump".into()).spawn(move || { pebble_win::window::focus(hwnd, pid); });
                 }
+                // in VS Code or Cursor, Pebble's extension shows the exact terminal tab
+                let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
+                if let Some(url) = editor_link(s.window_process.as_deref(), s.pid_chain.as_deref().unwrap_or_default(), &home) { crate::settings::open_url(&url); }
             }
             Effect::Dismiss(id) => h.dismiss(&id),
             Effect::Seen(ids) => h.seen(&ids),
@@ -465,6 +479,19 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn editor_link_only_with_the_extension() {
+        let home = std::env::temp_dir().join(format!("pn-editor-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(super::editor_link(Some("Code.exe"), &[1, 2], &home), None);
+        std::fs::create_dir_all(home.join(".vscode/extensions/pebble.pebble-0.5.3")).unwrap();
+        assert_eq!(super::editor_link(Some("Code.exe"), &[12, 34], &home).as_deref(), Some("vscode://pebble.pebble/focus?pids=12,34"));
+        assert_eq!(super::editor_link(Some("Code.exe"), &[], &home), None);
+        assert_eq!(super::editor_link(Some("Cursor.exe"), &[1], &home), None);
+        assert_eq!(super::editor_link(Some("WindowsTerminal.exe"), &[1], &home), None);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
     fn cmd(args: &str) -> std::process::Command {
         use std::os::windows::process::CommandExt;
         let mut c = std::process::Command::new("cmd.exe");
