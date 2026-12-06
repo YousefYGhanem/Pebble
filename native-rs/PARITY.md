@@ -39,7 +39,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Busiest session wins: question, then error, then running, then done, then ready | M1 | wip | ties: newest first |
 | "Done" stays until seen, then fades after `doneSeconds` (default 8, 1–600) | M1 | wip | |
 | A stop (error, limit) shows about 15 s by itself, then the island goes quiet | M1 | wip | Agents page and History keep it |
-| Hover opens the island only when the pointer slows down over it (about 350 ms, under 0.6 px/ms) | M1 | wip | built (M7 audit); not checked live yet — was: not when passing to a tab or title bar; hover opens after 0.35 s; no pointer-speed check yet |
+| Hover opens the island only when the pointer slows down over it (about 350 ms, under 0.6 px/ms) | M1 | done | checked live 6 Dec on both screens |
 | `openOn: click` opens on click instead of hover | M1 | wip | |
 | Hover closes it after 0.7 s away, unless a question waits or you are typing | M1 | wip | |
 | Esc closes the island and gives the keyboard back to the app before it | M1 | wip | a question stays unanswered; island.rs `key` |
@@ -59,9 +59,9 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Medium line is held in place while pointing at a reminder, a peek or a meeting's Join | M2 | wip | so its buttons are easy to hit |
 | Split pill: a small pill left of the island runs while an agent works and music plays | M1 | done | M7: 36 wide; a running line in the agent's colour, a tick when done; hovering it counts as the island; scene "split" |
 | Minimal "compact" mode: only signs (a mark, the cover, Pip), no words, max 200 wide | M6 | wip | built; not checked live yet (`island.compact`) |
-| Position along the top: left, middle or right (as far as it still opens on screen) | M6 | wip | built; not checked live yet (`island.position`) |
-| Choose the screen (main or a display) | M6 | wip | built; not checked live yet (`island.display`; follows display added or removed) |
-| Multi-monitor and per-monitor DPI placement | M6 | wip | built; not checked live yet |
+| Position along the top: left, middle or right (as far as it still opens on screen) | M6 | done | checked live 6 Dec (Left); `island.position` |
+| Choose the screen (main or a display) | M6 | done | checked live 6 Dec (the second, portrait screen); `island.display`; follows display added or removed |
+| Multi-monitor and per-monitor DPI placement | M6 | done | checked live 6 Dec (two screens, different scales) |
 | See-through slider 0–60 | M1 | wip | `island.seeThrough` |
 | Hello: a dot comes out of the top edge, springs open, the eyes grow from a line, a wobble | M1 | wip | about 1.1 s; island.rs `step` |
 | Goodbye: the eyes close, the island shrinks back into the edge, then the app ends | M1 | done | also a test scene; no test scene yet |
