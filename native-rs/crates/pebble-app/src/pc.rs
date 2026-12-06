@@ -158,6 +158,7 @@ impl App {
         let game = self.store.settings.island.game_mode && fullscreen::fullscreen_near(self.win.hwnd.0 as isize);
         if game != self.pc.game {
             self.pc.game = game;
+            self.island.set_game(game);
             info!("island", "{}", if game { "full screen on the island's screen" } else { "nothing full screen" });
             changed = true;
         }

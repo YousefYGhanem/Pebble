@@ -206,7 +206,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Tab and Enter answer from the keyboard; Esc leaves it waiting | M1 | wip | |
 | Ctrl+Alt+Y allows the newest waiting permission or approves a plan, from any app | M1 | wip | `allowShortcut`; shown on the button; handler checked live (WM_HOTKEY); the physical key press not yet |
 | Ctrl+Alt+N denies it or keeps it planning, from any app | M1 | wip | `denyShortcut`; questions with choices still need a click; handler checked live (WM_HOTKEY); the physical key press not yet |
-| Pending question while a full-screen game runs: only the thin line shows; answer by pointing at it | M4 | wip | gone again after; the ask card shows instead of the thin line |
+| Pending question while a full-screen game runs: only the thin line shows; answer by pointing at it | M4 | done | M7: the dotted thin line only; pointing at it shows the card, leaving brings the line back; gone again after |
 | Today with your agents on Home: tasks done, time worked, files changed, share of each CLI's week used today | M2 | done | M7: `today.json` from finished tasks and usage; yesterday's until today has something; opens Agents |
 | `pebble notify` shows a message on the island plus a Windows notification | M1 | wip | `--title`, `--kind error` |
 | `pebble ask` waits for your answer and prints it; exit 1 unanswered, 2 when Pebble is off | M1 | wip | `--options Yes,No` |

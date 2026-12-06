@@ -105,6 +105,10 @@ pub struct Island {
     pub mood_override: Option<Mood>,
     /// a test scene plays: no peeks
     pub in_scene: bool,
+    /// a game runs full screen on the island's screen (the app tells)
+    game: bool,
+    /// …and a question waits: only the thin line shows until you point at it
+    game_tuck: bool,
     pub blink_at: f32,
     pub wink: bool,
     // Pip's moods (seconds on the island's clock)
@@ -164,7 +168,7 @@ impl Island {
             settings, theme, pal, sessions: vec![], usage: vec![], history: vec![], open: false, tucked: false, phase: Phase::Hello,
             page: Page::default(), page_id: PageId::Home, day: Day::default(), chat: Default::default(), views: Views::default(), press: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
             rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
-            look_x: Spring::new(0.0), look_y: Spring::new(0.0), split: Spring::new(0.0), kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, blink_at: -10.0, wink: false,
+            look_x: Spring::new(0.0), look_y: Spring::new(0.0), split: Spring::new(0.0), kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, game: false, game_tuck: false, blink_at: -10.0, wink: false,
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
             pip_done: 0, custom_outfits: vec![], day_start_ms: pebble_core::time::now_ms(),
             mouse: None, hover_since: None, left_at: None, focus: None, fields: HashMap::new(), picked: BTreeMap::new(), ask_shown: None, peek: None, dropping: false,
@@ -221,8 +225,18 @@ impl Island {
         modes::rank(&list, self.settings.features.done_seconds, self.now_ms)
     }
 
+    /// A game runs full screen on the island's screen (or stopped).
+    pub fn set_game(&mut self, on: bool) { self.game = on; self.game_line(); }
+
+    /// During a game a waiting question is only the thin line (dotted: needs you); pointing at it shows the card.
+    fn game_line(&mut self) {
+        let want = self.game && !self.open && !self.day.strip && self.mouse.is_none() && self.sessions.iter().any(|s| s.ask.is_some());
+        if want != self.game_tuck { self.game_tuck = want; self.retarget(); }
+    }
+
     pub fn mode(&self) -> Mode {
         if self.phase != Phase::Normal { return Mode::Resting }
+        if self.game_tuck { return Mode::Tucked }
         modes::mode_for(self.tucked, self.open, &self.shown(), self.peek.is_some() || self.line(&[]) != Line::Quiet)
     }
 
@@ -342,6 +356,7 @@ impl Island {
         let was = self.mode();
         if self.day.cover != day.cover { self.album = day.cover.as_ref().and_then(feel::album_colour); }
         self.day = day;
+        self.game_line();
         if self.mode() != was { self.retarget(); }
     }
 
@@ -480,6 +495,7 @@ impl Island {
 
     /// Hover intent and leaving: what waits for a moment.
     fn tick(&mut self, t: f32) {
+        self.game_line();
         let mode = self.mode();
         self.tips(mode);
         if let Some(since) = self.hover_since {
@@ -1350,5 +1366,29 @@ mod tip_tests {
         assert_eq!(next_tip(Mode::Open, PageId::Files, 0, &[]), Some("tuck"));
         assert_eq!(next_tip(Mode::Open, PageId::Home, 0, &seen(&["tuck"])), None);
         assert_eq!(next_tip(Mode::Resting, PageId::Home, 0, &[]), None);
+    }
+}
+
+#[cfg(test)]
+mod game_tests {
+    use super::*;
+
+    #[test]
+    fn a_question_during_a_game_is_the_thin_line_until_pointed_at() {
+        let theme = pebble_core::theme::built_in("default").unwrap();
+        let mut i = Island::new(Default::default(), theme, 600.0);
+        let ask = Session { id: "a".into(), status: Status::Question, ask: Some(pebble_state::Ask::Plan { input: Default::default(), plan: "p".into() }), ..Default::default() };
+        i.set_state(vec![ask], vec![], vec![], 0);
+        i.settle();
+        assert_eq!(i.mode(), Mode::Ask);
+        i.set_game(true);
+        assert_eq!(i.mode(), Mode::Tucked);
+        i.mouse_move(Some((300.0, 4.0)));
+        i.step(0.016, 20.0, 0);
+        assert_eq!(i.mode(), Mode::Ask);
+        i.set_game(false);
+        i.mouse_move(None);
+        i.step(0.016, 21.0, 0);
+        assert_eq!(i.mode(), Mode::Ask);
     }
 }
