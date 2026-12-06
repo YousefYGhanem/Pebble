@@ -38,6 +38,8 @@ struct Inner {
     st: State,
     hits: Vec<Hit>,
     focus: Option<u64>,
+    /// the keyboard was used since the last click: focus rings show (like CSS :focus-visible)
+    keys: bool,
     mouse: Option<(f32, f32)>,
     scroll: f32,
     content_h: f32,
@@ -192,7 +194,7 @@ pub fn shot(view: View, tab: Tab, w: f32, h: f32, scale: f32, search: &str, open
 impl Inner {
     fn new(kind: Kind, view: View, tab: Tab, on_act: Box<dyn Fn(Act)>) -> Result<Inner> {
         Ok(Inner {
-            hwnd: HWND::default(), gfx: Rc::new(Gfx::new()?), surface: None, scale: 1.0, view, tab, st: State::default(), hits: vec![], focus: None,
+            hwnd: HWND::default(), gfx: Rc::new(Gfx::new()?), surface: None, scale: 1.0, view, tab, st: State::default(), hits: vec![], focus: None, keys: false,
             mouse: None, scroll: 0.0, content_h: 0.0, go: None, found: None, clearing: None, models_asked: None, t0: Instant::now(),
             on_act, a11y: None, tree: vec![], kind, step: 0, tried: vec![], paused: false, born: Instant::now(), still: false,
         })
@@ -267,7 +269,7 @@ impl Inner {
         {
             let mut ui = Ui::new(c, &pal, &mut self.hits, &mut self.st, 12.0, NAV - 24.0, 18.0);
             ui.mouse = self.mouse;
-            ui.focus = self.focus;
+            ui.focus = self.focus.filter(|_| self.keys);
             ui.caret_on = caret_on;
             let bh = ui.text("Pebble Native", &pal.font(1.15).semibold(), ui.x + 10.0, ui.y, 200.0, pal.text)?;
             ui.text(&version, &pal.font(0.85), ui.x + 10.0, ui.y + bh + 1.0, 200.0, pal.muted)?;
@@ -299,7 +301,7 @@ impl Inner {
         let (rows, end) = c.layer(&clip, 1.0, |c| -> Result<(Vec<(String, f32, f32)>, f32)> {
             let mut ui = Ui::new(c, &pal, hits, st, mx, mw, 28.0 - scroll);
             ui.mouse = self.mouse;
-            ui.focus = self.focus;
+            ui.focus = self.focus.filter(|_| self.keys);
             ui.caret_on = caret_on;
             ui.found = found.filter(|f| f.1 > 0.0);
             if searching {
@@ -348,7 +350,7 @@ impl Inner {
         let (kind, scroll) = (self.kind, self.scroll);
         let mut ui = Ui::new(c, &pal, &mut self.hits, &mut self.st, 32.0, w - 64.0, 28.0 - scroll);
         ui.mouse = self.mouse;
-        ui.focus = self.focus;
+        ui.focus = self.focus.filter(|_| self.keys);
         ui.caret_on = (self.t0.elapsed().as_millis() / 530).is_multiple_of(2);
         match kind {
             Kind::Welcome => tour::welcome(&mut ui, &self.view, self.step, &self.tried, secs, self.paused, self.still, w, h)?,
@@ -669,6 +671,7 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
         }
         WM_MOUSELEAVE => { i.mouse = None; i.redraw(); LRESULT(0) }
         WM_LBUTTONDOWN => {
+            i.keys = false;
             unsafe { let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(hwnd)); }
             let (x, y) = at(lp, i.scale);
             match i.hit_at(x, y) {
@@ -687,6 +690,7 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
         }
         WM_MOUSEWHEEL => { let d = (wp.0 >> 16) as i16 as f32 / 120.0; i.scroll_by(-d * 56.0); LRESULT(0) }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
+            i.keys = true;
             if i.key(wp.0 as u16, msg, wp, lp) { LRESULT(0) } else { drop(i); unsafe { DefWindowProcW(hwnd, msg, wp, lp) } }
         }
         WM_CHAR | WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION | WM_IME_ENDCOMPOSITION => {
