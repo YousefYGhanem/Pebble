@@ -692,19 +692,19 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| UI Automation tree for the island and every window (accesskit) | M7 | todo | names match today's |
+| UI Automation tree for the island and every window (accesskit) | M7 | wip | checked with UI Automation 6 Dec (tabs, buttons, sliders, line, ask card, announcements); text nodes fixed (were blank) |
 | Screen reader says "{project} is done" and "stopped with an error" (polite) | M7 | wip | built (M7 audit); not checked live yet |
 | Screen reader announces "{project} needs you: {text}" (alert) | M7 | wip | built (M7 audit); not checked live yet |
 | Island is a labelled region ("Pebble island") | M7 | wip | built (M7 audit); not checked live yet |
 | Keyboard only: Tab order, focus rings, arrow keys on the page row, Esc closes | M7 | wip | built (M7 audit); not checked live yet |
 | Allow and Deny buttons expose their keyboard shortcuts | M7 | wip | built (M7 audit); not checked live yet |
-| Toggle buttons expose pressed state (Wi-Fi, Bluetooth, mixer mute, filters) | M7 | todo | |
-| Sliders (volume, song position) have names and values | M7 | todo | |
+| Toggle buttons expose pressed state (Wi-Fi, Bluetooth, mixer mute, filters) | M7 | done | read through UI Automation 6 Dec |
+| Sliders (volume, song position) have names and values | M7 | done | read through UI Automation: Volume 42%, Song position 1:39 |
 | Welcome tour headings take focus on each step; dots have a "Step n of N" label | M7 | wip | built (M7 audit); not checked live yet |
-| Page row shows a "needs attention" label | M7 | todo | |
+| Page row shows a "needs attention" label | M7 | wip | built (pages.rs badges); not read live yet |
 | Reduced motion respected everywhere (Windows setting or Settings) | M1 | wip | built (M7 audit); not checked live yet |
 | High contrast themes follow Windows | M7 | wip | built (M7 audit); not checked live yet |
-| Narrator pass on island and Settings | M7 | todo | |
+| Narrator pass on island and Settings | M7 | wip | UI Automation pass done on the island; a listen with Narrator itself and Settings left |
 
 ---
 
@@ -715,7 +715,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Program under 15 MB (Piper voices are an optional download) | M7 | wip | built (M7 audit); not checked live yet — was: CI checks |
 | Memory under 80 MB at rest with the island, hub and connectors running | M7 | done | measured 6 Dec: 74 MB private, 56 MB working set (Electron 0.5.3: 239 / 557 MB, 8 processes) |
 | Memory under 150 MB with Settings open | M7 | done | measured 6 Dec: 85 MB private |
-| CPU at rest: none (frames only when something moves) | M7 | wip | frames only when something moves; measured 0.9% of one core at rest (Pip's blinks every 2-6 s, the 0.4 s and 1 s polls). Electron 0.5.3: 1.5% |
+| CPU at rest: none (frames only when something moves) | M7 | wip | frames only when something moves; at 60 fps: 1.15% of one core at rest (blinks at 30 fps), 0.47% tucked; the tucked cost is still to find. Electron 0.5.3: 1.5% |
 | First frame under 150 ms | M7 | done | CI "Startup budget" step: best 48-60 ms; ~270 ms on this PC (RivaTuner hooks D2D). Electron 0.5.3: first window ~1.3 s here |
 | Frame rate capped at 60 | M1 | wip | 16 ms timer |
 | Island uses the software Direct2D target | M0 | wip | built (M7 audit); not checked live yet — was: avoids the 200 ms device start |
