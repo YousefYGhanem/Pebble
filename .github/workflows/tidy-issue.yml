@@ -1,0 +1,64 @@
+# Report a problem (both apps) opens a "bug" issue from the form. GitHub's AI then writes its title and fixes the spelling
+# of "What happened"; the person's own words stay under it in "Original". Any doubt (no answer, odd answer): left as is.
+name: Tidy new bug reports
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+  models: read
+
+jobs:
+  tidy:
+    if: contains(github.event.issue.labels.*.name, 'bug')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # the issue's text is read from the event inside the script, never put into a shell command
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const PROMPT = `You tidy bug reports for Pebble, a Windows app. Reply with JSON only, no other words: {"title": "...", "text": "..."}.
+            title: a short, specific issue title in English that says what goes wrong (at most 70 characters, no period at the end, no "Bug:" or kind prefix).
+            text: the user's description with spelling, grammar, capital letters and punctuation fixed, in the language it was written in. Keep its meaning, every detail, its line breaks, and any file paths, error messages, numbers and code exactly as written. Add nothing and leave nothing out.`.replace(/^ +/gm, '')
+            const issue = context.payload.issue
+            const body = issue.body ?? ''
+            // the form's "What happened" section: from its heading to the next one
+            const m = body.match(/(### What happened\s*\n)([\s\S]*?)(?=\n### |$)/)
+            const text = m?.[2].trim() ?? ''
+            if (!text || text === '_No response_') return core.info('no description to tidy')
+
+            let answer = ''
+            try {
+              const r = await fetch('https://models.github.ai/inference/chat/completions', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, 'Content-Type': 'application/json', Accept: 'application/vnd.github+json' },
+                body: JSON.stringify({ model: 'openai/gpt-4.1-mini', temperature: 0.2, messages: [{ role: 'system', content: PROMPT }, { role: 'user', content: text }] }),
+                signal: AbortSignal.timeout(60000)
+              })
+              if (!r.ok) return core.warning(`GitHub Models: ${r.status} ${(await r.text()).slice(0, 300)}`)
+              answer = (await r.json()).choices?.[0]?.message?.content ?? ''
+            } catch (err) { return core.warning(`GitHub Models: ${err.message}`) }
+
+            // the same checks as the apps used: a one-line title, a fixed text still about as long as the original
+            let j
+            try { j = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)) } catch { return core.warning('the answer was not JSON') }
+            const title = typeof j.title === 'string' ? j.title.trim().replace(/^["']+|["'.]+$/g, '').trim() : ''
+            const fixed = typeof j.text === 'string' ? j.text.trim() : ''
+            const n = text.length
+            const okTitle = title && !title.includes('\n') && title.length <= 90
+            const okText = fixed && fixed.length >= n * 0.6 && fixed.length <= n * 1.6 + 20
+            if (!okTitle || !okText) return core.warning(`left as is (title ok: ${!!okTitle}, text ok: ${!!okText})`)
+
+            // keeps the kind the app put first ("Crash: ...")
+            const prefix = issue.title.match(/^(Crash|Slow or stutters|Doesn't work|Problem): /)?.[0] ?? ''
+            const update = { owner: context.repo.owner, repo: context.repo.repo, issue_number: issue.number, title: prefix + title }
+            if (fixed !== text) {
+              const original = `\n\n<details><summary>Original</summary>\n\n${text}\n\n</details>\n`
+              update.body = body.slice(0, m.index) + m[1] + fixed + original + body.slice(m.index + m[0].length)
+            }
+            await github.rest.issues.update(update)
+            core.info(`tidied #${issue.number}`)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
