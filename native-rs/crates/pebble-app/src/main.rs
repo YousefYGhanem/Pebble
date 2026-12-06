@@ -24,6 +24,7 @@ mod icon;
 mod instance;
 mod pc;
 mod pip;
+mod frames;
 mod scenes;
 mod screens;
 mod phone;
@@ -51,7 +52,6 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Result, w};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const T_ANIM: usize = 1;
 const T_BLINK: usize = 2;
 /// a turn's timer shows seconds: a frame each second
 const T_TICK: usize = 3;
@@ -186,7 +186,7 @@ impl App {
         if !self.anim {
             self.anim = true;
             self.last = self.now();
-            unsafe { SetTimer(Some(self.win.hwnd), T_ANIM, 16, None); }
+            frames::start(self.win.hwnd);
         }
     }
 
@@ -319,12 +319,13 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         WM_DESTROY => { tray::remove(hwnd); unsafe { PostQuitMessage(0) }; return LRESULT(0) }
         _ => {}
     }
+    if msg == frames::WM_FRAME { frames::taken(); }
     let handled = APP.with(|cell| {
         let Ok(mut slot) = cell.try_borrow_mut() else { return false };
         let Some(app) = slot.as_mut() else { return false };
         let now = app.now();
         match msg {
-            WM_TIMER if wp.0 == T_ANIM => {
+            frames::WM_FRAME => {
                 let dt = (now - app.last).min(0.05);
                 app.last = now;
                 app.island.day.level = day::level();
@@ -333,7 +334,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 app.present();
                 if !app.island.animating(now) {
                     app.anim = false;
-                    unsafe { let _ = KillTimer(Some(hwnd), T_ANIM); }
+                    frames::stop();
                     app.a11y.update(&app.island.a11y(), app.island.a11y_focus(), app.scale); // where things came to rest
                 }
             }

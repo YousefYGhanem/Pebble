@@ -176,7 +176,7 @@ fn home(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Session])
     let busy: Vec<&Session> = sessions.iter().filter(|s| matches!(s.status, Status::Running | Status::Question)).collect();
     if let Some(b) = busy.first() {
         let h = value(ui, &t("i.home.working", &[("n", &busy.len().to_string())]), vx, vy, false)?;
-        line(ui, &format!("{} · {}", b.project, words::detail_text(&b.detail)), vx, vy + h + 2.0)?;
+        line(ui, &format!("{} · {}", b.project, words::one_line(&words::detail_text(&b.detail))), vx, vy + h + 2.0)?;
     } else if let Some(s) = sessions.first() {
         let h = value(ui, &t("i.home.allDone", &[]), vx, vy, false)?;
         line(ui, &s.project, vx, vy + h + 2.0)?;

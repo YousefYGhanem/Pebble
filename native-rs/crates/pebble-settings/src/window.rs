@@ -125,7 +125,7 @@ impl Window {
             }
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Rc::into_raw(rc.clone()) as isize);
             // Pip and the demo move: a faster tick
-            SetTimer(Some(hwnd), T_TICK, if kind == Kind::Settings { 500 } else { 40 }, None);
+            SetTimer(Some(hwnd), T_TICK, if kind == Kind::Settings { 500 } else { 15 }, None); // 15: every 15.6 ms system tick (40 fired every third, ~21 fps)
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = SetForegroundWindow(hwnd);
         }

@@ -26,6 +26,8 @@ use windows::core::Result;
 
 /// Room around the biggest island: the shadow and jelly overshoot.
 const MARGIN: f32 = 72.0;
+/// How far a kick wobbles the island and Pip (spring.ts `jelly` default: 6 %).
+const JELLY: f32 = 0.06;
 pub const WINDOW_HEIGHT: f32 = 480.0;
 pub fn window_width(s: &Settings) -> f32 { (s.island.open_width.max(s.island.ask_width).max(s.island.width)) as f32 + 2.0 * MARGIN }
 
@@ -575,7 +577,7 @@ impl Island {
     /// The island's box in window app px, with the jelly's squash.
     pub fn bounds(&self) -> Box {
         let v = self.rect.value();
-        let k = self.kick_at.map_or(0.0, |at| jelly(self.t - at, 1.0));
+        let k = self.kick_at.map_or(0.0, |at| jelly(self.t - at, JELLY));
         let (w, h) = (v.w * (1.0 + k), (v.h * (1.0 - k * 0.6)).max(0.0));
         Box { x: self.window_w / 2.0 - w / 2.0, y: self.top.value, w, h, r: v.r }
     }
@@ -903,7 +905,7 @@ impl Island {
         island.role = Role::Region; // a labelled region: "Pebble island" (it still opens and closes by being pressed)
         let mut kids = vec![Item::new(A11Y_PIP, Role::Image, &self.settings.pip.name, frame)];
         if self.mode() == Mode::Medium && let Some(top) = self.shown().first().filter(|s| s.status != Status::Ready) {
-            kids.push(Item::new(A11Y_LINE, Role::Label, &format!("{} · {}", top.project, words::detail_text(&top.detail)), frame));
+            kids.push(Item::new(A11Y_LINE, Role::Label, &format!("{} · {}", top.project, words::one_line(&words::detail_text(&top.detail))), frame));
         }
         for (i, h) in self.hits.iter().enumerate() {
             let mut item = Item::new(A11Y_CONTROLS + i as u64, h.role, &h.label, h.frame);
@@ -1023,7 +1025,7 @@ impl Island {
         let (px, py) = (window_w / 2.0 + self.eye_dx.value * (b.w / target.w.max(1.0)), b.y + self.eye_y.value.min(b.h / 2.0) + if hat { size * 0.22 } else { 0.0 });
         let bt = (self.t - self.blink_at) / 0.14;
         let blink = (0.0..1.0).contains(&bt) && matches!(mood, Mood::Idle | Mood::Curious | Mood::Focused);
-        let squash = self.kick_at.map_or(0.0, |at| jelly(self.t - at, 1.0)) * 1.6;
+        let squash = self.kick_at.map_or(0.0, |at| jelly(self.t - at, JELLY)) * 1.6;
         let pip_t = if self.reduced() { 0.0 } else { self.t };
         let (look_x, look_y, wink) = (self.look_x.value / 100.0, self.look_y.value / 100.0, self.wink);
         let ring = self.day.focus.as_ref().filter(|f| !f.on_break);
@@ -1267,7 +1269,7 @@ impl Island {
         if self.settings.island.compact == "minimal" { return Ok(()) } // the small island keeps its signs only
         let count = if shown.len() > 1 { format!("+{}", shown.len() - 1) } else { String::new() };
         let count_t = (!count.is_empty()).then(|| ui.layout(&count, &pal.font(0.85), 80.0)).transpose()?;
-        let detail = if top.detail.is_empty() { words::status(top.status) } else { words::detail_text(&top.detail) };
+        let detail = if top.detail.is_empty() { words::status(top.status) } else { words::one_line(&words::detail_text(&top.detail)) };
         let t = ui.layout(&format!("{} · {}", top.project, detail), &pal.font(1.0), w - 36.0 - 56.0 - count_t.as_ref().map_or(0.0, |c| c.width + 10.0))?;
         ui.c.text(&t, x + 36.0, y + (h - t.height) / 2.0, pal.text);
         if let Some(ct) = count_t { ui.c.text(&ct, x + w - 56.0 - ct.width, y + (h - ct.height) / 2.0, pal.muted); }
