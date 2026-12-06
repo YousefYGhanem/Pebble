@@ -1,7 +1,7 @@
 # Settings → Advanced → Report a problem fills this in through the link's query (one parameter per field id).
 name: Report a problem
 description: A crash, stutter, or something in Pebble that doesn't work
-labels: [bug]
+labels: [bug, electron]
 body:
   - type: textarea
     id: what

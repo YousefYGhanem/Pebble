@@ -34,3 +34,20 @@ test('only well-formed reports reach main', () => {
   expect(validSettingsAction({ do: 'report', kind: 'crash', text: 'x'.repeat(2001), diagnostics: true, log: true })).toBe(false)
   expect(validSettingsAction({ do: 'open', what: 'bug' })).toBe(false)
 })
+
+test("Pip's title and spelling fixes are used only when they look right", async () => {
+  const { parseTidy } = await import('../app/main/report')
+  const text = 'the iland dissapears when i open musik'
+  expect(parseTidy('Sure! {"title": "Island disappears when opening Music.", "text": "The island disappears when I open Music."}', text))
+    .toEqual({ title: 'Island disappears when opening Music', text: 'The island disappears when I open Music.' })
+  // not JSON, a rewrite far longer than yours, a title over two lines: yours stays
+  expect(parseTidy('I cannot help with that', text)).toEqual({ text })
+  expect(parseTidy(JSON.stringify({ title: 'x', text: 'word '.repeat(80) }), text).text).toBe(text)
+  expect(parseTidy(JSON.stringify({ title: 'one\ntwo', text }), text).title).toBeUndefined()
+})
+
+test("the AI's title becomes the issue's title, after the kind", () => {
+  const f = fields(problemUrl({ ...base, title: 'Island disappears when opening Music' }))
+  expect(f.title).toBe('Crash: Island disappears when opening Music')
+  expect(f.template).toBe('problem.yml')
+})

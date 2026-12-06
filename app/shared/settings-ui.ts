@@ -45,6 +45,8 @@ export interface SettingsView {
   update: { state: string; version?: string; percent?: number; error?: string }
   /** Settings → Advanced → Diagnostics */
   diagnostics?: { name: string; ok: boolean; detail?: string }[] | 'running'
+  /** Report a problem: Pip's free AI is writing the title */
+  reporting?: boolean
   /** the last thing that could not be saved, in words */
   error?: string
 }

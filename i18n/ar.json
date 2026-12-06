@@ -791,7 +791,7 @@
   "general.denyShortcut": "رفض طلب الوكيل (أو إبقاؤه يخطط)",
   "m.tray.report": "الإبلاغ عن مشكلة…",
   "report.title": "الإبلاغ عن مشكلة",
-  "report.hint": "يفتح بلاغًا معبّأً على GitHub، وتراجعه هناك قبل الإرسال",
+  "report.hint": "يكتب Pip عنوانه ويصحّح الإملاء بالذكاء الاصطناعي المجاني، ثم يُفتح على GitHub لتراجعه قبل الإرسال",
   "report.kind": "نوع المشكلة",
   "report.crash": "توقّف مفاجئ",
   "report.slow": "بطء أو تقطّع",
@@ -804,5 +804,6 @@
   "report.log": "إرفاق السجل الأخير",
   "report.logHint": "آخر 60 سطرًا من سجل Pebble، ولا يحتوي أي مفاتيح أو رموز",
   "report.github": "يتطلب حسابًا مجانيًا على GitHub",
-  "report.open": "فتح في GitHub…"
+  "report.open": "فتح في GitHub…",
+  "report.tidying": "جارٍ كتابة العنوان…"
 }

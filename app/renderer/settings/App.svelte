@@ -655,7 +655,7 @@
           <label class="row"><span>{t('report.diagnostics')}<small>{t('report.diagnosticsHint')}</small></span><input type="checkbox" class="switch" bind:checked={problem.diagnostics} /></label>
           <label class="row"><span>{t('report.log')}<small>{t('report.logHint')}</small></span><input type="checkbox" class="switch" bind:checked={problem.log} /></label>
           <div class="row"><span class="muted">{t('report.github')}</span>
-            <button class="go" disabled={!problem.text.trim() || v.diagnostics === 'running'} onclick={() => act({ do: 'report', ...problem })}>{t(v.diagnostics === 'running' && problem.diagnostics ? 'diag.running' : 'report.open')}</button></div>
+            <button class="go" disabled={!problem.text.trim() || v.diagnostics === 'running' || v.reporting} onclick={() => act({ do: 'report', ...problem })}>{t(v.reporting ? 'report.tidying' : v.diagnostics === 'running' && problem.diagnostics ? 'diag.running' : 'report.open')}</button></div>
         </section>
         <section class="actions">
           <button onclick={() => act({ do: 'open', what: 'settings' })}>{t('advanced.settings')}</button>

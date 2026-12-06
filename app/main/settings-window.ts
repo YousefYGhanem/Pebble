@@ -5,7 +5,7 @@ import { validSettingsAction, type SettingsAction, type SettingsView } from '../
 import type { Scene } from '../shared/island'
 import { report, type Check } from './diagnostics'
 import { findValuesAt } from './connectors/pick'
-import { problemUrl, recentLog } from './report'
+import { hideHome, parseTidy, problemUrl, recentLog, TIDY_PROMPT } from './report'
 import { logger } from './log'
 
 const log = logger('settings')
@@ -28,6 +28,8 @@ export interface SettingsDeps {
   playScene(scene: Scene | null): void
   setChatKey(provider: string, key: string): void
   diagnose(): Promise<Check[]>
+  /** one answer from Pip's free AI (Pollinations), whatever chat you chose: Report a problem's title and spelling */
+  freeAi(system: string, text: string): Promise<string>
   /** the chosen chat provider and its models */
   chatModels(): { provider: string; list: Promise<{ id: string; name: string }[]> }
   updates: { check(): void; install(): void }
@@ -45,6 +47,8 @@ export class SettingsWindow {
   private welcome?: BrowserWindow
   private error?: string
   private diagnostics?: Check[] | 'running'
+  /** Report a problem: Pip is writing the title */
+  private reporting = false
   private models?: SettingsView['chatModels']
   private pick?: SettingsView['connectorPick']
   private icon?: string
@@ -104,7 +108,7 @@ export class SettingsWindow {
   push() {
     const open = [this.win, this.welcome].filter(w => w && !w.isDestroyed()) as BrowserWindow[]
     if (!open.length) return
-    const view = { ...this.d.view(), chatModels: this.models, connectorPick: this.pick, diagnostics: this.diagnostics, error: this.error, openTab: this.openTab } satisfies SettingsView
+    const view = { ...this.d.view(), chatModels: this.models, connectorPick: this.pick, diagnostics: this.diagnostics, reporting: this.reporting, error: this.error, openTab: this.openTab } satisfies SettingsView
     // a newly chosen icon shows at once (new windows start with the current one)
     const icon = this.d.icon(), newIcon = icon !== this.icon
     this.icon = icon
@@ -142,8 +146,15 @@ export class SettingsWindow {
             this.push()
             this.diagnostics = await this.d.diagnose().catch(err => [{ name: 'Diagnostics', ok: false, detail: (err as Error).message }])
           }
+          // Pip's free AI writes the title and fixes the spelling; without an answer the report goes as you wrote it
+          this.reporting = true
+          this.push()
+          const text = hideHome(os.homedir())(a.text) // the AI never sees your user folder
+          const answer = await this.d.freeAi(TIDY_PROMPT, text).catch((err: Error) => { log.warn('report: the free AI', err.message); return '' })
+          const tidy = parseTidy(answer, text)
+          this.reporting = false
           void shell.openExternal(problemUrl({
-            kind: a.kind, text: a.text, app: `Pebble ${app.getVersion()}`, windows: `Windows ${os.release()}`, home: os.homedir(),
+            kind: a.kind, text: tidy.text, title: tidy.title, app: `Pebble ${app.getVersion()}`, windows: `Windows ${os.release()}`, home: os.homedir(),
             diagnostics: a.diagnostics && Array.isArray(this.diagnostics) ? report(this.diagnostics) : undefined,
             log: a.log ? recentLog(this.d.paths.log) : undefined
           }))
@@ -176,6 +187,7 @@ export class SettingsWindow {
         case 'welcome.done': this.error = this.d.update({ general: { welcomed: true } }); this.welcome?.close(); break
       }
     } catch (err) {
+      this.reporting = false
       this.error = (err as Error).message
       log.warn(a.do, this.error)
     }
