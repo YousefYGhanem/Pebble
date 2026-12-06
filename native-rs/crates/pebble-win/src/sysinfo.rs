@@ -60,6 +60,17 @@ pub fn high_contrast() -> bool {
         && hc.dwFlags.0 & HCF_HIGHCONTRASTON.0 != 0
 }
 
+/// Windows' "app mode" is dark (Settings → Personalization → Colors); true when it can't be read, as before.
+pub fn apps_dark() -> bool {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::core::w;
+    let mut v = 0u32;
+    let mut n = 4u32;
+    // SAFETY: a DWORD out buffer of the size given
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"), w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut u32 as *mut _), Some(&mut n)) };
+    r != windows::Win32::Foundation::ERROR_SUCCESS || v == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -73,15 +84,4 @@ mod tests {
         assert!(m.total > 0 && m.available <= m.total);
         assert!((0.0..=100.0).contains(&m.used_percent()));
     }
-}
-
-/// Windows' "app mode" is dark (Settings → Personalization → Colors); true when it can't be read, as before.
-pub fn apps_dark() -> bool {
-    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
-    use windows::core::w;
-    let mut v = 0u32;
-    let mut n = 4u32;
-    // SAFETY: a DWORD out buffer of the size given
-    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"), w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut u32 as *mut _), Some(&mut n)) };
-    r != windows::Win32::Foundation::ERROR_SUCCESS || v == 0
 }
