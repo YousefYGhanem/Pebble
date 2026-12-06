@@ -44,6 +44,8 @@ pub struct Sound {
 
 type Job = Box<dyn FnOnce() + Send>;
 
+/// The tools rest (tucked, away, a game, on battery): media and sound are read every 3 s instead of every second.
+pub static RESTING: AtomicBool = AtomicBool::new(false);
 static WANT_PEAK: AtomicBool = AtomicBool::new(false);
 static WANT_MIXER: AtomicBool = AtomicBool::new(false);
 static LEVEL: AtomicU32 = AtomicU32::new(0);
@@ -98,7 +100,8 @@ fn worker(rx: mpsc::Receiver<Job>) {
         let mut ran = false;
         quick = quick.saturating_sub(1);
         // after a control, look again soon: the player takes a moment to report its new state
-        match rx.recv_timeout(Duration::from_millis(if quick > 0 { 150 } else { 1000 })) {
+        let every = if quick > 0 { 150 } else if RESTING.load(Ordering::Relaxed) { 3000 } else { 1000 };
+        match rx.recv_timeout(Duration::from_millis(every)) {
             Ok(job) => { job(); ran = true; quick = 6; while let Ok(j) = rx.try_recv() { j(); } }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,

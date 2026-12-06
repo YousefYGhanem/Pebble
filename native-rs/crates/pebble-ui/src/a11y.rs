@@ -45,8 +45,11 @@ pub fn tree(root: &Item, focus: u64, scale: f32) -> TreeUpdate {
         if item.clickable { n.add_action(Action::Click); n.add_action(Action::Focus); }
         if let Some(on) = item.toggled { n.set_toggled(if on { accesskit::Toggled::True } else { accesskit::Toggled::False }); }
         if let Some(v) = &item.value { n.set_value(v.clone()); }
+        // AccessKit names a text (Label) node from its value: without this, lines and announcements read as blank
+        else if item.role == Role::Label { n.set_value(item.label.clone()); }
         if let Some(l) = item.live { n.set_live(l); }
-        if let Some(k) = &item.shortcut { n.set_keyboard_shortcut(k.clone()); }
+        // accesskit_windows 0.35 doesn't pass the shortcut on to UI Automation: the description (read after the name) does
+        if let Some(k) = &item.shortcut { n.set_keyboard_shortcut(k.clone()); n.set_description(k.clone()); }
         n.set_children(item.children.iter().map(|c| NodeId(c.id)).collect::<Vec<_>>());
         out.push((NodeId(item.id), n));
         for c in &item.children { add(c, scale, out); }

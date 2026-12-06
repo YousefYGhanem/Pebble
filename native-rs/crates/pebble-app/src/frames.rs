@@ -17,6 +17,8 @@ pub const WM_FRAME: u32 = WM_APP + 11;
 const GAP: Duration = Duration::from_nanos(16_666_667);
 
 static RUN: AtomicBool = AtomicBool::new(false);
+/// Only a blink moves: 30 frames a second.
+static SLOW: AtomicBool = AtomicBool::new(false);
 /// A frame message is in the queue: never pile them up when a frame takes long.
 static QUEUED: AtomicBool = AtomicBool::new(false);
 static PUMP: OnceLock<Thread> = OnceLock::new();
@@ -24,9 +26,13 @@ static PUMP: OnceLock<Thread> = OnceLock::new();
 /// Frames start (or keep) coming.
 pub fn start(hwnd: HWND) {
     RUN.store(true, Ordering::Release);
+    SLOW.store(false, Ordering::Relaxed); // something new moves: full rate until the next frame says otherwise
     let bits = hwnd.0 as isize;
     PUMP.get_or_init(|| thread::Builder::new().name("frames".into()).spawn(move || pump(bits)).expect("frame thread").thread().clone()).unpark();
 }
+
+/// Half the frame rate while only a blink moves.
+pub fn slow(on: bool) { SLOW.store(on, Ordering::Relaxed); }
 
 /// No more frames until the next `start`.
 pub fn stop() { RUN.store(false, Ordering::Release); }
@@ -44,7 +50,7 @@ fn pump(hwnd: isize) {
             next = Instant::now();
         }
         let now = Instant::now();
-        next = (next + GAP).max(now); // a late frame doesn't make the next ones rush
+        next = (next + if SLOW.load(Ordering::Relaxed) { GAP * 2 } else { GAP }).max(now); // a late frame doesn't make the next ones rush
         let wait = next - now;
         match &timer {
             Some(t) => unsafe {

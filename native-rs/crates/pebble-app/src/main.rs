@@ -332,6 +332,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 app.island.step(dt, now, pebble_core::time::now_ms());
                 app.effects();
                 app.present();
+                frames::slow(!app.island.moving(now));
                 if !app.island.animating(now) {
                     app.anim = false;
                     frames::stop();

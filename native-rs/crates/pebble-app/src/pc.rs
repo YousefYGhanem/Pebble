@@ -192,6 +192,7 @@ impl App {
             self.pc.rest = level;
             self.pc.paused.store(level != Rest::Awake, Ordering::Relaxed);
             self.connectors_pause(level != Rest::Awake);
+            crate::day::RESTING.store(level != Rest::Awake, Ordering::Relaxed);
             self.chat.set_resting(level != Rest::Awake);
         }
         // the Windows drive: under 8% or 5 GB free, a peek and a toast at most once a day (looked at every 10 minutes)

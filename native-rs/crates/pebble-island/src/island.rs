@@ -526,9 +526,15 @@ impl Island {
     }
 
     /// Something still moves or waits (frames are drawn only then).
-    pub fn animating(&self, t: f32) -> bool {
+    pub fn animating(&self, t: f32) -> bool { self.moving(t) || self.blinking(t) }
+
+    /// Pip is blinking: the only motion at rest (drawn at half the frame rate, it looks the same).
+    pub fn blinking(&self, t: f32) -> bool { t - self.blink_at < 0.16 }
+
+    /// Something other than a blink moves.
+    pub fn moving(&self, t: f32) -> bool {
         let springs = [&self.top, &self.eyes, &self.eye_dx, &self.eye_y, &self.split, &self.look_x, &self.look_y];
-        !self.rect.settled() || springs.iter().any(|s| !s.settled()) || t - self.blink_at < 0.16 || self.kick_at.is_some()
+        !self.rect.settled() || springs.iter().any(|s| !s.settled()) || self.kick_at.is_some()
             || matches!(self.phase, Phase::Hello | Phase::Bye) || self.hover_since.is_some() || self.left_at.is_some() || self.peek.is_some()
             || (!self.reduced() && matches!(self.mood(), Mood::Dizzy | Mood::Dancing))
             || self.slide.is_some_and(|(at, _)| t - at < 0.24)
@@ -904,7 +910,8 @@ impl Island {
         let mut island = Item::button(A11Y_ISLAND, &t("i.island.name", &[]), frame);
         island.role = Role::Region; // a labelled region: "Pebble island" (it still opens and closes by being pressed)
         let mut kids = vec![Item::new(A11Y_PIP, Role::Image, &self.settings.pip.name, frame)];
-        if self.mode() == Mode::Medium && let Some(top) = self.shown().first().filter(|s| s.status != Status::Ready) {
+        // the line, or the question on the ask card (its buttons alone don't say what is asked)
+        if matches!(self.mode(), Mode::Medium | Mode::Ask) && let Some(top) = self.shown().first().filter(|s| s.status != Status::Ready) {
             kids.push(Item::new(A11Y_LINE, Role::Label, &format!("{} · {}", top.project, words::one_line(&words::detail_text(&top.detail))), frame));
         }
         for (i, h) in self.hits.iter().enumerate() {
