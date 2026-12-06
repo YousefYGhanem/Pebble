@@ -599,7 +599,6 @@ version = "0.6.0"
 dependencies = [
  "pebble-core",
  "regex",
- "serde_json",
  "tempfile",
  "windows 0.101.0",
 ]
