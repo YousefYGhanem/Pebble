@@ -43,7 +43,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | `openOn: click` opens on click instead of hover | M1 | wip | |
 | Hover closes it after 0.7 s away, unless a question waits or you are typing | M1 | wip | |
 | Esc closes the island and gives the keyboard back to the app before it | M1 | wip | a question stays unanswered; island.rs `key` |
-| Ctrl+Alt+P opens or closes it with the keyboard inside (first button or tab takes focus) | M1 | wip | `toggleShortcut` |
+| Ctrl+Alt+P opens or closes it with the keyboard inside (first button or tab takes focus) | M1 | wip | `toggleShortcut`; review 6 Dec: the first target was never focused, fixed (island `focus_first`), not checked live |
 | Clicks in the first 0.6 s of an ask card are ignored | M1 | wip | it grows under the mouse |
 | Clicking right on Pip pokes him and never opens or closes the island | M1 | wip | |
 | Game strip, drop, reminder, peek, timer, music, agent, live activity, focus: the medium line shows one by priority | M1 | wip | order: strip, drop, reminder, peek, timer (when no agent busy), music, agent, activity, focus; only peek and agent so far; no strip, drop, reminder, timer, music, activity, focus |
@@ -713,10 +713,10 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
 | Program under 15 MB (Piper voices are an optional download) | M7 | wip | built (M7 audit); not checked live yet — was: CI checks |
-| Memory under 80 MB at rest with the island, hub and connectors running | M7 | todo | |
-| Memory under 150 MB with Settings open | M7 | todo | |
-| CPU at rest: none (frames only when something moves) | M7 | todo | |
-| First frame under 150 ms | M7 | todo | prototype: 84 ms |
+| Memory under 80 MB at rest with the island, hub and connectors running | M7 | done | measured 6 Dec: 74 MB private, 56 MB working set (Electron 0.5.3: 239 / 557 MB, 8 processes) |
+| Memory under 150 MB with Settings open | M7 | done | measured 6 Dec: 85 MB private |
+| CPU at rest: none (frames only when something moves) | M7 | wip | frames only when something moves; measured 0.9% of one core at rest (Pip's blinks every 2-6 s, the 0.4 s and 1 s polls). Electron 0.5.3: 1.5% |
+| First frame under 150 ms | M7 | done | CI "Startup budget" step: best 48-60 ms; ~270 ms on this PC (RivaTuner hooks D2D). Electron 0.5.3: first window ~1.3 s here |
 | Frame rate capped at 60 | M1 | wip | 16 ms timer |
 | Island uses the software Direct2D target | M0 | wip | built (M7 audit); not checked live yet — was: avoids the 200 ms device start |
 | Startup and size budgets enforced in CI | M7 | done | native-ci.yml: 15 MB, and the first frame under 150 ms (best of 3 starts in a throwaway profile); the tray icon now comes up beside the first frame (it waited ~240 ms on Explorer). On this PC RivaTuner's hooks add ~200 ms to the first Direct2D surface |
