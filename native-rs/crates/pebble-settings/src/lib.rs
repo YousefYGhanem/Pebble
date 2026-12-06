@@ -81,6 +81,8 @@ pub struct View {
     /// Diagnostics: (name, ok or a note, detail), once checked; and whether a check runs
     pub diag: Option<Vec<(String, Option<bool>, String)>>,
     pub diag_running: bool,
+    /// Report a problem: Pip's free AI is writing the title
+    pub reporting: bool,
     /// the chat apps' browser extension: (its folder, the bridge's port)
     pub chat_ext: (String, u16),
     /// test mode: (id, label) of every scene, and the one playing
@@ -94,7 +96,7 @@ impl Default for View {
             settings: Settings::default(), theme: pebble_core::theme::built_in("default").expect("built in"), themes: vec![], version: String::new(),
             error: None, agents: vec![], terminals: vec![], connectors: vec![], chip_widgets: vec![], chat_keys: vec![], chat_models: None,
             voice_engine: String::new(), pick: None, displays: vec![], shortcuts_taken: vec![], pip: PipView::default(), pebble_found: false,
-            imported: false, port_now: 47911, update: ("off".into(), String::new(), 0, String::new()), diag: None, diag_running: false, chat_ext: (String::new(), 47931), scenes: vec![], scene: None,
+            imported: false, port_now: 47911, update: ("off".into(), String::new(), 0, String::new()), diag: None, diag_running: false, reporting: false, chat_ext: (String::new(), 47931), scenes: vec![], scene: None,
         }
     }
 }
