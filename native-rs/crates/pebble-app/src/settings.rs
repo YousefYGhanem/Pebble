@@ -292,7 +292,7 @@ impl App {
                 let diag = with_diag.then(|| self.prefs.diag.as_ref().map(|d| d.iter().map(|(n, ok, detail)| pebble_diag::diag::Line { name: n.clone(), ok: *ok, detail: detail.clone() }).collect::<Vec<_>>()))
                     .flatten().map(|l| pebble_diag::diag::report_text(&l));
                 let log = with_log.then(|| recent_log(&dir.join("logs").join("pebble.log"), 60));
-                // GitHub's AI writes the title and fixes the spelling once it is posted (.github/workflows/tidy-issue.yml)
+                // Pip's free AI writes the title and fixes the spelling once it is posted (.github/workflows/tidy-issue.yml)
                 open_url(&url(kind, &text, diag.as_deref(), log.as_deref(), crate::VERSION));
             }
             Act::InstallUpdate => unsafe {

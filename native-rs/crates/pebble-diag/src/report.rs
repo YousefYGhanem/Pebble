@@ -1,6 +1,6 @@
 // Report a problem: a new issue on GitHub (.github/ISSUE_TEMPLATE/problem-native.yml, labelled bug and rust) filled in
 // through the link. Nothing is posted from the app: the person reads it on GitHub and presses Create there. Once it is
-// posted, .github/workflows/tidy-issue.yml has GitHub's AI write its title and fix the spelling.
+// posted, .github/workflows/tidy-issue.yml has Pip's free AI write its title and fix the spelling.
 use regex::{NoExpand, Regex};
 use std::path::Path;
 
