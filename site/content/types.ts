@@ -125,7 +125,16 @@ export interface Content {
   how: { kicker: string; title: string; steps: { title: string; text: string }[] }
   faq: { kicker: string; title: string; items: { q: string; a: string }[] }
   /** Pebble Native, the experimental native rebuild: its own pre-releases (tags native-v*) */
-  native: { kicker: string; title: string; text: string; badge: string; button: string; missingTitle: string; missing: string[]; note: string; alt: string }
+  native: {
+    kicker: string; title: string; text: string; badge: string; experimental: string; button: string
+    /** the experimental warning, shown above the download */
+    warningTitle: string; warning: string[]
+    /** measured side by side: lower is better; `n`/`e` are Native's and Electron Pebble's numbers, `nl`/`el` as shown */
+    statsTitle: string; statsNote: string; legend: { native: string; electron: string }
+    stats: { label: string; n: number; e: number; nl: string; el: string }[]
+    compareTitle: string; compareHead: [string, string, string]; compare: [string, string, string][]
+    missingTitle: string; missing: string[]; note: string; alt: string
+  }
   cta: { title: string; lead: string }
   footer: { tagline: string; links: Link[]; license: string; notAffiliated: string; pip: string
     /** who made Pebble: a button to their page */

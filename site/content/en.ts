@@ -20,7 +20,7 @@ const en: Content = {
     small: 'Free · Open source (MIT) · Windows 10 and 11',
     worksWith: 'Follows',
     agents: ['Claude Code', 'Codex', 'Gemini CLI', 'Cursor', 'OpenCode', 'Aider', 'DeepSeek Harness', 'Any MCP agent'],
-    news: { badge: 'New in 0.5.3', text: 'Answer your agents from the keyboard', to: 'answer' }
+    news: { badge: 'New', text: 'Pebble Native 0.7 beta: Pebble rebuilt in Rust', to: 'native' }
   },
   demo: {
     label: 'A live demo of the Pebble island following an agent',
@@ -465,17 +465,49 @@ const en: Content = {
       { q: 'Will it slow my PC down?', a: 'Hardly. At rest the island draws no frames. With an agent working it uses about 6% of one CPU core, and about 0.1% while tucked away. When you are away or in a game, what nobody needs pauses.' },
       { q: 'What about my privacy?', a: 'Pebble has no server of its own: no account, no analytics, no tracking. It talks to a service only for a feature you switch on, such as lyrics, weather or the AI you pick for the chat. Keys are encrypted for your Windows account.' },
       { q: 'Why does Windows warn me about the installer?', a: 'The installer is not code-signed yet, so SmartScreen may show "Windows protected your PC" the first time. Choose More info, then Run anyway. The source code is all on GitHub.' },
-      { q: 'Is there a Microsoft Store version?', a: 'Yes, as Pebble Pet. The Store installs it and keeps it up to date; the download from GitHub updates itself. Both get each new version.' }
+      { q: 'Is there a Microsoft Store version?', a: 'Yes, as Pebble Pet. The Store installs it and keeps it up to date; the download from GitHub updates itself. Both get each new version.' },
+      { q: 'Something went wrong. How do I tell you?', a: 'Settings → Advanced → Report a problem (also in the tray menu). Say what happened, add the diagnostics and the recent log if you like, and it opens a filled-in issue on GitHub for you to read and send. Your user folder is written as ~, and once posted, Pip’s free AI gives it a clear title.' },
+      { q: 'What is Pebble Native?', a: 'An experimental rebuild of Pebble in Rust, without Electron: about a quarter of the memory, one process, and a 2.4 MB download. It does everything Pebble does but is still a beta, in English only, from GitHub only. It installs next to Pebble; run one at a time. See Pebble Native above.' }
     ]
   },
   native: {
     kicker: 'Pebble Native',
     title: 'Pebble, rebuilt in native Rust',
-    text: 'An experimental rebuild of Pebble without Electron: one small program that starts in about 0.1 s. The island, Pip and your agents already work, and so does your day: Home with quick controls, music with lyrics, the files shelf, the clipboard, notes and to-dos with reminders, focus rounds with the focus guard, water and stand-up reminders, prayer times and screen time. Pip’s page is here too: chat, instant answers, Look at a window and reading aloud. And now connectors and your PC: weather, calendar, GitHub, live scores, feeds and more as widgets, accessory batteries, quick peeks (Caps Lock, keyboard, sound, network) and a game strip over full-screen games. And now the Settings window with search, the welcome tour, and Pip’s looks, outfits and achievements. And now, in the first beta, everything else: the phone drop, chat apps, Fix in Word, updates from inside the app, Diagnostics and Report a problem, the screen and position of your choice, confetti and hearts. It installs next to Pebble, but run one at a time.',
+    text: 'The same island, Pip and agents, without Electron: one small program written straight against Windows. Everything Pebble does is in it, checked feature by feature, and it runs on a fraction of the memory and power. It is still experimental: try it, tell us what breaks, and keep Pebble for your day.',
     badge: 'Beta',
+    experimental: 'Experimental',
     button: 'Download the beta',
+    warningTitle: 'Before you try it',
+    warning: [
+      'It is experimental: expect rough edges, and things that may change or break between versions.',
+      'It comes from GitHub only, unsigned, so Windows may warn the first time (More info → Run anyway).',
+      'It installs next to Pebble with its own settings. Run one of them at a time.',
+      'English only for now.'
+    ],
+    statsTitle: 'Lighter on your PC',
+    statsNote: 'Measured on the same PC with fresh profiles, Pebble Native 0.7 against Pebble 0.5.3. Lower is better.',
+    legend: { native: 'Pebble Native', electron: 'Pebble' },
+    stats: [
+      { label: 'Memory', n: 75, e: 265, nl: '~75 MB', el: '240–290 MB' },
+      { label: 'Processes', n: 1, e: 8, nl: '1', el: '8' },
+      { label: 'First window', n: 0.6, e: 1.3, nl: '0.6 s', el: '1.3 s' },
+      { label: 'CPU while agents work', n: 0.9, e: 6.5, nl: '0.9%', el: '6.5%' },
+      { label: 'Download', n: 2.4, e: 117, nl: '2.4 MB', el: '117 MB' }
+    ],
+    compareTitle: 'Which one is for you',
+    compareHead: ['', 'Pebble', 'Pebble Native'],
+    compare: [
+      ['Status', 'Stable, for every day', 'Experimental beta'],
+      ['Built with', 'Electron, with a small .NET helper', 'Rust and Windows itself, nothing in between'],
+      ['Features', 'Everything', 'Everything in Pebble 0.5.3, ticked one by one'],
+      ['Motion', 'Smooth', 'A steady 60 fps, at under 1% of a core'],
+      ['Screen readers', 'Basic', 'The island and Settings read out with Narrator'],
+      ['Languages', 'English and Arabic', 'English'],
+      ['Get it from', 'Microsoft Store, winget, GitHub', 'GitHub pre-releases'],
+      ['Updates', 'By itself', 'By itself, from GitHub']
+    ],
     missingTitle: 'Not there yet',
-    missing: ['Arabic and other languages', 'Test mode scenes', 'A check on a real PC (beta)'],
+    missing: ['Arabic and other languages', 'A week of daily use before 1.0'],
     note: 'Pebble stays the app to use every day. Native gets a new pre-release as each part lands.',
     alt: 'Pebble Native’s Agents page: a session working, with its steps, the code it changes and plan usage'
   },
