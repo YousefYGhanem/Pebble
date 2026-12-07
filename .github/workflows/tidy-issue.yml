@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 15
     steps:
       # the issue's text is read from the event inside the script, never put into a shell command
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v9
         with:
           script: |
             const PROMPT = `You tidy bug reports for Pebble, a Windows app. Reply with JSON only, no other words: {"title": "...", "text": "..."}.
