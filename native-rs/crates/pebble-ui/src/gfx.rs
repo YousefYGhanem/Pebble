@@ -352,6 +352,13 @@ impl Canvas<'_> {
         r
     }
 
+    /// Everything drawn until `pop_clip` is cut to the rectangle (a scrolled list). Always pair it with `pop_clip`.
+    pub fn push_clip(&self, x: f32, y: f32, w: f32, h: f32) {
+        unsafe { self.rt.PushAxisAlignedClip(&D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }, D2D1_ANTIALIAS_MODE_ALIASED) };
+    }
+
+    pub fn pop_clip(&self) { unsafe { self.rt.PopAxisAlignedClip() } }
+
     pub fn fill(&self, p: &Path, c: Color) { unsafe { self.rt.FillGeometry(&p.0, self.solid(c), None) } }
 
     pub fn stroke(&self, p: &Path, c: Color, width: f32) { unsafe { self.rt.DrawGeometry(&p.0, self.solid(c), width, None) } }
@@ -362,6 +369,18 @@ impl Canvas<'_> {
             let style = self.gfx.d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES {
                 startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default()
             }, None)?;
+            self.rt.DrawGeometry(&p.0, self.solid(c), width, &style);
+        }
+        Ok(())
+    }
+
+    /// A dashed round-capped line: `dash` and `gap` in px, the pattern moved along by `offset` px (a running line).
+    pub fn stroke_dashed(&self, p: &Path, c: Color, width: f32, dash: f32, gap: f32, offset: f32) -> Result<()> {
+        unsafe {
+            let style = self.gfx.d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES {
+                startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND,
+                dashStyle: D2D1_DASH_STYLE_CUSTOM, dashOffset: offset / width, ..Default::default()
+            }, Some(&[dash / width, gap / width]))?;
             self.rt.DrawGeometry(&p.0, self.solid(c), width, &style);
         }
         Ok(())

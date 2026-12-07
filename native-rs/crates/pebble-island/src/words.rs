@@ -51,6 +51,9 @@ pub fn detail_text(d: &str) -> String {
     d.into()
 }
 
+/// A detail on one line: a multi-line command (a script, a heredoc) would spill out of the small island.
+pub fn one_line(d: &str) -> String { d.split_whitespace().collect::<Vec<_>>().join(" ") }
+
 /// "Control+Alt+Y" reads "Ctrl+Alt+Y" on a button.
 pub fn keys(accel: &str) -> String { accel.replace("Control", "Ctrl").replace("CommandOrControl", "Ctrl") }
 
@@ -72,6 +75,7 @@ mod tests {
         assert_eq!(detail_text("Bash failed"), "Bash failed");
         assert_eq!(detail_text("Done"), "Done");
         assert_eq!(detail_text("a b failed"), "a b failed");
+        assert_eq!(one_line("Bash: p=1\n  s=open(p)\r\nx"), "Bash: p=1 s=open(p) x");
         assert_eq!(keys("Control+Alt+Y"), "Ctrl+Alt+Y");
     }
 }

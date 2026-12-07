@@ -19,20 +19,6 @@ At most 25 fixes. Keep the author's meaning and voice. Answer [] when nothing ne
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fix { pub find: String, pub replace: String, pub reason: String }
 
-/// What the island's Fix in Word card shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WordState {
-    /// "Reading the document in Word..." / asking the AI (`doc` is empty until it is read)
-    Reading { doc: String },
-    /// the fixes found; each can be unticked. Empty: "Nothing to fix. Nice writing!"
-    Fixes { doc: String, fixes: Vec<Fix> },
-    Applying { doc: String },
-    /// how many went in as tracked changes
-    Done { doc: String, applied: usize },
-    /// Word not open, no document, the AI failed...
-    Error { doc: String, message: String },
-}
-
 /// The text cut to `MAX_TEXT` characters.
 pub fn limit(text: &str) -> &str {
     text.char_indices().nth(MAX_TEXT).map_or(text, |(i, _)| &text[..i])

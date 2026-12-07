@@ -44,6 +44,8 @@ pub struct Sound {
 
 type Job = Box<dyn FnOnce() + Send>;
 
+/// The tools rest (tucked, away, a game, on battery): media and sound are read every 3 s instead of every second.
+pub static RESTING: AtomicBool = AtomicBool::new(false);
 static WANT_PEAK: AtomicBool = AtomicBool::new(false);
 static WANT_MIXER: AtomicBool = AtomicBool::new(false);
 static LEVEL: AtomicU32 = AtomicU32::new(0);
@@ -93,22 +95,26 @@ pub fn local() -> Local { Local { tz_min: utc_offset_minutes(now_ms()) } }
 fn worker(rx: mpsc::Receiver<Job>) {
     let mut cpu = sysinfo::Cpu::new();
     let (mut np_was, mut track, mut sound_was, mut mixer_was) = (None, String::new(), None, None);
-    let mut i = 0u64;
+    let (mut i, mut quick) = (0u64, 0u8);
     loop {
         let mut ran = false;
-        match rx.recv_timeout(Duration::from_millis(1000)) {
-            Ok(job) => { job(); ran = true; while let Ok(j) = rx.try_recv() { j(); } }
+        quick = quick.saturating_sub(1);
+        // after a control, look again soon: the player takes a moment to report its new state
+        let every = if quick > 0 { 150 } else if RESTING.load(Ordering::Relaxed) { 3000 } else { 1000 };
+        match rx.recv_timeout(Duration::from_millis(every)) {
+            Ok(job) => { job(); ran = true; quick = 6; while let Ok(j) = rx.try_recv() { j(); } }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
         let np = media::now_playing().unwrap_or_else(|e| { if i == 0 { warn!("media", "{e}"); } None });
         let key = np.as_ref().map(track_key).unwrap_or_default();
+        // the song first: a new cover starts the lyrics lookup, which reads the song
+        if np_was.as_ref() != Some(&np) { np_was = Some(np.clone()); post(Msg::Day(Sys::Media(np))); }
         if key != track {
             track = key.clone();
             let cover = if key.is_empty() { None } else { media::cover().ok().flatten().and_then(|c| Image::decode(&c.bytes, 192).ok()) };
             post(Msg::Day(Sys::Cover(key, cover)));
         }
-        if np_was.as_ref() != Some(&np) { np_was = Some(np.clone()); post(Msg::Day(Sys::Media(np))); }
         if ran || i.is_multiple_of(2) {
             let sp = audio::speakers().ok();
             let rs = radios::radios().unwrap_or_default();
@@ -174,7 +180,16 @@ impl Today {
 
 impl App {
     /// Everything the pages show, from what the services know now.
+    /// Home's "Today with your agents": today's once it has something, yesterday's until then.
+    fn agents_day(&self) -> Option<(bool, pebble_state::today::Day)> {
+        let now = now_ms();
+        let d = pebble_state::today::days_at(&self.agents.days, now, pebble_core::time::utc_offset_minutes(now));
+        let busy = |x: &pebble_state::today::Day| x.tasks > 0 || x.spent.values().any(|s| pebble_state::today::spent_of(s) > 0.0);
+        if busy(&d.today) { Some((true, d.today)) } else { d.yesterday.filter(busy).map(|y| (false, y)) }
+    }
+
     pub fn push_day(&mut self) {
+        if self.scene.is_some() { return }
         crate::phone::set_shelf(&self.today.shelf);
         let s = &self.store.settings;
         let (now, l) = (now_ms(), local());
@@ -214,6 +229,7 @@ impl App {
             glasses: td.well.glasses,
             update: crate::updates::ready(),
             drop: self.phone_view(),
+            agents_day: self.agents_day(),
             undo: td.undo.as_ref().map(|u| u.1.clone()),
             reminder: td.remind.as_ref().map(|(r, sub, _)| match r {
                 Remind::Task(_) => d::Reminder { icon: "task", title: t("m.todoDue", &[]), sub: sub.clone(), yes: t("i.todo.done", &[]), no: t("i.todo.snooze", &[]) },
@@ -289,7 +305,11 @@ impl App {
                 | Do::ChatDictate | Do::ChatSignIn | Do::ChatSay(_) | Do::ChatSetBox(_)
                 | Do::WordCheck | Do::WordTick(_) | Do::WordApply | Do::WordClose) => return self.chat_do(d),
             d @ Do::WidgetOpen(..) => return self.pc_do(d),
-            Do::MediaToggle => td.job(|| { let _ = media::control(media::Command::PlayPause); }),
+            Do::MediaToggle => {
+                // the button flips at once; the player's own report follows within ~150 ms
+                if let Some(n) = td.np.as_mut() { n.status = if n.status == media::Status::Playing { media::Status::Paused } else { media::Status::Playing }; }
+                td.job(|| { let _ = media::control(media::Command::PlayPause); });
+            }
             Do::MediaPrevious => td.job(|| { let _ = media::control(media::Command::Previous); }),
             Do::MediaNext => td.job(|| { let _ = media::control(media::Command::Next); }),
             Do::Seek(ms) => td.job(move || { let _ = media::control(media::Command::Seek { ms }); }),
@@ -319,6 +339,10 @@ impl App {
             }
             Do::RadioList(wifi) => td.job(move || if wifi { radios::open_wifi_list() } else { radios::open_bluetooth_list() }),
             Do::Settings(tab) => self.settings_open(pebble_settings::Tab::from_key(tab)),
+            Do::TipSeen(tip) => {
+                let mut seen = self.store.settings.general.tips_seen.clone();
+                if !seen.iter().any(|s| s == tip) { seen.push(tip.to_string()); self.save(&serde_json::json!({ "general": { "tipsSeen": seen } })); }
+            }
             Do::Update => unsafe { let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(self.win.hwnd), windows::Win32::UI::WindowsAndMessaging::WM_COMMAND, windows::Win32::Foundation::WPARAM(crate::tray::UPDATE), windows::Win32::Foundation::LPARAM(0)); },
             Do::DropStart | Do::DropStop | Do::DropHelp | Do::DropNetwork | Do::DropAllow => {} // phone_do
             Do::ShelfOpen(p) => { if let Err(e) = pebble_shell::open::open(Path::new(&p)) { warn!("shelf", "could not open: {e}"); } }

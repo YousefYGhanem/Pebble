@@ -5,6 +5,7 @@ use crate::agents::{self, Page};
 use crate::day::{Day, Do, PageId, View, Views};
 use crate::pages;
 use crate::modes::{self, Mode};
+use crate::feel::{self, Tone};
 use crate::pip::{self, Mood, PipLook};
 use crate::skins;
 use crate::shape::{self, Box};
@@ -25,6 +26,8 @@ use windows::core::Result;
 
 /// Room around the biggest island: the shadow and jelly overshoot.
 const MARGIN: f32 = 72.0;
+/// How far a kick wobbles the island and Pip (spring.ts `jelly` default: 6 %).
+const JELLY: f32 = 0.06;
 pub const WINDOW_HEIGHT: f32 = 480.0;
 pub fn window_width(s: &Settings) -> f32 { (s.island.open_width.max(s.island.ask_width).max(s.island.width)) as f32 + 2.0 * MARGIN }
 
@@ -32,6 +35,8 @@ pub const A11Y_ROOT: u64 = 1;
 pub const A11Y_ISLAND: u64 = 2;
 const A11Y_PIP: u64 = 3;
 const A11Y_LINE: u64 = 4;
+const A11Y_SAY: u64 = 5;
+const A11Y_ALERT: u64 = 6;
 /// controls get ids from here up, in drawing order
 const A11Y_CONTROLS: u64 = 100;
 
@@ -53,6 +58,8 @@ pub enum Effect {
     Gone,
     /// something a page asks for (play, a note saved, a file opened…)
     Do(Do),
+    /// Pip's voice (pebble_win::sound::play_chirp), when sounds are on
+    Chirp(&'static str),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -92,8 +99,20 @@ pub struct Island {
     eye_y: Spring,
     look_x: Spring,
     look_y: Spring,
+    /// the split pill's width: an agent's own small pill left of the island while music holds the line
+    split: Spring,
     kick_at: Option<f32>,
     kicked_hello: bool,
+    /// when the hello started (island seconds): at start, or again from a test scene
+    hello_at: f32,
+    /// a test scene holds Pip in this mood
+    pub mood_override: Option<Mood>,
+    /// a test scene plays: no peeks
+    pub in_scene: bool,
+    /// a game runs full screen on the island's screen (the app tells)
+    game: bool,
+    /// …and a question waits: only the thin line shows until you point at it
+    game_tuck: bool,
     pub blink_at: f32,
     pub wink: bool,
     // Pip's moods (seconds on the island's clock)
@@ -121,6 +140,8 @@ pub struct Island {
     /// measured last frame: the ask card's or the page's height
     content_h: f32,
     hits: Vec<Hit>,
+    /// the toggle shortcut opened the island: focus its first target once the open island is painted
+    focus_first: bool,
     effects: Vec<Effect>,
     window_w: f32,
     now_ms: i64,
@@ -128,6 +149,22 @@ pub struct Island {
     particles: crate::particles::Particles,
     /// where Pip was drawn last (x, y, size): hearts fly from there
     pip_at: (f32, f32, f32),
+    /// seconds without mouse or keyboard (the app feeds it): Pip falls asleep after `pip.sleepAfterMinutes`
+    idle_s: u64,
+    was_sleepy: bool,
+    /// the pointer's speed (px/ms) at its last move: hover opens only when it is slow
+    speed: f32,
+    last_move: Option<(f32, f32, std::time::Instant)>,
+    /// Windows' "show animations", for motion.mode "system"
+    system_animations: bool,
+    /// the page before this one, where it slid in from, and when it started (island seconds)
+    slide_prev: Option<PageId>,
+    slide: Option<(f32, f32)>,
+    /// what a screen reader is told: polite (done, stopped) and assertive (needs you)
+    say: String,
+    alert: String,
+    /// the cover's colour for the rim while music plays
+    album: Option<pebble_ui::Color>,
 }
 
 impl Island {
@@ -137,11 +174,13 @@ impl Island {
             settings, theme, pal, sessions: vec![], usage: vec![], history: vec![], open: false, tucked: false, phase: Phase::Hello,
             page: Page::default(), page_id: PageId::Home, day: Day::default(), chat: Default::default(), views: Views::default(), press: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
             rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
-            look_x: Spring::new(0.0), look_y: Spring::new(0.0), kick_at: None, kicked_hello: false, blink_at: -10.0, wink: false,
+            look_x: Spring::new(0.0), look_y: Spring::new(0.0), split: Spring::new(0.0), kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, game: false, game_tuck: false, blink_at: -10.0, wink: false,
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
             pip_done: 0, custom_outfits: vec![], day_start_ms: pebble_core::time::now_ms(),
             mouse: None, hover_since: None, left_at: None, focus: None, fields: HashMap::new(), picked: BTreeMap::new(), ask_shown: None, peek: None, dropping: false,
-            content_h: 0.0, hits: vec![], effects: vec![], window_w, now_ms: pebble_core::time::now_ms(), t: 0.0, particles: Default::default(), pip_at: (0.0, 0.0, 0.0),
+            content_h: 0.0, hits: vec![], focus_first: false, effects: vec![], window_w, now_ms: pebble_core::time::now_ms(), t: 0.0, particles: Default::default(), pip_at: (0.0, 0.0, 0.0),
+            idle_s: 0, was_sleepy: false, speed: 0.0, last_move: None, system_animations: feel::system_animations(),
+            slide_prev: None, slide: None, say: String::new(), alert: String::new(), album: None,
         };
         i.retarget();
         i
@@ -157,6 +196,7 @@ impl Island {
             self.eyes = Spring::new(100.0);
             for sp in [&mut self.top, &mut self.eye_dx, &mut self.eye_y] { *sp = Spring::new(sp.target); }
         }
+        self.split = Spring::new(if self.split_status().is_some() { SPLIT_W } else { 0.0 });
     }
 
     pub fn set_theme(&mut self, settings: Settings, theme: Theme) {
@@ -164,10 +204,23 @@ impl Island {
         self.window_w = window_width(&settings); // new sizes (Settings → Island): the app resizes the window to match
         self.settings = settings;
         self.theme = theme;
+        self.refresh_system_motion();
         self.retarget();
     }
 
-    fn reduced(&self) -> bool { self.settings.motion.mode == "reduced" }
+    /// Windows' "show animations" changed (WM_SETTINGCHANGE) or the settings did: read it again.
+    pub fn refresh_system_motion(&mut self) { self.system_animations = feel::system_animations(); }
+
+    /// Seconds without mouse or keyboard (the app feeds it every few seconds): Pip sleeps after `pip.sleepAfterMinutes`
+    /// and is glad when you are back.
+    pub fn set_idle(&mut self, seconds: u64) {
+        self.idle_s = seconds;
+        let now = feel::sleepy(seconds, self.settings.pip.sleep_after_minutes);
+        if self.was_sleepy && !now { self.cheer("hello"); }
+        self.was_sleepy = now;
+    }
+
+    pub fn reduced(&self) -> bool { feel::reduced_for(&self.settings.motion.mode, self.system_animations) }
 
     /// The sessions as the island shows them: stops get their time, then busiest first.
     pub fn shown(&self) -> Vec<Session> {
@@ -178,8 +231,18 @@ impl Island {
         modes::rank(&list, self.settings.features.done_seconds, self.now_ms)
     }
 
+    /// A game runs full screen on the island's screen (or stopped).
+    pub fn set_game(&mut self, on: bool) { self.game = on; self.game_line(); }
+
+    /// During a game a waiting question is only the thin line (dotted: needs you); pointing at it shows the card.
+    fn game_line(&mut self) {
+        let want = self.game && !self.open && !self.day.strip && self.mouse.is_none() && self.sessions.iter().any(|s| s.ask.is_some());
+        if want != self.game_tuck { self.game_tuck = want; self.retarget(); }
+    }
+
     pub fn mode(&self) -> Mode {
         if self.phase != Phase::Normal { return Mode::Resting }
+        if self.game_tuck { return Mode::Tucked }
         modes::mode_for(self.tucked, self.open, &self.shown(), self.peek.is_some() || self.line(&[]) != Line::Quiet)
     }
 
@@ -199,6 +262,14 @@ impl Island {
         Line::Quiet
     }
 
+    /// The agent in the split pill: music holds the one-line island while it works (or just finished).
+    fn split_status(&self) -> Option<Status> {
+        if self.phase != Phase::Normal || !matches!(self.mode(), Mode::Medium | Mode::Resting) { return None }
+        let shown = self.shown();
+        if self.line(&shown) != Line::Music { return None }
+        shown.first().map(|s| s.status).filter(|s| matches!(s, Status::Running | Status::Question | Status::Done))
+    }
+
     /// A connector's live thing (a match, a call, an upload): it takes the one-line island while it lasts.
     fn activity(&self) -> Option<&crate::widgets::Widget> { self.day.widgets.iter().find(|w| w.kind == crate::widgets::Kind::Activity) }
 
@@ -212,17 +283,23 @@ impl Island {
     }
 
     /// Chips left and right of Pip on the resting island ("time", "cpu", "ram", "prayer", "battery", a widget).
-    fn chips(&self) -> [Option<String>; 2] {
+    fn chips(&self) -> [Option<(String, Tone)>; 2] {
         let c = &self.settings.island.chips;
         [&c.left, &c.right].map(|k| match k.as_str() {
+            "battery" => self.day.battery.map(|(level, charging)| (format!("{}{level}%", if charging { "⚡" } else { "" }), feel::battery_tone(level, charging))),
+            k => self.chip_text(k).map(|t| (t, Tone::Plain)),
+        })
+    }
+
+    fn chip_text(&self, k: &str) -> Option<String> {
+        match k {
             "time" => Some(pebble_core::time::clock_time(self.now_ms).trim_end_matches(" AM").trim_end_matches(" PM").to_string()),
             "cpu" => Some(format!("{}% {}", self.day.cpu, t("i.home.cpuChip", &[]))),
             "ram" => Some(format!("{}% {}", self.day.ram, t("i.home.ramChip", &[]))),
             "prayer" => self.day.prayer.as_ref().map(|(n, at)| format!("{} {}", t(&format!("prayer.{n}"), &[]), pebble_core::time::clock_time(*at))),
-            "battery" => self.day.battery.map(|(level, charging)| format!("{}{level}%", if charging { "⚡" } else { "" })),
             k if k.starts_with("widget:") => self.day.widgets.iter().find(|w| w.chip_key() == k).map(|w| w.text.clone()),
             _ => None,
-        })
+        }
     }
 
     fn target(&self) -> Rect {
@@ -263,10 +340,11 @@ impl Island {
             if s.status == Status::Error { self.stopped_since.entry(s.id.clone()).or_insert(now_ms); } else { self.stopped_since.remove(&s.id); }
             let before = self.last_status.get(&s.id).copied();
             if s.status == Status::Done && before.is_some_and(|b| b != Status::Done) {
-                self.cheer();
+                self.cheer("done");
                 if s.started_at.is_some_and(|at| now_ms - at > 120_000) { self.confetti(); } // a long task
             }
-            if s.ask.is_some() && before != Some(Status::Question) { self.kick(); }
+            if s.ask.is_some() && before != Some(Status::Question) { self.kick(); self.effects.push(Effect::Chirp("question")); }
+            match feel::announcement(s, before) { Some((text, true)) => self.alert = text, Some((text, false)) => self.say = text, None => {} }
         }
         self.last_status = sessions.iter().map(|s| (s.id.clone(), s.status)).collect();
         // a question answered elsewhere: its picks go
@@ -282,7 +360,9 @@ impl Island {
     /// The day's pages changed (media, shelf, notes…).
     pub fn set_day(&mut self, day: Day) {
         let was = self.mode();
+        if self.day.cover != day.cover { self.album = day.cover.as_ref().and_then(feel::album_colour); }
         self.day = day;
+        self.game_line();
         if self.mode() != was { self.retarget(); }
     }
 
@@ -312,15 +392,17 @@ impl Island {
     }
 
     fn page_for_open(&self) -> PageId {
-        if self.sessions.iter().any(|s| matches!(s.status, Status::Running | Status::Question)) { return PageId::Agents }
+        // working, asking, or done/stopped and not looked at yet (as Electron)
+        if self.sessions.iter().any(|s| matches!(s.status, Status::Running | Status::Question) || matches!(s.status, Status::Done | Status::Error) && s.seen_at.is_none()) { return PageId::Agents }
         if self.day.music_on && self.day.media.as_ref().is_some_and(|m| m.playing) { return PageId::Music }
+        if self.activity().is_some() { return PageId::Widgets }
         if self.day.focus.is_some() { return PageId::Focus }
         PageId::Home
     }
 
     pub fn toggle(&mut self) {
         if self.tucked { self.tucked = false; self.open_now() } else if self.open { self.open = false } else { self.open_now() }
-        if !self.open { self.focus_field(None); self.effects.push(Effect::Release); }
+        if !self.open { self.focus_field(None); self.focus_first = false; self.effects.push(Effect::Release); }
         self.retarget();
     }
 
@@ -335,27 +417,35 @@ impl Island {
     }
 
     /// A usage limit is near: Pip looks worried for a moment.
-    pub fn worry(&mut self) { self.worried_at = self.t; self.kick(); }
+    pub fn worry(&mut self) { self.worried_at = self.t; self.kick(); self.effects.push(Effect::Chirp("question")); }
 
     /// A short line for a moment (3 s).
     pub fn show_peek(&mut self, p: Peek) {
-        if !self.settings.features.peeks { return }
+        if !self.settings.features.peeks || self.in_scene { return }
         self.peek = Some((p, self.t));
         self.retarget();
     }
 
     /// Quitting: the eyes close, the island shrinks into the edge, then Effect::Gone.
     pub fn bye(&mut self) {
+        self.effects.push(Effect::Chirp("bye"));
         if self.reduced() { self.phase = Phase::Gone; self.effects.push(Effect::Gone); return }
         self.phase = Phase::Bye;
         self.open = false;
+    }
+
+    /// The hello again (a test scene): from a dot, the island grows and Pip opens their eyes.
+    pub fn hello(&mut self) {
+        (self.phase, self.kicked_hello, self.hello_at) = (Phase::Hello, false, self.t);
+        self.rect.snap(DOT);
+        self.retarget();
     }
 
     /// Pip's progress: finished tasks and your own outfits (id, drawing).
     pub fn set_pip(&mut self, done: u32, custom: Vec<(String, pip::SvgOutfit)>) { self.pip_done = done; self.custom_outfits = custom; }
 
     /// An achievement was earned: confetti, and Pip loves it and jumps.
-    pub fn celebrate(&mut self) { self.confetti(); self.love(); self.kick(); }
+    pub fn celebrate(&mut self) { self.effects.push(Effect::Chirp("achievement")); self.confetti(); self.love(); self.kick(); }
 
     /// Confetti falls out of the island (none with reduced motion).
     pub fn confetti(&mut self) {
@@ -372,10 +462,11 @@ impl Island {
         pip::outfit_for(&self.settings.pip.outfit, self.pip_done, (m, d), &custom)
     }
 
-    fn kick(&mut self) { if !self.reduced() { self.kick_at = Some(self.t); } }
-    fn cheer(&mut self) { self.happy_at = self.t; self.kick(); }
-    fn love(&mut self) {
+    pub fn kick(&mut self) { if !self.reduced() { self.kick_at = Some(self.t); } }
+    fn cheer(&mut self, chirp: &'static str) { self.happy_at = self.t; self.kick(); self.effects.push(Effect::Chirp(chirp)); }
+    pub fn love(&mut self) {
         self.loved_at = self.t;
+        self.effects.push(Effect::Chirp("love"));
         let (x, y, size) = self.pip_at;
         if !self.reduced() && size > 0.0 { self.particles.hearts(x, y + size); }
     }
@@ -389,8 +480,8 @@ impl Island {
         self.t = t;
         self.now_ms = now_ms;
         if self.phase == Phase::Hello {
-            if !self.kicked_hello && t > 0.48 { self.kicked_hello = true; self.kick(); }
-            if t > if self.reduced() { 0.0 } else { 1.1 } { self.phase = Phase::Normal; self.retarget(); }
+            if !self.kicked_hello && t - self.hello_at > 0.48 { self.kicked_hello = true; self.kick(); self.effects.push(Effect::Chirp("hello")); }
+            if t - self.hello_at > if self.reduced() { 0.0 } else { 1.1 } { self.phase = Phase::Normal; self.retarget(); }
         }
         if let Some((_, at)) = &self.peek && t - at > 3.0 { self.peek = None; self.retarget(); }
         self.eyes.target = match self.phase { Phase::Bye | Phase::Gone => 0.0, Phase::Hello => if self.rect.progress() > 0.85 { 100.0 } else { 0.0 }, Phase::Normal => 100.0 };
@@ -399,8 +490,10 @@ impl Island {
             if self.rect.target().h == 0.0 && self.rect.value().h < 0.6 { self.phase = Phase::Gone; self.rect.snap(DOT); self.effects.push(Effect::Gone); }
         }
         let speed = self.settings.motion.speed as f32;
+        self.split.target = if self.split_status().is_some() { SPLIT_W } else { 0.0 };
+        if self.reduced() { self.split.value = self.split.target; self.split.velocity = 0.0; }
         self.rect.step(dt, speed);
-        for (sp, response) in [(&mut self.top, 0.38), (&mut self.eyes, 0.2), (&mut self.eye_dx, 0.38), (&mut self.eye_y, 0.38), (&mut self.look_x, 0.25), (&mut self.look_y, 0.25)] {
+        for (sp, response) in [(&mut self.top, 0.38), (&mut self.eyes, 0.2), (&mut self.eye_dx, 0.38), (&mut self.eye_y, 0.38), (&mut self.split, 0.38), (&mut self.look_x, 0.25), (&mut self.look_y, 0.25)] {
             sp.step(dt, response / speed, 1.0);
         }
         if self.kick_at.is_some_and(|k| t - k > 1.2) { self.kick_at = None; }
@@ -410,11 +503,14 @@ impl Island {
 
     /// Hover intent and leaving: what waits for a moment.
     fn tick(&mut self, t: f32) {
+        self.game_line();
         let mode = self.mode();
+        self.tips(mode);
         if let Some(since) = self.hover_since {
             if mode == Mode::Tucked && t - since > 0.5 { self.tucked = false; self.hover_since = None; self.retarget(); }
-            else if self.settings.island.open_on == "hover" && matches!(mode, Mode::Resting | Mode::Medium) && self.peek.is_none() && self.day.reminder.is_none() && t - since > 0.35 {
-                self.open_now(); self.hover_since = None; self.retarget();
+            else if self.settings.island.open_on == "hover" && matches!(mode, Mode::Resting | Mode::Medium) && self.peek.is_none() && self.day.reminder.is_none() {
+                // it waits while the pointer is still on its way somewhere else
+                if t - since > 0.35 && self.pointer_slow() { self.open_now(); self.hover_since = None; self.retarget(); }
             } else if !matches!(mode, Mode::Tucked | Mode::Resting | Mode::Medium) || t - since > 0.6 { self.hover_since = None; }
         }
         if let Some(left) = self.left_at && t - left > 0.7 {
@@ -424,14 +520,28 @@ impl Island {
         }
     }
 
+    /// The pointer is slow (or stopped): below 0.6 px/ms.
+    fn pointer_slow(&self) -> bool {
+        self.last_move.is_none_or(|(_, _, at)| at.elapsed() > std::time::Duration::from_millis(200) || self.speed <= feel::SLOW_PX_PER_MS)
+    }
+
     /// Something still moves or waits (frames are drawn only then).
-    pub fn animating(&self, t: f32) -> bool {
-        let springs = [&self.top, &self.eyes, &self.eye_dx, &self.eye_y, &self.look_x, &self.look_y];
-        !self.rect.settled() || springs.iter().any(|s| !s.settled()) || t - self.blink_at < 0.16 || self.kick_at.is_some()
+    pub fn animating(&self, t: f32) -> bool { self.moving(t) || self.blinking(t) }
+
+    /// Pip is blinking: the only motion at rest (drawn at half the frame rate, it looks the same).
+    pub fn blinking(&self, t: f32) -> bool { t - self.blink_at < 0.16 }
+
+    /// Something other than a blink moves.
+    pub fn moving(&self, t: f32) -> bool {
+        let springs = [&self.top, &self.eyes, &self.eye_dx, &self.eye_y, &self.split, &self.look_x, &self.look_y];
+        !self.rect.settled() || springs.iter().any(|s| !s.settled()) || self.kick_at.is_some()
             || matches!(self.phase, Phase::Hello | Phase::Bye) || self.hover_since.is_some() || self.left_at.is_some() || self.peek.is_some()
-            || (!self.reduced() && self.mood() == Mood::Dizzy)
+            || (!self.reduced() && matches!(self.mood(), Mood::Dizzy | Mood::Dancing))
+            || self.slide.is_some_and(|(at, _)| t - at < 0.24)
             || self.press.is_some()
             || self.particles.alive()
+            // the split pill's line runs while its agent works
+            || (!self.reduced() && self.split.value > 0.5 && self.split_status() == Some(Status::Running))
             // the sound wave moves with the music
             || (!self.reduced() && self.day.playing() && match self.mode() { Mode::Open => self.page_id == PageId::Music, Mode::Medium => self.line(&self.shown()) == Line::Music, _ => false })
     }
@@ -449,20 +559,14 @@ impl Island {
     fn top_status(&self) -> Status { self.shown().first().map_or(Status::Ready, |s| s.status) }
 
     fn mood(&self) -> Mood {
+        if let Some(m) = self.mood_override { return m }
         let t = self.t;
-        let pokes = self.pokes.iter().filter(|p| t - **p < 3.0).count();
-        if pokes >= 6 { return Mood::Dizzy }
-        if pokes >= 3 { return Mood::Grumpy }
-        if t - self.loved_at < 2.5 { return Mood::Love }
-        if t - self.happy_at < 3.0 { return Mood::Happy }
-        if t - self.worried_at < 4.0 { return Mood::Alert }
-        match self.top_status() {
-            Status::Error => Mood::Sad,
-            Status::Question => Mood::Alert,
-            Status::Running => Mood::Focused,
-            _ if self.mouse.is_some() => Mood::Curious,
-            _ => Mood::Idle,
-        }
+        feel::mood_for(&feel::MoodIn {
+            pokes: self.pokes.iter().filter(|p| t - **p < 3.0).count(),
+            since_love: t - self.loved_at, since_happy: t - self.happy_at, since_worry: t - self.worried_at,
+            status: self.top_status(), playing: self.day.playing(), hovering: self.mouse.is_some(),
+            sleepy: feel::sleepy(self.idle_s, self.settings.pip.sleep_after_minutes),
+        })
     }
 
     /// Where Pip is drawn now (x, y, radius), for poking.
@@ -479,7 +583,7 @@ impl Island {
     /// The island's box in window app px, with the jelly's squash.
     pub fn bounds(&self) -> Box {
         let v = self.rect.value();
-        let k = self.kick_at.map_or(0.0, |at| jelly(self.t - at, 1.0));
+        let k = self.kick_at.map_or(0.0, |at| jelly(self.t - at, JELLY));
         let (w, h) = (v.w * (1.0 + k), (v.h * (1.0 - k * 0.6)).max(0.0));
         Box { x: self.window_w / 2.0 - w / 2.0, y: self.top.value, w, h, r: v.r }
     }
@@ -492,7 +596,8 @@ impl Island {
         if self.passes_clicks() { return false }
         let b = self.bounds();
         if self.mode() == Mode::Tucked { return (x - self.window_w / 2.0).abs() < 90.0 && y < 12.0 }
-        x >= b.x - 6.0 && x <= b.x + b.w + 6.0 && y <= b.y + b.h + 6.0
+        let left = b.x - if self.split.value > 4.0 { 8.0 + self.split.value } else { 6.0 };
+        x >= left && x <= b.x + b.w + 6.0 && y <= b.y + b.h + 6.0
     }
 
     // ---------- mouse and keyboard ----------
@@ -509,6 +614,11 @@ impl Island {
                 _ => {}
             }
         }
+        if let Some((x, y)) = at {
+            let now = std::time::Instant::now();
+            if let Some((lx, ly, lt)) = self.last_move { self.speed = feel::pointer_speed(x - lx, y - ly, now - lt); }
+            self.last_move = Some((x, y, now));
+        } else { self.last_move = None; }
         let was = self.mouse.is_some();
         self.mouse = at.filter(|(x, y)| self.inside(*x, *y));
         let on = self.mouse.is_some();
@@ -534,6 +644,7 @@ impl Island {
             self.pokes.push(self.t);
             self.poked_at = self.t;
             self.kick();
+            self.effects.push(Effect::Chirp(match self.pokes.len() { n if n >= 6 => "dizzy", n if n >= 3 => "grumpy", _ => "poke" }));
             return;
         }
         if let Some(hit) = self.hits.iter().rev().find(|h| h.contains(x, y)).cloned() {
@@ -605,7 +716,7 @@ impl Island {
 
     /// Tab / Shift+Tab move the keyboard between controls; Enter or Space presses one; Esc closes. true: used.
     pub fn key(&mut self, vk: u16, shift: bool) -> bool {
-        const TAB: u16 = 0x09; const ENTER: u16 = 0x0D; const SPACE: u16 = 0x20; const ESC: u16 = 0x1B;
+        const LEFT: u16 = 0x25; const RIGHT: u16 = 0x27; const TAB: u16 = 0x09; const ENTER: u16 = 0x0D; const SPACE: u16 = 0x20; const ESC: u16 = 0x1B;
         match vk {
             // Tab on Pip's box with an instant answer showing: ask Pip instead
             TAB if !shift && self.focus == Some(Action::Field(FieldId::Chat)) && self.chat.instant.is_some() => {
@@ -626,6 +737,14 @@ impl Island {
                 self.run(a);
                 true
             }
+            // the page row: arrow keys move between pages (not while a text field has the keyboard)
+            LEFT | RIGHT if self.mode() == Mode::Open && !matches!(self.focus, Some(Action::Field(_))) => {
+                let pages = pages::shown_pages(self.page_id, &self.settings.island.hidden_pages);
+                let i = pages.iter().position(|p| *p == self.page_id).unwrap_or(0);
+                let n = pages.len();
+                self.run(Action::Page(pages[if vk == RIGHT { (i + 1) % n } else { (i + n - 1) % n }]));
+                true
+            }
             ESC => { self.open = false; self.focus_field(None); self.effects.push(Effect::Release); self.retarget(); true }
             _ => false,
         }
@@ -633,7 +752,7 @@ impl Island {
 
     /// The toggle shortcut gave the island the keyboard: start on the question if there is one.
     pub fn focus_first(&mut self) {
-        if self.focus.is_none() && let Some(h) = self.hits.first() { self.focus = Some(h.action.clone()); }
+        self.focus_first = true;
     }
 
     /// The text field with the keyboard, if any (the app passes it the keyboard and IME messages).
@@ -676,6 +795,20 @@ impl Island {
     fn answer(&mut self, id: String, a: Answer) {
         if !matches!(a, Answer::Permission { choice: Choice::Deny }) { self.love(); }
         self.effects.push(Effect::Answer(id, a));
+    }
+
+    /// A tip shows once, the first time its moment comes, and goes when the moment is over.
+    fn tips(&mut self, mode: Mode) {
+        match self.views.tip {
+            Some("ask") if mode != Mode::Ask => self.views.tip = None,
+            Some("tuck" | "drop") if mode != Mode::Open => self.views.tip = None,
+            Some(_) => {}
+            None if !self.in_scene => if let Some(tip) = next_tip(mode, self.page_id, self.day.shelf.len(), &self.settings.general.tips_seen) {
+                self.views.tip = Some(tip);
+                self.effects.push(Effect::Do(Do::TipSeen(tip)));
+            },
+            None => {}
+        }
     }
 
     fn field_text(&self, id: &FieldId) -> String { self.fields.get(id).map(|f| f.edit.text.clone()).unwrap_or_default() }
@@ -754,6 +887,7 @@ impl Island {
             Action::View(v) => match v {
                 View::Lyrics(on) => self.views.lyrics = on,
                 View::Mixer => self.views.mixer = !self.views.mixer,
+                View::TipOk => self.views.tip = None,
                 View::ClipKind(k) => self.views.clip_kind = k,
                 View::Todo(on) => self.views.todo = on,
                 View::Note(id) => { self.save_note(); self.views.note = Some(id); }
@@ -774,15 +908,29 @@ impl Island {
         let b = self.bounds();
         let frame = Frame { x: b.x, y: b.y, w: b.w, h: b.h };
         let mut island = Item::button(A11Y_ISLAND, &t("i.island.name", &[]), frame);
+        island.role = Role::Region; // a labelled region: "Pebble island" (it still opens and closes by being pressed)
         let mut kids = vec![Item::new(A11Y_PIP, Role::Image, &self.settings.pip.name, frame)];
-        if self.mode() == Mode::Medium && let Some(top) = self.shown().first().filter(|s| s.status != Status::Ready) {
-            kids.push(Item::new(A11Y_LINE, Role::Label, &format!("{} · {}", top.project, words::detail_text(&top.detail)), frame));
+        // the line, or the question on the ask card (its buttons alone don't say what is asked)
+        if matches!(self.mode(), Mode::Medium | Mode::Ask) && let Some(top) = self.shown().first().filter(|s| s.status != Status::Ready) {
+            kids.push(Item::new(A11Y_LINE, Role::Label, &format!("{} · {}", top.project, words::one_line(&words::detail_text(&top.detail))), frame));
         }
         for (i, h) in self.hits.iter().enumerate() {
             let mut item = Item::new(A11Y_CONTROLS + i as u64, h.role, &h.label, h.frame);
             item.clickable = !matches!(h.action, Action::Field(_));
             (item.toggled, item.value) = (h.toggled, h.value.clone());
+            let g = &self.settings.general;
+            item.shortcut = match h.action {
+                Action::Allow(_) | Action::Approve(_) => Some(words::keys(&g.allow_shortcut)),
+                Action::Deny(_) | Action::KeepPlanning(_) => Some(words::keys(&g.deny_shortcut)),
+                _ => None,
+            };
             kids.push(item);
+        }
+        // what changed is read out by itself: done and stopped politely, a question at once
+        for (id, text, live) in [(A11Y_SAY, &self.say, pebble_ui::a11y::Live::Polite), (A11Y_ALERT, &self.alert, pebble_ui::a11y::Live::Assertive)] {
+            let mut say = Item::new(id, Role::Label, text, frame);
+            say.live = Some(live);
+            kids.push(say);
         }
         island.children = kids;
         Item::new(A11Y_ROOT, Role::Window, "Pebble Native", Frame { x: 0.0, y: 0.0, w: self.window_w, h: WINDOW_HEIGHT }).with(vec![island])
@@ -810,10 +958,48 @@ impl Island {
         let notch = self.settings.island.style == "notch";
         let thin = b.h < 8.0 && mode == Mode::Tucked;
         let line = if status == Status::Ready { pal.muted } else { pal.status(status) };
+        // tucked, the line's pattern says the state without its colour: dashed = stopped, dotted = needs you
+        let pieces = if thin { feel::tucked_pieces(b.x, b.w, status) } else { vec![] };
+        let patterned = pieces.len() > 1;
+        // the album's colour on the rim while music plays, else a neutral light
+        let edge = self.album.filter(|_| self.day.playing()).unwrap_or(Color::rgb(255, 255, 255));
         shape::draw(c, b, &shape::Look {
-            notch, fill: if thin { line } else { pal.bg }, alpha: if thin { 1.0 } else { 1.0 - self.settings.island.see_through as f32 / 100.0 },
-            shadow: self.settings.island.style == "floating" && !thin, edge: (!thin).then_some(Color::rgb(255, 255, 255)),
+            notch, fill: if thin { line } else { pal.bg }, alpha: if patterned { 0.0 } else if thin { 1.0 } else { 1.0 - self.settings.island.see_through as f32 / 100.0 },
+            shadow: self.settings.island.style == "floating" && !thin, edge: (!thin).then_some(edge),
         })?;
+        if self.split.value > 0.5 && !thin {
+            // the split pill: a ring that runs while the agent works, a tick when it is done
+            let (w, h) = (self.split.value, b.h.min(self.settings.island.height as f32));
+            let (x, y) = (b.x - 8.0 - w, b.y);
+            let pill = c.gfx.rrect(x, y, w, h, h / 2.0, h / 2.0)?;
+            c.fill(&pill, Color { a: 1.0 - self.settings.island.see_through as f32 / 100.0, ..pal.bg });
+            let inset = 5.0;
+            if h - inset * 2.0 >= 4.0 && w - inset * 2.0 >= 4.0 {
+                let (iw, ih) = (w - inset * 2.0, h - inset * 2.0);
+                let ring = c.gfx.rrect(x + inset, y + inset, iw, ih, ih / 2.0, ih / 2.0)?;
+                let color = Color { a: (w / 30.0).min(1.0), ..pal.status(status) };
+                if status == Status::Done {
+                    c.stroke(&ring, color, 2.5);
+                    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+                    let mut tick = c.gfx.path()?;
+                    tick.move_to(cx - 4.0, cy);
+                    tick.line_to(cx - 1.0, cy + 3.0);
+                    tick.line_to(cx + 4.5, cy - 3.5);
+                    c.stroke_round(&tick.finish()?, color, 2.0)?;
+                } else {
+                    let around = 2.0 * (iw - ih) + std::f32::consts::PI * ih;
+                    let moved = if self.reduced() { 0.0 } else { self.t / 1.6 * around * 0.9 };
+                    c.stroke_dashed(&ring, color, 2.5, around * 0.3, around * 0.7, -moved)?;
+                }
+            }
+        }
+        if patterned {
+            let whole = shape::path(c.gfx, b, notch)?;
+            c.layer(&whole, 1.0, |c| -> Result<()> {
+                for (x, w) in &pieces { let p = c.gfx.rrect(*x, b.y - 1.0, *w, b.h + 2.0, 0.0, 0.0)?; c.fill(&p, line); }
+                Ok(())
+            })??;
+        }
         if b.h < 1.0 { self.hits.clear(); return Ok(()) }
         let path = shape::path(c.gfx, b, notch)?;
         let target = self.rect.target();
@@ -825,6 +1011,15 @@ impl Island {
         let mut hits = vec![];
         let focus = self.focus.clone();
         let mouse = self.mouse;
+        // a new page slides in from the side it sits on in the row (not when the island itself just opened)
+        let now_page = (mode == Mode::Open).then_some(self.page_id);
+        if let (Some(prev), Some(now)) = (self.slide_prev, now_page) && prev != now {
+            let at = |p: PageId| PageId::ALL.iter().position(|x| *x == p).unwrap_or(0);
+            self.slide = Some((self.t, feel::slide_dir(at(prev), at(now))));
+        }
+        self.slide_prev = now_page;
+        let reduced = self.reduced();
+        let slide_x = self.slide.map_or(0.0, |(at, dir)| feel::slide_offset(dir, self.t - at, reduced));
         let tok = &self.theme.tokens;
         let sp = &self.settings.pip;
         let (body, visor) = pip::colors(&sp.look, &sp.body, &sp.visor, tok);
@@ -837,7 +1032,7 @@ impl Island {
         let (px, py) = (window_w / 2.0 + self.eye_dx.value * (b.w / target.w.max(1.0)), b.y + self.eye_y.value.min(b.h / 2.0) + if hat { size * 0.22 } else { 0.0 });
         let bt = (self.t - self.blink_at) / 0.14;
         let blink = (0.0..1.0).contains(&bt) && matches!(mood, Mood::Idle | Mood::Curious | Mood::Focused);
-        let squash = self.kick_at.map_or(0.0, |at| jelly(self.t - at, 1.0)) * 1.6;
+        let squash = self.kick_at.map_or(0.0, |at| jelly(self.t - at, JELLY)) * 1.6;
         let pip_t = if self.reduced() { 0.0 } else { self.t };
         let (look_x, look_y, wink) = (self.look_x.value / 100.0, self.look_y.value / 100.0, self.wink);
         let ring = self.day.focus.as_ref().filter(|f| !f.on_break);
@@ -845,6 +1040,14 @@ impl Island {
         if self.settings.island.skins && !thin && mode == Mode::Resting {
             let skin = skins::skin_for(f32::from(self.day.cpu), pebble_core::time::local(self.now_ms).0, skins::day_hours(self.now_ms, self.day_start_ms));
             c.layer(&path, 1.0, |c| skins::draw(c, b, notch, skin, pip_t))??;
+        }
+        // a file dragged over the island: it glows warm from the bottom, ready to catch it
+        if self.dropping && b.h > 8.0 {
+            let warm = Color::rgb(255, 209, 102);
+            c.layer(&path, 1.0, |c| -> Result<()> {
+                let all = c.gfx.rrect(b.x, b.y, b.w, b.h, 0.0, 0.0)?;
+                c.fill_vertical(&all, b.y, warm.alpha(0.0), b.y + b.h, warm.alpha(0.55))
+            })??;
         }
         if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked { self.pip_at = (px, py, size); }
         c.layer(&path, 1.0, |c| -> Result<()> {
@@ -883,12 +1086,12 @@ impl Island {
                     Mode::Open => {
                         let badges: Vec<PageId> = if shown.iter().any(|s| s.ask.is_some()) && self.page_id != PageId::Agents { vec![PageId::Agents] } else { vec![] };
                         pages::nav(&mut ui, ox, oy + 8.0, target.w, self.page_id, &badges, &self.settings.island.hidden_pages)?;
-                        let top = oy + pages::TOP;
+                        let (ox, top) = (ox + slide_x, oy + pages::TOP);
                         pages::TOP + if self.page_id == PageId::Agents {
                             agents::page(&mut ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked },
                                 ox, top - 10.0, target.w, &shown, &self.usage, &self.history, self.now_ms, &self.settings)? - 10.0
                         } else {
-                            let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced: self.settings.motion.mode == "reduced", chat: &self.chat };
+                            let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced, chat: &self.chat };
                             pages::draw(&mut ui, &mut cx, self.page_id, ox, top, target.w, &shown)? + 8.0
                         }
                     }
@@ -907,6 +1110,10 @@ impl Island {
             self.effects.push(Effect::Seen(vec![s.id.clone()]));
         }
         self.hits = hits;
+        if self.focus_first && self.open && let Some(h) = self.hits.first() {
+            self.focus_first = false;
+            if self.focus.is_none() { self.focus = Some(h.action.clone()); }
+        }
         if (content_h - self.content_h).abs() > 0.5 { self.content_h = content_h; self.retarget(); }
         Ok(())
     }
@@ -974,10 +1181,10 @@ impl Island {
         let pal = ui.pal;
         let [left, right] = self.chips();
         for (text, at_right) in [(left, false), (right, true)] {
-            let Some(text) = text else { continue };
+            let Some((text, tone)) = text else { continue };
             let tl = ui.layout(&text, &pal.font(0.72).semibold(), if text.chars().count() > 8 { 104.0 } else { 70.0 })?;
             let tx = if at_right { x + w - 10.0 - tl.width } else { x + 10.0 };
-            ui.c.text(&tl, tx, y + (h - tl.height) / 2.0, pal.muted);
+            ui.c.text(&tl, tx, y + (h - tl.height) / 2.0, match tone { Tone::Low => pal.error, Tone::Charging => pal.done, Tone::Plain => pal.muted });
         }
         Ok(())
     }
@@ -1069,7 +1276,7 @@ impl Island {
         if self.settings.island.compact == "minimal" { return Ok(()) } // the small island keeps its signs only
         let count = if shown.len() > 1 { format!("+{}", shown.len() - 1) } else { String::new() };
         let count_t = (!count.is_empty()).then(|| ui.layout(&count, &pal.font(0.85), 80.0)).transpose()?;
-        let detail = if top.detail.is_empty() { words::status(top.status) } else { words::detail_text(&top.detail) };
+        let detail = if top.detail.is_empty() { words::status(top.status) } else { words::one_line(&words::detail_text(&top.detail)) };
         let t = ui.layout(&format!("{} · {}", top.project, detail), &pal.font(1.0), w - 36.0 - 56.0 - count_t.as_ref().map_or(0.0, |c| c.width + 10.0))?;
         ui.c.text(&t, x + 36.0, y + (h - t.height) / 2.0, pal.text);
         if let Some(ct) = count_t { ui.c.text(&ct, x + w - 56.0 - ct.width, y + (h - ct.height) / 2.0, pal.muted); }
@@ -1086,6 +1293,10 @@ impl Island {
         let waiting = shown.iter().filter(|x| x.ask.is_some()).count();
         let who = if waiting > 1 { format!("{} · {}", s.agent.name(), t("i.ask.queue", &[("n", "1"), ("total", &waiting.to_string())])) } else { s.agent.name().into() };
         cy += ui.text(&who, &pal.font(0.78), x0, cy, text_w, pal.muted)? + 2.0;
+        if self.views.tip == Some("ask") {
+            let keys = self.settings.general.toggle_shortcut.replace("Control", "Ctrl");
+            cy += ui.text(&t("i.tip.ask", &[("keys", &keys)]), &pal.font(0.8).lines(2), x0, cy, text_w, pal.accent_text)? + 4.0;
+        }
         let wrapped = |n| pal.font(1.0).lines(n);
         let buttons: Vec<(String, Style, Action)> = match s.ask.as_ref().unwrap() {
             Ask::Permission { tool, summary, .. } => {
@@ -1122,6 +1333,9 @@ impl Island {
     }
 }
 
+/// the split pill's width (app px)
+const SPLIT_W: f32 = 36.0;
+
 /// What the medium line shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Line { Quiet, Strip, Drop, Peek, Reminder, Agent, Activity, Timer, Focus, Music }
@@ -1137,6 +1351,16 @@ fn due_at(text: &str, now: i64) -> Option<i64> {
     Some(if due <= now { due + 86_400_000 } else { due })
 }
 
+/// The tip whose moment is now and that wasn't shown before: answering from the keyboard on the first question, dragging
+/// a file out on the first Files page with one, right-click to tuck on the first open island.
+pub fn next_tip(mode: Mode, page: PageId, shelf: usize, seen: &[String]) -> Option<&'static str> {
+    let new = |t: &str| !seen.iter().any(|s| s == t);
+    if mode == Mode::Ask && new("ask") { return Some("ask") }
+    if mode != Mode::Open { return None }
+    if page == PageId::Files && shelf > 0 && new("drop") { return Some("drop") }
+    new("tuck").then_some("tuck")
+}
+
 #[cfg(test)]
 mod due_tests {
     #[test]
@@ -1146,5 +1370,45 @@ mod due_tests {
         assert!(d > now && d - now <= 86_400_000);
         assert_eq!(super::due_at("", now), None);
         assert_eq!(super::due_at("25:00", now), None);
+    }
+}
+
+#[cfg(test)]
+mod tip_tests {
+    use super::{Mode, PageId, next_tip};
+
+    #[test]
+    fn each_tip_once_at_its_moment() {
+        let seen = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(next_tip(Mode::Ask, PageId::Home, 0, &[]), Some("ask"));
+        assert_eq!(next_tip(Mode::Ask, PageId::Home, 0, &seen(&["ask"])), None);
+        assert_eq!(next_tip(Mode::Open, PageId::Files, 2, &[]), Some("drop"));
+        assert_eq!(next_tip(Mode::Open, PageId::Files, 0, &[]), Some("tuck"));
+        assert_eq!(next_tip(Mode::Open, PageId::Home, 0, &seen(&["tuck"])), None);
+        assert_eq!(next_tip(Mode::Resting, PageId::Home, 0, &[]), None);
+    }
+}
+
+#[cfg(test)]
+mod game_tests {
+    use super::*;
+
+    #[test]
+    fn a_question_during_a_game_is_the_thin_line_until_pointed_at() {
+        let theme = pebble_core::theme::built_in("default").unwrap();
+        let mut i = Island::new(Default::default(), theme, 600.0);
+        let ask = Session { id: "a".into(), status: Status::Question, ask: Some(pebble_state::Ask::Plan { input: Default::default(), plan: "p".into() }), ..Default::default() };
+        i.set_state(vec![ask], vec![], vec![], 0);
+        i.settle();
+        assert_eq!(i.mode(), Mode::Ask);
+        i.set_game(true);
+        assert_eq!(i.mode(), Mode::Tucked);
+        i.mouse_move(Some((300.0, 4.0)));
+        i.step(0.016, 20.0, 0);
+        assert_eq!(i.mode(), Mode::Ask);
+        i.set_game(false);
+        i.mouse_move(None);
+        i.step(0.016, 21.0, 0);
+        assert_eq!(i.mode(), Mode::Ask);
     }
 }

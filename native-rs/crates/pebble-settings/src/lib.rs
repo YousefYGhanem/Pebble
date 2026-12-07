@@ -83,6 +83,9 @@ pub struct View {
     pub diag_running: bool,
     /// the chat apps' browser extension: (its folder, the bridge's port)
     pub chat_ext: (String, u16),
+    /// test mode: (id, label) of every scene, and the one playing
+    pub scenes: Vec<(String, String)>,
+    pub scene: Option<String>,
 }
 
 impl Default for View {
@@ -91,7 +94,7 @@ impl Default for View {
             settings: Settings::default(), theme: pebble_core::theme::built_in("default").expect("built in"), themes: vec![], version: String::new(),
             error: None, agents: vec![], terminals: vec![], connectors: vec![], chip_widgets: vec![], chat_keys: vec![], chat_models: None,
             voice_engine: String::new(), pick: None, displays: vec![], shortcuts_taken: vec![], pip: PipView::default(), pebble_found: false,
-            imported: false, port_now: 47911, update: ("off".into(), String::new(), 0, String::new()), diag: None, diag_running: false, chat_ext: (String::new(), 47931),
+            imported: false, port_now: 47911, update: ("off".into(), String::new(), 0, String::new()), diag: None, diag_running: false, chat_ext: (String::new(), 47931), scenes: vec![], scene: None,
         }
     }
 }
@@ -113,6 +116,8 @@ pub enum Act {
     CopyWebhook(String),
     /// the chat apps' pairing key
     CopyChatKey,
+    /// test mode: play this scene, or None for the real sessions
+    Scene(Option<String>),
     /// (provider, key; "" removes it)
     ChatKey(String, String),
     ChatModels,

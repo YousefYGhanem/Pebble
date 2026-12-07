@@ -502,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-agents"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64",
  "pebble-core",
@@ -517,7 +517,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-ai"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64",
  "md-5",
@@ -531,7 +531,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-app"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "embed-resource",
  "pebble-agents",
@@ -558,7 +558,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-chatapps"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "pebble-core",
  "pebble-state",
@@ -569,7 +569,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-connectors"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "pebble-core",
  "pebble-win",
@@ -583,7 +583,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "regex",
  "serde",
@@ -595,7 +595,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-diag"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "pebble-core",
  "regex",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-drop"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "pebble-core",
  "qrcodegen",
@@ -615,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-extras"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "pebble-core",
  "regex",
@@ -627,7 +627,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-hub"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "pebble-core",
  "pebble-state",
@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-island"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "pebble-core",
  "pebble-state",
@@ -650,7 +650,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-prayer"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde_json",
  "ureq",
@@ -658,7 +658,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-quick"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "base64",
  "pebble-core",
@@ -673,7 +673,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-settings"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "pebble-ai",
  "pebble-connectors",
@@ -687,7 +687,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-shell"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "windows 0.101.0",
  "windows-core 0.101.0",
@@ -695,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-sign"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.3.4",
@@ -704,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-state"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "regex",
  "serde",
@@ -713,7 +713,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-ui"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -727,7 +727,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-update"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "ed25519-dalek",
  "semver",
@@ -738,7 +738,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-win"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "windows 0.101.0",
 ]

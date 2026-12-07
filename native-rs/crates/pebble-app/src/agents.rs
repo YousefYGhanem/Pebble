@@ -9,7 +9,7 @@ use pebble_core::{info, t, warn};
 use pebble_hub::{Event, Hub, Options, WindowInfo};
 use pebble_island::island::{Effect, Peek};
 use pebble_island::modes::Mode;
-use pebble_state::today::{UsageWindow, usage_alerts};
+use pebble_state::today::{self, Days, UsageWindow, usage_alerts};
 use pebble_state::{Agent, Ask, HistoryItem, Session, Usage, history};
 use std::collections::{HashMap, HashSet};
 use std::os::windows::process::CommandExt;
@@ -24,6 +24,10 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 /// something came through the channel
 pub const WM_MSG: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 6;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// A toast tag (a click on it) that opens Settings -> Advanced, where Diagnostics is, instead of the island.
+pub const OPEN_DIAGNOSTICS: &str = "settings:advanced";
+/// `claude agents --json` gets this long (Electron has none; a hung one would leave a process behind)
+const CLAUDE_AGENTS_LIMIT: Duration = Duration::from_secs(20);
 
 #[allow(clippy::large_enum_variant)] // a few a second, as the hub's own Event
 pub enum Msg { Hub(Event), Expand(Option<String>), Poll(Poll), Day(crate::day::Sys), Talk(crate::talk::Ev), Pc(crate::pc::Ev), Connectors, Outfits, Prefs(crate::settings::PrefsMsg), Phone(crate::phone::Ev), ChatApps(pebble_chatapps::Event) }
@@ -47,10 +51,24 @@ pub fn app_id() -> &'static str { if crate::installed() { "dev.pebble.native" } 
 
 enum Later { AskToast(String), DoneToasts, Background }
 
+/// The link that makes Pebble's VS Code / Cursor extension show the terminal tab whose shell is one of `chain`; None when
+/// the session isn't in one of those editors or the extension isn't installed there (the link would only show an error).
+fn editor_link(process: Option<&str>, chain: &[u32], home: &std::path::Path) -> Option<String> {
+    let name = process?.trim_end_matches(".exe").trim_end_matches(".EXE").to_lowercase();
+    let (scheme, dir) = match name.as_str() { "code" => ("vscode", ".vscode"), "code - insiders" => ("vscode-insiders", ".vscode-insiders"), "cursor" => ("cursor", ".cursor"), _ => return None };
+    if chain.is_empty() { return None }
+    let installed = std::fs::read_dir(home.join(dir).join("extensions")).ok()?.flatten().any(|e| e.file_name().to_string_lossy().to_lowercase().starts_with("pebble.pebble-"));
+    let pids: Vec<String> = chain.iter().map(u32::to_string).collect();
+    installed.then(|| format!("{scheme}://pebble.pebble/focus?pids={}", pids.join(",")))
+}
+
 pub struct Agents {
     pub hub: Option<Hub>,
     pub history: Vec<HistoryItem>,
     history_file: PathBuf,
+    /// what your agents did today and yesterday (today.json)
+    pub days: Days,
+    days_file: PathBuf,
     rx: Receiver<Msg>,
     install: pebble_agents::Install,
     dsh: Option<pebble_agents::dsh::Follower>,
@@ -59,6 +77,9 @@ pub struct Agents {
     later: Vec<(Instant, Later)>,
     done_batch: Vec<Session>,
     codex_last: String,
+    /// hub sessions working, waiting for you; and the tray tooltip as shown
+    counts: (usize, usize),
+    tip: String,
 }
 
 impl Agents {
@@ -75,6 +96,9 @@ impl Agents {
         };
         let history_file = dir.join("history.json");
         let history = std::fs::read_to_string(&history_file).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        let days_file = dir.join("today.json");
+        let days = std::fs::read_to_string(&days_file).ok().and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_else(|| { let now = pebble_core::time::now_ms(); Days { today: today::empty_day(now, pebble_core::time::utc_offset_minutes(now)), yesterday: None } });
         let exe = std::env::current_exe().unwrap_or_default();
         let app_id = app_id();
         let name = if crate::installed() { "Pebble Native" } else { "Pebble Native (dev)" };
@@ -94,8 +118,8 @@ impl Agents {
             }
         });
         let mut a = Agents {
-            hub, history, history_file, rx, install: pebble_agents::Install { port, token, exe }, dsh: None,
-            alerted: HashMap::new(), checked_bg: HashSet::new(), later: vec![], done_batch: vec![], codex_last: String::new(),
+            hub, history, history_file, days, days_file, rx, install: pebble_agents::Install { port, token, exe }, dsh: None,
+            alerted: HashMap::new(), checked_bg: HashSet::new(), later: vec![], done_batch: vec![], codex_last: String::new(), counts: (0, 0), tip: crate::tray::tip(0, 0, false),
         };
         a.apply(settings);
         a
@@ -140,6 +164,13 @@ impl Agents {
         if let Some(h) = &self.hub { h.close(); }
     }
 
+    /// today.json gets the change (only when there is one).
+    fn set_days(&mut self, d: Days) {
+        if d == self.days { return }
+        self.days = d;
+        if let Ok(v) = serde_json::to_value(&self.days) && let Err(e) = write_json_atomic(&self.days_file, &v) { warn!("today", "not saved: {e}"); }
+    }
+
     fn save_history(&self) {
         if let Ok(v) = serde_json::to_value(&self.history) && let Err(e) = write_json_atomic(&self.history_file, &v) { warn!("history", "not saved: {e}"); }
     }
@@ -148,6 +179,26 @@ impl Agents {
 pub(crate) fn agent_name(s: &Session) -> String {
     let base = if s.agent == Agent::Cli { s.project.clone() } else { s.agent.name().to_string() };
     match &s.provider { Some(p) => format!("{base} ({p})"), None => base }
+}
+
+/// What cmd prints on stdout; after `limit` the command and everything it started are killed (taskkill /T: cmd.exe is
+/// only the shell around `claude`).
+fn output_within(mut cmd: std::process::Command, limit: Duration) -> Result<String, String> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    let mut out = child.stdout.take().ok_or("no output pipe")?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || { let mut b = Vec::new(); let _ = out.read_to_end(&mut b); let _ = tx.send(b); });
+    match rx.recv_timeout(limit) {
+        Ok(b) => { let _ = child.wait(); Ok(String::from_utf8_lossy(&b).into_owned()) }
+        Err(_) => {
+            let _ = std::process::Command::new("taskkill").args(["/PID", &child.id().to_string(), "/T", "/F"]).creation_flags(CREATE_NO_WINDOW).output();
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(format!("took longer than {} s, stopped", limit.as_secs()))
+        }
+    }
 }
 
 fn one_line(text: &str) -> String { text.split_whitespace().collect::<Vec<_>>().join(" ") }
@@ -166,9 +217,17 @@ impl App {
 
     pub fn push_state(&mut self) {
         let Some(h) = &self.agents.hub else { return };
+        if self.scene.is_some() { return }
         let mut sessions = h.sessions();
+        self.agents.counts = (sessions.iter().filter(|s| s.status == pebble_state::Status::Running).count(), sessions.iter().filter(|s| s.ask.is_some()).count());
         sessions.extend(self.chat.sessions());
         self.island.set_state(sessions, h.usage(), self.agents.history.clone(), pebble_core::time::now_ms());
+    }
+
+    /// The tray's tooltip follows the sessions and the tuck (NIM_MODIFY only when the words change).
+    pub fn tray_tip(&mut self) {
+        let tip = crate::tray::tip(self.agents.counts.0, self.agents.counts.1, self.island.tucked);
+        if tip != self.agents.tip { crate::tray::set_tip(self.win.hwnd, &tip); self.agents.tip = tip; }
     }
 
     /// A Windows notification; a click opens the island on that session. kind: which Settings → Notifications switch.
@@ -242,6 +301,13 @@ impl App {
                 self.agents.save_history();
                 self.push_state();
                 self.pip_finished(&s);
+                if s.agent != Agent::Cli && s.prompt.is_some() {
+                    let now = pebble_core::time::now_ms();
+                    let seconds = s.started_at.map_or(0, |at| ((now - at).max(0) / 1000) as u32);
+                    let d = today::add_task(&self.agents.days, now, pebble_core::time::utc_offset_minutes(now), today::Task { agent: s.agent, seconds, files: s.files.len() as u32 });
+                    self.agents.set_days(d);
+                    self.push_day();
+                }
                 if !self.island_seen() {
                     if self.agents.done_batch.is_empty() { self.later(Duration::from_secs(3), Later::DoneToasts); }
                     self.agents.done_batch.push(s);
@@ -257,7 +323,14 @@ impl App {
                     }
                 });
             },
-            Msg::Hub(Event::Usage(agent, prev, next)) => { self.push_state(); self.usage_alert(agent, prev.as_ref(), &next); }
+            Msg::Hub(Event::Usage(agent, prev, next)) => {
+                let now = pebble_core::time::now_ms();
+                let d = today::add_usage(&self.agents.days, now, pebble_core::time::utc_offset_minutes(now), agent, &next);
+                self.agents.set_days(d);
+                self.push_state();
+                self.usage_alert(agent, prev.as_ref(), &next);
+            }
+            Msg::Expand(Some(t)) if t == OPEN_DIAGNOSTICS => self.settings_open(Some(pebble_settings::Tab::Advanced)),
             Msg::Expand(id) => self.island.expand(id.as_deref()),
             Msg::Poll(p) => self.poll(p, hub),
             Msg::Day(m) => self.day_msg(m),
@@ -327,10 +400,11 @@ impl App {
     fn check_background(&mut self) {
         let Some(h) = self.agents.hub.clone() else { return };
         for s in h.sessions() { if s.agent == Agent::Claude && s.window_pid.is_none() { self.agents.checked_bg.insert(s.id); } }
-        // shortcut: no 20 s time limit on `claude agents`; a hung one keeps only this thread
         let _ = std::thread::Builder::new().name("claude-agents".into()).spawn(move || {
-            match std::process::Command::new("cmd.exe").raw_arg("/c claude agents --json").creation_flags(CREATE_NO_WINDOW).output() {
-                Ok(o) => for id in pebble_agents::background_ids(&String::from_utf8_lossy(&o.stdout)) { h.mark_background(&id); },
+            let mut cmd = std::process::Command::new("cmd.exe");
+            cmd.raw_arg("/c claude agents --json").creation_flags(CREATE_NO_WINDOW);
+            match output_within(cmd, CLAUDE_AGENTS_LIMIT) {
+                Ok(out) => for id in pebble_agents::background_ids(&out) { h.mark_background(&id); },
                 Err(e) => warn!("agents", "claude agents: {e}"),
             }
         });
@@ -350,6 +424,9 @@ impl App {
                     let hwnd = s.window_handle.unwrap_or(0) as isize;
                     let _ = std::thread::Builder::new().name("jump".into()).spawn(move || { pebble_win::window::focus(hwnd, pid); });
                 }
+                // in VS Code or Cursor, Pebble's extension shows the exact terminal tab
+                let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
+                if let Some(url) = editor_link(s.window_process.as_deref(), s.pid_chain.as_deref().unwrap_or_default(), &home) { crate::settings::open_url(&url); }
             }
             Effect::Dismiss(id) => h.dismiss(&id),
             Effect::Seen(ids) => h.seen(&ids),
@@ -402,6 +479,40 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn editor_link_only_with_the_extension() {
+        let home = std::env::temp_dir().join(format!("pn-editor-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!(super::editor_link(Some("Code.exe"), &[1, 2], &home), None);
+        std::fs::create_dir_all(home.join(".vscode/extensions/pebble.pebble-0.5.3")).unwrap();
+        assert_eq!(super::editor_link(Some("Code.exe"), &[12, 34], &home).as_deref(), Some("vscode://pebble.pebble/focus?pids=12,34"));
+        assert_eq!(super::editor_link(Some("Code.exe"), &[], &home), None);
+        assert_eq!(super::editor_link(Some("Cursor.exe"), &[1], &home), None);
+        assert_eq!(super::editor_link(Some("WindowsTerminal.exe"), &[1], &home), None);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    fn cmd(args: &str) -> std::process::Command {
+        use std::os::windows::process::CommandExt;
+        let mut c = std::process::Command::new("cmd.exe");
+        c.raw_arg(args).creation_flags(super::CREATE_NO_WINDOW);
+        c
+    }
+
+    #[test]
+    fn a_command_that_ends_gives_its_output() {
+        let out = super::output_within(cmd("/c echo [1]"), std::time::Duration::from_secs(10)).unwrap();
+        assert_eq!(out.trim(), "[1]");
+    }
+
+    #[test]
+    fn a_command_that_hangs_is_stopped_at_the_limit() {
+        let t = std::time::Instant::now();
+        let r = super::output_within(cmd("/c ping -n 30 127.0.0.1"), std::time::Duration::from_secs(1));
+        assert!(r.is_err());
+        assert!(t.elapsed() < std::time::Duration::from_secs(10));
+    }
+
     #[test]
     fn replies_are_one_line() { assert_eq!(super::one_line("  fix it\n\n and   test "), "fix it and test"); }
 }

@@ -24,6 +24,8 @@ pub struct Prefs {
     pub island: (bool, bool),
     pub diag: Option<Vec<(String, Option<bool>, String)>>,
     pub diag_running: bool,
+    /// a report waits for the checks it asked for: (kind, what happened, with the log)
+    pub report: Option<(String, String, bool)>,
 }
 
 /// What a thread found.
@@ -34,7 +36,7 @@ pub enum Ev {
     Diag(Vec<(String, Option<bool>, String)>),
 }
 
-fn documents() -> PathBuf {
+pub(crate) fn documents() -> PathBuf {
     // shortcut: %USERPROFILE%\Documents; a folder moved elsewhere (OneDrive) needs SHGetKnownFolderPath
     std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join("Documents")
 }
@@ -85,6 +87,8 @@ impl App {
             pick: self.prefs.pick.clone(),
             displays: crate::screens::choices(),
             chat_ext: (crate::chatapps::extension_folder().display().to_string(), crate::chatapps::PORT),
+            scenes: crate::scenes::SCENES.iter().map(|(id, label)| (id.to_string(), label.to_string())).collect(),
+            scene: self.scene.clone(),
             update: crate::updates::view(),
             diag: self.prefs.diag.clone(),
             diag_running: self.prefs.diag_running,
@@ -129,7 +133,7 @@ impl App {
         w.island_did(did);
     }
 
-    fn save(&mut self, patch: &Value) {
+    pub(crate) fn save(&mut self, patch: &Value) {
         let before = self.store.settings.clone();
         match self.store.update(patch) {
             Ok(()) => {
@@ -164,7 +168,11 @@ impl App {
                 Some((city, lat, lng)) => self.save(&json!({ "prayer": { "city": city, "lat": lat, "lng": lng } })),
                 None => self.prefs.error = Some(format!("\"{asked}\" was not found. Try the city's name in English.")),
             },
-            PrefsMsg::Ev(Ev::Diag(lines)) => { self.prefs.diag = Some(lines); self.prefs.diag_running = false; }
+            PrefsMsg::Ev(Ev::Diag(lines)) => {
+                self.prefs.diag = Some(lines);
+                self.prefs.diag_running = false;
+                if let Some((kind, text, log)) = self.prefs.report.take() { self.open_report(&kind, &text, true, log); }
+            }
         }
         self.settings_push();
     }
@@ -223,6 +231,7 @@ impl App {
             Act::ConnectorPickClose => self.prefs.pick = None,
             Act::CopyWebhook(_) => crate::clipboard::set(&self.connectors.webhook_address()),
             Act::CopyChatKey => crate::clipboard::set(&self.chat_key()),
+            Act::Scene(s) => self.play_scene(s),
             Act::ChatKey(provider, key) => {
                 self.prefs.error = self.talk.ai.set_key(&provider, &key).err();
                 if self.store.settings.chat.provider == provider { self.prefs.models = None; }
@@ -271,33 +280,43 @@ impl App {
             },
             Act::Restart => self.restart(),
             Act::CheckUpdate => crate::updates::check_now(),
-            Act::DiagRun => {
-                self.prefs.diag_running = true;
-                let inputs = self.diag_inputs();
-                let _ = std::thread::Builder::new().name("diagnostics".into()).spawn(move || {
-                    let lines = pebble_diag::diag::checks(&inputs).into_iter().map(|l| (l.name, l.ok, l.detail)).collect();
-                    post(Msg::Prefs(PrefsMsg::Ev(Ev::Diag(lines))));
-                });
-            }
+            Act::DiagRun => self.run_diag(),
             Act::DiagCopy => if let Some(d) = &self.prefs.diag {
                 let lines: Vec<_> = d.iter().map(|(n, ok, detail)| pebble_diag::diag::Line { name: n.clone(), ok: *ok, detail: detail.clone() }).collect();
                 crate::clipboard::set(&pebble_diag::diag::report_text(&lines));
             },
-            Act::Report(kind, text, with_diag, with_log) => {
-                use pebble_diag::report::{Kind, recent_log, url};
-                let kind = match kind.as_str() { "crash" => Kind::Crash, "slow" => Kind::Slow, "other" => Kind::Other, _ => Kind::Broken };
-                let diag = with_diag.then(|| self.prefs.diag.as_ref().map(|d| d.iter().map(|(n, ok, detail)| pebble_diag::diag::Line { name: n.clone(), ok: *ok, detail: detail.clone() }).collect::<Vec<_>>()))
-                    .flatten().map(|l| pebble_diag::diag::report_text(&l));
-                let log = with_log.then(|| recent_log(&dir.join("logs").join("pebble.log"), 60));
-                let link = url(kind, &text, diag.as_deref(), log.as_deref(), crate::VERSION);
-                open_url(&link);
+            // diagnostics ticked but never run: run them first ("Running checks…"), the link opens when they're in
+            Act::Report(kind, text, true, log) if self.prefs.diag.is_none() => {
+                self.prefs.report = Some((kind, text, log));
+                if !self.prefs.diag_running { self.run_diag(); }
             }
+            Act::Report(kind, text, with_diag, with_log) => self.open_report(&kind, &text, with_diag, with_log),
             Act::InstallUpdate => unsafe {
                 let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(self.win.hwnd), windows::Win32::UI::WindowsAndMessaging::WM_COMMAND,
                     windows::Win32::Foundation::WPARAM(crate::tray::UPDATE), windows::Win32::Foundation::LPARAM(0));
             },
             Act::Quit => self.quit(),
         }
+    }
+
+    fn run_diag(&mut self) {
+        self.prefs.diag_running = true;
+        let inputs = self.diag_inputs();
+        let _ = std::thread::Builder::new().name("diagnostics".into()).spawn(move || {
+            let lines = pebble_diag::diag::checks(&inputs).into_iter().map(|l| (l.name, l.ok, l.detail)).collect();
+            post(Msg::Prefs(PrefsMsg::Ev(Ev::Diag(lines))));
+        });
+    }
+
+    /// GitHub's problem form, filled in.
+    fn open_report(&self, kind: &str, text: &str, with_diag: bool, with_log: bool) {
+        use pebble_diag::report::{Kind, recent_log, url};
+        let kind = match kind { "crash" => Kind::Crash, "slow" => Kind::Slow, "other" => Kind::Other, _ => Kind::Broken };
+        let diag = with_diag.then(|| self.prefs.diag.as_ref().map(|d| d.iter().map(|(n, ok, detail)| pebble_diag::diag::Line { name: n.clone(), ok: *ok, detail: detail.clone() }).collect::<Vec<_>>()))
+            .flatten().map(|l| pebble_diag::diag::report_text(&l));
+        let log = with_log.then(|| recent_log(&self.data_dir().join("logs").join("pebble.log"), 60));
+        // Pip's free AI writes the title and fixes the spelling once it is posted (.github/workflows/tidy-issue.yml)
+        open_url(&url(kind, text, diag.as_deref(), log.as_deref(), crate::VERSION));
     }
 
     /// A new Pebble Native that waits for this one to end, then this one says goodbye.
@@ -324,14 +343,15 @@ impl App {
     fn diag_inputs(&self) -> pebble_diag::diag::Inputs {
         let v = self.settings_view();
         pebble_diag::diag::Inputs {
-            version: format!("Pebble Native {}", crate::VERSION),
+            version: crate::VERSION.to_string(),
             hub_port: self.prefs.port as u16,
             phone_drop: None, // shortcut: the network profile and firewall rule are read when the drop starts (Files page), not here
             agents: v.agents.iter().map(|a| pebble_diag::diag::Agent { name: a.name.clone(), available: a.available, hooks_installed: a.connected, connected: a.connected }).collect(),
             connectors: self.connectors.views().into_iter().filter(|c| c.enabled).map(|c| pebble_diag::diag::Connector {
                 name: c.name, enabled: true, running: c.status == pebble_connectors::Status::On, problem: c.error }).collect(),
             chat_provider: self.store.settings.chat.provider.clone(),
-            chat_key_present: v.chat_keys.iter().any(|(p, on)| *p == self.store.settings.chat.provider && *on),
+            // the free AI and the CLI providers need no key
+            chat_key_present: !pebble_ai::provider(&self.store.settings.chat.provider).key || v.chat_keys.iter().any(|(p, on)| *p == self.store.settings.chat.provider && *on),
             extension_heard_secs_ago: self.chat_heard(),
             aumid: crate::agents::app_id().into(),
         }

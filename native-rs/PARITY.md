@@ -30,7 +30,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Ask mode: the card grows to 460 wide when something needs you | M1 | done | `askWidth` 200–1200 |
 | Open mode: full page, 680 wide, at most 420 tall, radius 30 | M1 | done | `openWidth` 300–1400 |
 | Tucked mode: a 120×4 line, coloured by status (muted when idle) | M1 | done | clicks pass through |
-| Tucked line is dashed when stopped, dotted when it needs you | M1 | todo | pattern says the state without colour; no dashed or dotted line yet |
+| Tucked line is dashed when stopped, dotted when it needs you | M1 | wip | built (M7 audit); not checked live yet — was: pattern says the state without colour; no dashed or dotted line yet |
 | Point at the tucked line for 0.5 s brings the island back | M1 | wip | click also works |
 | A waiting question or plan brings the island back even when tucked | M1 | wip | |
 | Right-click the island tucks and untucks it | M1 | wip | right-click tuck checked live; untuck by right-click not yet |
@@ -39,16 +39,16 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Busiest session wins: question, then error, then running, then done, then ready | M1 | wip | ties: newest first |
 | "Done" stays until seen, then fades after `doneSeconds` (default 8, 1–600) | M1 | wip | |
 | A stop (error, limit) shows about 15 s by itself, then the island goes quiet | M1 | wip | Agents page and History keep it |
-| Hover opens the island only when the pointer slows down over it (about 350 ms, under 0.6 px/ms) | M1 | wip | not when passing to a tab or title bar; hover opens after 0.35 s; no pointer-speed check yet |
+| Hover opens the island only when the pointer slows down over it (about 350 ms, under 0.6 px/ms) | M1 | done | checked live 6 Dec on both screens |
 | `openOn: click` opens on click instead of hover | M1 | wip | |
 | Hover closes it after 0.7 s away, unless a question waits or you are typing | M1 | wip | |
 | Esc closes the island and gives the keyboard back to the app before it | M1 | wip | a question stays unanswered; island.rs `key` |
-| Ctrl+Alt+P opens or closes it with the keyboard inside (first button or tab takes focus) | M1 | wip | `toggleShortcut` |
+| Ctrl+Alt+P opens or closes it with the keyboard inside (first button or tab takes focus) | M1 | wip | `toggleShortcut`; review 6 Dec: the first target was never focused, fixed (island `focus_first`), not checked live |
 | Clicks in the first 0.6 s of an ask card are ignored | M1 | wip | it grows under the mouse |
 | Clicking right on Pip pokes him and never opens or closes the island | M1 | wip | |
 | Game strip, drop, reminder, peek, timer, music, agent, live activity, focus: the medium line shows one by priority | M1 | wip | order: strip, drop, reminder, peek, timer (when no agent busy), music, agent, activity, focus; only peek and agent so far; no strip, drop, reminder, timer, music, activity, focus |
 | Medium line: a file dragged over it says "Drop to keep it on the shelf" | M2 | wip | drawn; not yet checked live with a real drag |
-| Medium line: a dragged file makes the island glow warm from the bottom | M2 | todo | |
+| Medium line: a dragged file makes the island glow warm from the bottom | M2 | wip | built (M7 audit); not checked live yet |
 | Medium line: music shows the cover, the sung line (or title) and a sound wave | M2 | wip | rolls in with a short slide |
 | Medium line: clicking the music line opens the Music page | M2 | wip | |
 | Medium line: a named timer shows its name and countdown, `+N` for more | M2 | wip | timers run and end with peek, chime and toast; starting one comes with Pip's page (M3) |
@@ -57,11 +57,11 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Medium line: a reminder (to-do or water or stand-up) with Done / In 10 min or Drank / Later | M2 | done | stays up to 10 minutes; hovering leaves it in place; to-do reminder checked live (Done / In 10 min snoozes 10 min); water and stand-up drawn in --shots |
 | Medium line: a peek shows an icon in a ring, a title, a short line and a value | M4 | done | gone after 3 s; tones ok, warn, info; keyboard language peek seen live |
 | Medium line is held in place while pointing at a reminder, a peek or a meeting's Join | M2 | wip | so its buttons are easy to hit |
-| Split pill: a small pill left of the island runs while an agent works and music plays | M1 | todo | 36 wide; running line, ticks when done; no split pill yet |
+| Split pill: a small pill left of the island runs while an agent works and music plays | M1 | done | M7: 36 wide; a running line in the agent's colour, a tick when done; hovering it counts as the island; scene "split" |
 | Minimal "compact" mode: only signs (a mark, the cover, Pip), no words, max 200 wide | M6 | wip | built; not checked live yet (`island.compact`) |
-| Position along the top: left, middle or right (as far as it still opens on screen) | M6 | wip | built; not checked live yet (`island.position`) |
-| Choose the screen (main or a display) | M6 | wip | built; not checked live yet (`island.display`; follows display added or removed) |
-| Multi-monitor and per-monitor DPI placement | M6 | wip | built; not checked live yet |
+| Position along the top: left, middle or right (as far as it still opens on screen) | M6 | done | checked live 6 Dec (Left); `island.position` |
+| Choose the screen (main or a display) | M6 | done | checked live 6 Dec (the second, portrait screen); `island.display`; follows display added or removed |
+| Multi-monitor and per-monitor DPI placement | M6 | done | checked live 6 Dec (two screens, different scales) |
 | See-through slider 0–60 | M1 | wip | `island.seeThrough` |
 | Hello: a dot comes out of the top edge, springs open, the eyes grow from a line, a wobble | M1 | wip | about 1.1 s; island.rs `step` |
 | Goodbye: the eyes close, the island shrinks back into the edge, then the app ends | M1 | done | also a test scene; no test scene yet |
@@ -69,32 +69,32 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Jelly kick: squash and stretch on events | M0 | done | about 1.2 s |
 | Frames are drawn only while something moves, at most 60 a second | M1 | wip | 0 fps at rest; island.rs `animating`; polls always run (no resting levels) |
 | Page content rides inside the island's changing outline (clipped to it) | M1 | wip | opacity fades in with the size |
-| Page row on top: Home, Agents, Pip, Music, Files, Clipboard, Notes, Focus, Widgets | M1 | todo | only the Agents page exists so far |
-| Page row: arrow keys move between pages | M1 | todo | only the Agents page exists so far |
-| Page row: a mark on Agents when something needs attention | M1 | todo | no page row yet |
-| Page row: the current page shows its name | M1 | todo | no page row yet |
-| New page slides in from the side it sits on in the row | M1 | todo | none with reduced motion; no page row yet |
-| On open, picks Agents when something needs you or runs, else the page of what the line shows (music, focus, activity), else Home | M1 | wip | decided once per open; always opens on Agents (the only page) |
+| Page row on top: Home, Agents, Pip, Music, Files, Clipboard, Notes, Focus, Widgets | M1 | wip | built (M7 audit); not checked live yet — was: only the Agents page exists so far |
+| Page row: arrow keys move between pages | M1 | wip | built (M7 audit); not checked live yet — was: only the Agents page exists so far |
+| Page row: a mark on Agents when something needs attention | M1 | wip | built (M7 audit); not checked live yet — was: no page row yet |
+| Page row: the current page shows its name | M1 | wip | built (M7 audit); not checked live yet — was: no page row yet |
+| New page slides in from the side it sits on in the row | M1 | wip | built (M7 audit); not checked live yet — was: none with reduced motion; no page row yet |
+| On open, picks Agents when something needs you or runs, else the page of what the line shows (music, focus, activity), else Home | M1 | wip | built (M7 audit); not checked live yet — was: decided once per open; always opens on Agents (the only page) |
 | Hide pages you don't use (Home and Agents always stay) | M5 | done | `island.hiddenPages`; pages.rs `shown_pages`; the current page stays in the row |
-| Tip "answer from the keyboard" shows once on the first question | M1 | todo | `tipsSeen: ask`; "Got it"; no tips yet |
-| Tip "right-click to tuck" shows once on the first open island | M1 | todo | `tipsSeen: tuck`; no tips yet |
-| Tip "drag a file out of the shelf" shows once with the first file | M2 | todo | `tipsSeen: drop` |
+| Tip "answer from the keyboard" shows once on the first question | M1 | done | M7: a line on the ask card while it waits; `tipsSeen: ask` |
+| Tip "right-click to tuck" shows once on the first open island | M1 | done | M7: a bar with "Got it" under the page; `tipsSeen: tuck` |
+| Tip "drag a file out of the shelf" shows once with the first file | M2 | done | M7: on the Files page with a file on the shelf; `tipsSeen: drop` |
 | Undo bar after clearing the clipboard list, the shelf, a file, a note, a to-do | M2 | done | actions run after a few seconds unless undone; checked live on the clipboard list; Native acts at once and Undo restores (no delayed action) |
 | Resting chips: time, battery, CPU, RAM, next prayer left and right of Pip | M2 | wip | time, CPU, RAM and next prayer drawn; battery comes with M4 accessory batteries |
 | Resting chip from a connector (`widget:plugin/widget`) | M4 | done | `widget:weather/now` checked live |
-| Battery chip is red when 15% or less, green when charging | M2 | todo | |
+| Battery chip is red when 15% or less, green when charging | M2 | wip | built (M7 audit); not checked live yet |
 | A red muted-mic icon shows on the resting and medium island while the mic is muted | M2 | wip | a red badge on Pip; checked in --shots |
 | Living skin: embers glow while the CPU works hard (over 70%) | M5 | done | `island.skins`; skins.rs; checked in --shots (resting-pip) |
 | Living skin: frost when the PC idles (CPU 3% or less) | M5 | done | the corner glow as fading rings (no radial gradient in pebble-ui) |
 | Living skin: spider web at night (23:00 to 05:00) | M5 | done | |
 | Living skin: vines after 8+ hours since the first start today | M5 | done | grow to full at 12 hours; today's first start in day-start.json |
 | Skins draw only on the resting island and hold still when nothing moves | M5 | done | embers move only while frames are drawn |
-| Album colour on the island's rim while music plays | M2 | todo | from the cover |
-| Test scenes: resting, working, ask, question, plan, reply, done, error, open, split, tucked | M1 | todo | Settings → Advanced → Test mode and `--scene=`; no `--scene=` yet; `--shots` makes pictures of 7 views |
-| Test scenes: nine Pip moods (curious, focused, alert, happy, love, sleepy, dizzy, grumpy, dancing, sad) | M1 | todo | happy adds confetti, love adds hearts; no moods test scenes yet |
-| Test scenes: music, music plus agent, focus, drop, strip, activity, hello, bye, jelly | M2 | wip | |
-| Test scenes: pages home, music, files, phone, clipboard, notes, focus, widgets, Pip's chat | M2 | wip | --shots draws home, music, files, clipboard, notes, focus; phone, widgets and Pip's chat come later |
-| Reduced motion: all springs and particles are skipped, state changes snap | M1 | wip | `motion.mode` system, full, reduced; Settings value only; the Windows setting is not read |
+| Album colour on the island's rim while music plays | M2 | wip | built (M7 audit); not checked live yet — was: from the cover |
+| Test scenes: resting, working, ask, question, plan, reply, done, error, open, split, tucked | M1 | done | M7: `scenes.rs`, Settings → Advanced → Test mode and `--scene=`; split waits for the split pill row; ask checked live |
+| Test scenes: nine Pip moods (curious, focused, alert, happy, love, sleepy, dizzy, grumpy, dancing, sad) | M1 | done | M7: the scene holds Pip's mood; happy adds confetti, love adds hearts |
+| Test scenes: music, music plus agent, focus, drop, strip, activity, hello, bye, jelly | M2 | done | M7: bye comes back with the hello instead of quitting (checked live) |
+| Test scenes: pages home, music, files, phone, clipboard, notes, focus, widgets, Pip's chat | M2 | done | M7: plus Agents; the phone scene shows a QR for a made-up link (checked live) |
+| Reduced motion: all springs and particles are skipped, state changes snap | M1 | wip | built (M7 audit); not checked live yet — was: `motion.mode` system, full, reduced; Settings value only; the Windows setting is not read |
 | Motion speed 0.5×–2× | M5 | done | `motion.speed` divides the island's spring response (island.rs `step`) |
 
 ### Pip
@@ -112,19 +112,19 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Mood: happy plus confetti when a task finishes (confetti after tasks over 2 minutes) | M1 | wip | confetti falls from the island after tasks over 2 minutes; built; not checked live yet |
 | Mood: love plus hearts when you answer or reply from the island | M1 | wip | hearts fly when you answer or reply; built; not checked live yet |
 | Mood: curious, eyes follow the mouse, when you point at the island | M1 | wip | `pip.followMouse` |
-| Mood: dancing while music plays on the PC | M2 | todo | |
-| Mood: sleepy after no mouse or keyboard for `sleepAfterMinutes` (default 10, 1–240) | M1 | todo | he wakes happy when you return; mood is drawn but nothing sets it yet (no idle check) |
+| Mood: dancing while music plays on the PC | M2 | wip | built (M7 audit); not checked live yet |
+| Mood: sleepy after no mouse or keyboard for `sleepAfterMinutes` (default 10, 1–240) | M1 | wip | built (M7 audit); not checked live yet — was: he wakes happy when you return; mood is drawn but nothing sets it yet (no idle check) |
 | Mood: grumpy at 3 pokes within 3 s, dizzy at 6 | M1 | wip | |
-| Mood priority: pokes, love, happy, worried, then agent state, then music, hover, sleep | M1 | wip | same order as `moodFor`; no music or sleep yet |
+| Mood priority: pokes, love, happy, worried, then agent state, then music, hover, sleep | M1 | wip | built (M7 audit); not checked live yet — was: same order as `moodFor`; no music or sleep yet |
 | Eyes follow the mouse near the island | M1 | wip | clamped, smooth |
 | Pip sits in the top right when open, shifts per mode | M1 | wip | pages keep room for him; modes set his place; no hat |
 | Pip shrinks a little and sits lower when wearing a hat in a small island | M1 | done | below 44 px tall: 0.8× and 0.22× lower, also for your own SVG outfits |
 | Pip squashes with the jelly kick | M0 | done | |
 | Focus timer ring around Pip that empties as time passes | M2 | wip | drawn on the resting and medium island; checked in --shots |
-| Chirps (no words): hello, bye, done, question, love, poke, grumpy, dizzy, achievement | M1 | todo | off with `features.sound`; no sounds yet |
+| Chirps (no words): hello, bye, done, question, love, poke, grumpy, dizzy, achievement | M1 | done | M7: synthesized like the chime (sound.ts's notes), from the island's moments; off with `features.sound`; not checked by ear |
 | Outfit unlocks: glasses 10, cap 25, headphones 50, crown 100 finished tasks | M5 | done | pip.rs `wearable`, `outfit_for` |
 | Seasonal outfits worn by themselves (`outfit: auto`): witch Oct 24 to 31, Santa Dec 1 to 26, party Dec 31 to Jan 1 | M5 | done | |
-| Your own outfits: an SVG in the outfits folder sits on his head | M5 | wip | <data>\outfits\*.svg (200 KB max), polled every 2 s; shapes, fill, stroke, opacity, groups; no transforms, gradients or CSS classes |
+| Your own outfits: an SVG in the outfits folder sits on his head | M5 | wip | built (M7 audit); not checked live yet — was: <data>\outfits\*.svg (200 KB max), polled every 2 s; shapes, fill, stroke, opacity, groups; no transforms, gradients or CSS classes |
 | Outfit menu: auto, none, built-ins you earned or are in season, your own | M5 | done | shots checked; live check pending |
 | Pip's look: theme colours, lavender, cream, graphite, or custom body and visor | M5 | done | `pip.look`, `body`, `visor`; pip.rs `colors` |
 | Pip's name (1–24 characters) used in all strings | M5 | done | `{pip}`, `{name}` filled from `pip.name` wherever Native shows his name (chat, quick page, toasts, screen reader) |
@@ -141,12 +141,12 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | --- | --- | --- | --- |
 | Agent hub on 127.0.0.1:47911 with a token; wrong or missing token gets 403 | M1 | done | own token and markers (`pebble-native`); hub lib.rs |
 | Hub routes: `/hook`, `/status`, `/window`, `/notify`, `/ask` | M1 | done | hub lib.rs |
-| One executable: `PebbleNative.exe hook ...`, `mcp`, and the `pebble` CLI | M1 | wip | replaces `pebble-native.exe` and the Node scripts; `PebbleNative.exe` is GUI-subsystem: notify/ask print nothing from a plain console (needs a console wrapper) |
+| One executable: `PebbleNative.exe hook ...`, `mcp`, and the `pebble` CLI | M1 | wip | built (M7 audit); not checked live yet — was: replaces `pebble-native.exe` and the Node scripts; `PebbleNative.exe` is GUI-subsystem: notify/ask print nothing from a plain console (needs a console wrapper) |
 | On start, connects every agent found on this PC (Claude Code always) | M1 | wip | |
 | Switch an agent off in Settings: Pebble is taken out of it and stays off | M1 | wip | read from settings.json; no Settings window until M2 |
 | Backup of each config file once (`*.pebble-backup`) | M1 | wip | backup is `settings.json.pebble-native-backup` |
 | Your own entries are never touched; a config that is not valid JSON is never written | M1 | wip | |
-| Removing Pebble takes its hooks out of every agent and shell | M1 | wip | also on uninstall; on switching off; not yet on uninstall |
+| Removing Pebble takes its hooks out of every agent and shell | M1 | wip | built (M7 audit); not checked live yet — was: also on uninstall; on switching off; not yet on uninstall |
 | Hooks check that Pebble is still there and quietly do nothing when it is gone | M1 | wip | |
 | Claude Code: HTTP hooks in `~/.claude/settings.json` | M1 | wip | |
 | Claude Code: `PermissionRequest` held open until you answer; the terminal prompt stays usable; first answer wins | M1 | done | |
@@ -165,11 +165,11 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Any MCP agent: `PebbleNative.exe mcp` with tools `notify` and `ask_user` | M1 | wip | `claude mcp add pebble ...`; added by hand; not registered by Native |
 | Island names the model provider ("Claude Code · DeepSeek · deepseek-chat") from the model name | M1 | wip | |
 | Gemini, Cursor, OpenCode, Codex questions stay in their own UI; the island says they wait with Jump to terminal | M1 | wip | |
-| Background sessions (`claude agents --json`) listed, marked "background", with "Open in a terminal" | M1 | wip | reply is copied and a notification explains; claude agents --json has no time limit yet |
+| Background sessions (`claude agents --json`) listed, marked "background", with "Open in a terminal" | M1 | wip | built (M7 audit); not checked live yet — was: reply is copied and a notification explains; claude agents --json has no time limit yet |
 | Session model: steps (read, edit, run, search, web, task), files, diff, answer message, prompt, model, context | M1 | wip | reducer ported with its tests |
 | Terminals: lines added to Windows PowerShell, PowerShell 7 and Git Bash between `# >>> pebble >>>` markers | M1 | wip | opens in new terminals; snippet and installer built; not wired into the app yet |
 | Commands that ran at least `terminals.minSeconds` (default 10) tell you when they end; red on failure | M1 | wip | same: not wired into the app yet |
-| VS Code / Cursor extension link shows the exact terminal tab | M1 | todo | `extensions/vscode`; editor extension not done |
+| VS Code / Cursor extension link shows the exact terminal tab | M1 | done | M7: Jump to terminal opens the extension's link when the agent runs in VS Code, Insiders or Cursor with the extension installed; the extension finds Pebble Native too (its token, port and header) for long-command notices; not checked in VS Code |
 | Jump to terminal brings the agent's window forward | M1 | done | |
 | Windows notification when an agent needs you (only when the island is out of sight, or after 20 s unanswered) | M1 | wip | `notify.asks` |
 | Windows notification when an agent is done ("{agent} is done · {project}") | M1 | wip | "{n} agents are done" when several |
@@ -206,8 +206,8 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Tab and Enter answer from the keyboard; Esc leaves it waiting | M1 | wip | |
 | Ctrl+Alt+Y allows the newest waiting permission or approves a plan, from any app | M1 | wip | `allowShortcut`; shown on the button; handler checked live (WM_HOTKEY); the physical key press not yet |
 | Ctrl+Alt+N denies it or keeps it planning, from any app | M1 | wip | `denyShortcut`; questions with choices still need a click; handler checked live (WM_HOTKEY); the physical key press not yet |
-| Pending question while a full-screen game runs: only the thin line shows; answer by pointing at it | M4 | wip | gone again after; the ask card shows instead of the thin line |
-| Today with your agents on Home: tasks done, time worked, files changed, share of each CLI's week used today | M2 | todo | `today.json`; yesterday's until today has something |
+| Pending question while a full-screen game runs: only the thin line shows; answer by pointing at it | M4 | done | M7: the dotted thin line only; pointing at it shows the card, leaving brings the line back; gone again after |
+| Today with your agents on Home: tasks done, time worked, files changed, share of each CLI's week used today | M2 | done | M7: `today.json` from finished tasks and usage; yesterday's until today has something; opens Agents |
 | `pebble notify` shows a message on the island plus a Windows notification | M1 | wip | `--title`, `--kind error` |
 | `pebble ask` waits for your answer and prints it; exit 1 unanswered, 2 when Pebble is off | M1 | wip | `--options Yes,No` |
 
@@ -252,7 +252,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Real sound wave in the island from the audio level | M2 | wip | |
 | Apps: each app's own volume and mute (like Windows' volume mixer) | M2 | done | "No app is playing sound" empty state |
 | Music on and off | M2 | wip | `music.enabled` |
-| Island moves an agent to the split pill while music shows | M2 | todo | |
+| Island moves an agent to the split pill while music shows | M2 | done | M7: music keeps the line, the agent goes to the split pill |
 | Music pauses at prayer time when set | M2 | wip | `prayer.pauseMusic` |
 | Empty state "Nothing is playing. Start music in any app" | M2 | done | |
 
@@ -327,9 +327,9 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Focus guard: after one breath, "Go back" (window minimised) or "Open {site} anyway" | M2 | wip | Go back checked live (Notepad minimised); Open anyway and Esc not yet |
 | Focus guard: "Open anyway" is left alone for `snoozeMinutes` (default 5, 1–120) | M2 | wip | unit tested in pebble-extras; not checked live |
 | Focus guard: sites list, a word in a browser tab title or a program name | M2 | done | program name checked live; tab titles go through the same decide() |
-| Named timers from Pip's page: "timer 10m pasta" counts down on the island | M2 | todo | |
+| Named timers from Pip's page: "timer 10m pasta" counts down on the island | M2 | wip | built (M7 audit); not checked live yet |
 | Timer end: peek "Time's up", chime and Windows notification | M2 | wip | |
-| "timers" lists running timers with Stop | M2 | todo | |
+| "timers" lists running timers with Stop | M2 | wip | built (M7 audit); not checked live yet |
 
 ---
 
@@ -488,7 +488,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Peek: usage warning ("{agent}: N% used", "limit reached") | M1 | wip | island.rs `show_peek` |
 | Peek: prayer time, timer done, disk almost full | M4 | wip | |
 | Peeks switch (Settings → General → Notifications) | M4 | done | `features.peeks`; `show_peek` checks `features.peeks` |
-| Peeks are skipped in test scenes | M4 | done | Native has no test scenes |
+| Peeks are skipped in test scenes | M4 | done | M7: `Island::in_scene` stops every peek |
 | Disk space: peek and notification when the Windows drive is under 8% or 5 GB free, at most once a day | M4 | wip | |
 | Mic mute shortcut Ctrl+Alt+M mutes the microphone for every app | M2 | wip | `micShortcut` |
 | Wi-Fi and Bluetooth switches (radios) | M2 | wip | |
@@ -497,7 +497,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Rest level: away (as long as Pip takes to fall asleep) or a full-screen game pauses the same, except music | M4 | wip | `features.rest.away`, `games` |
 | Rest level: on battery pauses connectors and PC readings | M4 | wip | `features.rest.battery` |
 | Coming back wakes everything within a few seconds | M4 | wip | |
-| Resting uses about 0% CPU; tucked about 0.1% | M7 | todo | budget check |
+| Resting uses about 0% CPU; tucked about 0.1% | M7 | wip | measured 7 Dec: resting 1.15%, tucked 0.36% of one core (see "CPU at rest") |
 | Keyboard layout, Caps Lock and mute readings from Windows | M4 | done | read live (pebble-win peeks) |
 
 ---
@@ -565,7 +565,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Reminders tab: water (every N min), stand up (after N min), hours From and To | M5 | done | shots checked; live check pending |
 | Reminders tab: prayer (show, city and Find, method, Asr, notify, pause music) | M5 | done | shots checked; live check pending |
 | Connectors tab: list with On or Off, fields, Find values, Copy webhook address, Edit connectors.json | M5 | done | connectors themselves M4; shots checked; live check pending |
-| Advanced: Test mode scene picker and "Off (real sessions)" | M5 | todo | needs the test scenes (M1 row); `--shots` covers them for now |
+| Advanced: Test mode scene picker and "Off (real sessions)" | M5 | done | M7 |
 | Advanced: port for agents (47911) with restart note | M5 | done | `server.port` 1024–65535; shots checked; live check pending |
 | Advanced: Edit settings.json, Open log, Clear history, Restart, Quit | M5 | done | shots checked; live check pending |
 | Advanced: Report a problem (kind, description, diagnostics and recent log with the user folder hidden, GitHub problem form; tray item opens it) | M6 | wip | built; not checked live yet (added after 0.5.3; see ROADMAP "Changes to Pebble after 0.5.3") |
@@ -573,7 +573,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Advanced: Diagnostics (Check now, running state, Copy report) | M6 | wip | built; not checked live yet (see App → Diagnostics) |
 | What's new tab with the release notes, "latest" tag, every earlier release | M6 | wip | built; not checked live yet (opens after an update) |
 | Import from Pebble: settings, notes, to-dos, themes, outfits, history, once | M5 | done | Settings → Advanced → Import from Pebble (pebble-core `import`); shots checked; live check pending |
-| Secrets (API keys, connector keys) encrypted with Windows DPAPI | M0 | todo | core, used from M3 and M4 |
+| Secrets (API keys, connector keys) encrypted with Windows DPAPI | M0 | wip | built (M7 audit); not checked live yet — was: core, used from M3 and M4 |
 | Settings window is a normal composited window, with keyboard focus order and screen-reader names | M5 | done | shots checked; live check pending |
 
 ---
@@ -612,7 +612,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Firewall blocks: "Allow Pebble" adds the rule | M6 | wip | built; not checked live yet |
 | "Not working? Steps to try": Wi-Fi, VPN, Android Chrome, iPhone Chrome, other firewall, router isolation, start again | M6 | wip | built; not checked live yet (seven steps) |
 | Port busy and could-not-start notifications that open Diagnostics | M6 | wip | a notification; it does not open Diagnostics yet; built; not checked live yet |
-| Diagnostics check for the phone drop (network profile, firewall rule) | M6 | todo | |
+| Diagnostics check for the phone drop (network profile, firewall rule) | M6 | wip | built (M7 audit); not checked live yet |
 
 ---
 
@@ -648,42 +648,42 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
 | Single instance: a second start asks the running one and exits | M0 | done | |
-| Second start opens the island | M0 | todo | |
+| Second start opens the island | M0 | wip | built (M7 audit); not checked live yet |
 | Tray icon | M0 | done | |
 | Tray menu: Open, Report a problem, Quit | M0 | done | |
 | Tray click toggles the island | M1 | wip | |
-| Tray menu: Tucked away (checked), Notifications and Sounds switches | M1 | todo | no tray switches yet |
+| Tray menu: Tucked away (checked), Notifications and Sounds switches | M1 | wip | built (M7 audit); not checked live yet — was: no tray switches yet |
 | Tray menu: Settings... | M5 | done | shots checked; live check pending |
 | Tray menu: "Restart to update to {version}" on top when ready | M6 | wip | built; not checked live yet |
-| Tray tooltip says what goes on ("N working", "N needs you", "tucked away") | M1 | todo | tray tooltip is fixed text |
+| Tray tooltip says what goes on ("N working", "N needs you", "tucked away") | M1 | wip | built (M7 audit); not checked live yet — was: tray tooltip is fixed text |
 | Tray icon follows the chosen app icon | M5 | done | `tray::set_icon` on a `general.icon` change; shots checked; live check pending |
 | Global shortcuts registered, re-registered on change, with taken-by-another-app detection | M1 | wip | nine shortcuts: toggle, tuck, buddy, voice, quick, strip, allow, deny, mic; only 4 registered: toggle, tuck, allow, deny |
-| Command line: `--settings`, `--welcome`, `--quit`, `--scene=name` and `--scene=off` | M1 | wip | only `--quit`, `--version`, `--shots` so far; no `--settings`, `--welcome`, `--scene` |
-| Command line: `--shots` renders every view to PNG | M0 | todo | replaces `--capture` |
+| Command line: `--settings`, `--welcome`, `--quit`, `--scene=name` and `--scene=off` | M1 | done | M7: all five; a second launch tells the running one (checked live) |
+| Command line: `--shots` renders every view to PNG | M0 | wip | built (M7 audit); not checked live yet — was: replaces `--capture` |
 | Start with Windows | M5 | done | pebble-win `startup`, the General switch; reconciled at start; shots checked; live check pending |
-| Installer: per-user NSIS, no admin; uninstall removes hooks from every agent and shell | M0 | todo | |
+| Installer: per-user NSIS, no admin; uninstall removes hooks from every agent and shell | M0 | wip | built (M7 audit); not checked live yet |
 | Updater: GitHub pre-releases, ed25519 signed; checks a minute after start and every 6 hours | M6 | wip | built; not checked live yet |
 | Updater: downloads in the background, installs on restart ("Restart to update" or next quit) | M6 | wip | built; not checked live yet |
 | Updater UI: status text, percent, Check now, Home button, peek and notification "Pebble Native {version} is ready" | M6 | wip | built; not checked live yet |
 | Local builds show "no updates" | M6 | wip | built; not checked live yet |
-| Native detects a running Pebble and says so | M0 | todo | both use the top of the screen and shortcuts |
-| Separate data in `%APPDATA%\Pebble Native`, hub port 47911, own hook token and markers | M0 | todo | |
+| Native detects a running Pebble and says so | M0 | wip | built (M7 audit); not checked live yet — was: both use the top of the screen and shortcuts |
+| Separate data in `%APPDATA%\Pebble Native`, hub port 47911, own hook token and markers | M0 | wip | built (M7 audit); not checked live yet |
 | Diagnostics: agent server, phone drop, each native capability (with OCR and UI Automation), each agent, enabled connectors, chat provider, CLIs on PATH, browser extension | M6 | wip | without the self-test of each Windows service; built; not checked live yet (report can be copied; nothing sent) |
-| Diagnostics: a self-test of every Windows service (replaces `pebble-native.exe selftest`) | M6 | todo | |
+| Diagnostics: a self-test of every Windows service (replaces `pebble-native.exe selftest`) | M6 | wip | built (M7 audit); not checked live yet |
 | Log at `logs/pebble.log` with tokens and keys masked | M0 | done | |
 | Open log, Report a problem links | M0 | done | tray |
 | Strings from `i18n/en.json` with the same keys and placeholders; missing words fall back to English | M0 | done | |
 | Windows toasts with Native's app id; the island makes its own sound | M1 | wip | no sounds yet |
 | Notifications per source honoured (asks, done, connectors, extras); problems with Pebble itself always show | M1 | wip | asks, done, extras; no connectors yet |
-| Sleep detection from system idle time; wake on resume | M1 | todo | no idle or resume check yet |
+| Sleep detection from system idle time; wake on resume | M1 | wip | built (M7 audit); not checked live yet — was: no idle or resume check yet |
 | Display added or removed re-places the island | M6 | wip | built; not checked live yet |
 | Foreground window, drag position and full-screen watchers | M4 | wip | |
 | Windows services (replace `native/*.cs`): audio and mixer, media, windows, capture, OCR, radios, power mode, sensors, accessory batteries, keyboard layout, Caps Lock, mic mute, speech, dictation, UI Automation, SendInput typing | M2 | wip | M2 to M4 as each feature lands |
 | Hook commands `PebbleNative.exe hook window`, `reply`, `status`, `relay` answer in milliseconds | M1 | done | hub cli.rs |
-| `pebble` CLI on PATH (`notify`, `ask`) | M1 | todo | `PebbleNative.exe notify`/`ask` work, but nothing puts `pebble` on PATH |
+| `pebble` CLI on PATH (`notify`, `ask`) | M1 | wip | built (M7 audit); not checked live yet — was: `PebbleNative.exe notify`/`ask` work, but nothing puts `pebble` on PATH |
 | MCP server (`PebbleNative.exe mcp`) with `notify` and `ask_user` | M1 | wip | hub cli.rs `mcp` |
 | Browser and VS Code extension packages | M6 | wip | the browser extension ships in the installer; VS Code extension unchanged; built; not checked live yet (reused unchanged) |
-| History file (`history.json`), today's summary (`today.json`), notes, screen time, key and secrets files | M2 | wip | |
+| History file (`history.json`), today's summary (`today.json`), notes, screen time, key and secrets files | M2 | done | M7: today.json joined the rest |
 | Electron dev tooling (`npm run dev`, `npm run app`, electron-builder, `app-update.yml`) | Later | n/a | replaced by cargo and the Native installer |
 
 ---
@@ -692,19 +692,19 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| UI Automation tree for the island and every window (accesskit) | M7 | todo | names match today's |
-| Screen reader says "{project} is done" and "stopped with an error" (polite) | M7 | todo | |
-| Screen reader announces "{project} needs you: {text}" (alert) | M7 | todo | |
-| Island is a labelled region ("Pebble island") | M7 | todo | |
-| Keyboard only: Tab order, focus rings, arrow keys on the page row, Esc closes | M7 | todo | |
-| Allow and Deny buttons expose their keyboard shortcuts | M7 | todo | |
-| Toggle buttons expose pressed state (Wi-Fi, Bluetooth, mixer mute, filters) | M7 | todo | |
-| Sliders (volume, song position) have names and values | M7 | todo | |
-| Welcome tour headings take focus on each step; dots have a "Step n of N" label | M7 | todo | |
-| Page row shows a "needs attention" label | M7 | todo | |
-| Reduced motion respected everywhere (Windows setting or Settings) | M1 | wip | |
-| High contrast themes follow Windows | M7 | todo | |
-| Narrator pass on island and Settings | M7 | todo | |
+| UI Automation tree for the island and every window (accesskit) | M7 | done | checked with UI Automation 7 Dec on the island and Settings (tabs, switches, shortcuts, sliders, the line, the ask card, announcements); text nodes fixed (were blank) |
+| Screen reader says "{project} is done" and "stopped with an error" (polite) | M7 | wip | built (M7 audit); not checked live yet |
+| Screen reader announces "{project} needs you: {text}" (alert) | M7 | done | read through UI Automation 7 Dec: "site needs you: npm run build" |
+| Island is a labelled region ("Pebble island") | M7 | done | UI Automation: Group "Pebble island" |
+| Keyboard only: Tab order, focus rings, arrow keys on the page row, Esc closes | M7 | wip | built (M7 audit); not checked live yet |
+| Allow and Deny buttons expose their keyboard shortcuts | M7 | wip | built (M7 audit); not checked live yet |
+| Toggle buttons expose pressed state (Wi-Fi, Bluetooth, mixer mute, filters) | M7 | done | read through UI Automation 6 Dec |
+| Sliders (volume, song position) have names and values | M7 | done | read through UI Automation: Volume 42%, Song position 1:39 |
+| Welcome tour headings take focus on each step; dots have a "Step n of N" label | M7 | wip | built (M7 audit); not checked live yet |
+| Page row shows a "needs attention" label | M7 | wip | built (pages.rs badges); not read live yet |
+| Reduced motion respected everywhere (Windows setting or Settings) | M1 | wip | built (M7 audit); not checked live yet |
+| High contrast themes follow Windows | M7 | wip | built (M7 audit); not checked live yet |
+| Narrator pass on island and Settings | M7 | wip | UI Automation pass done on both (what Narrator reads); a listen with Narrator itself is left for the week of use |
 
 ---
 
@@ -712,14 +712,14 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Program under 15 MB (Piper voices are an optional download) | M7 | todo | CI checks |
-| Memory under 80 MB at rest with the island, hub and connectors running | M7 | todo | |
-| Memory under 150 MB with Settings open | M7 | todo | |
-| CPU at rest: none (frames only when something moves) | M7 | todo | |
-| First frame under 150 ms | M7 | todo | prototype: 84 ms |
+| Program under 15 MB (Piper voices are an optional download) | M7 | done | 6.8 MB; CI "Size budget" step checks it |
+| Memory under 80 MB at rest with the island, hub and connectors running | M7 | done | measured 6 Dec: 74 MB private, 56 MB working set (Electron 0.5.3: 239 / 557 MB, 8 processes) |
+| Memory under 150 MB with Settings open | M7 | done | measured 6 Dec: 85 MB private |
+| CPU at rest: none (frames only when something moves) | M7 | wip | frames only when something moves; at 60 fps: 1.15% of one core at rest (blinks at 30 fps), 0.47% tucked; tucked 0.36% = 7 threads each charged one 15.6 ms scheduler tick per 30 s (the floor Windows' accounting resolves). Electron 0.5.3: 1.5% |
+| First frame under 150 ms | M7 | done | CI "Startup budget" step: best 48-60 ms; ~270 ms on this PC (RivaTuner hooks D2D). Electron 0.5.3: first window ~1.3 s here |
 | Frame rate capped at 60 | M1 | wip | 16 ms timer |
-| Island uses the software Direct2D target | M0 | todo | avoids the 200 ms device start |
-| Startup and size budgets enforced in CI | M7 | todo | |
+| Island uses the software Direct2D target | M0 | wip | built (M7 audit); not checked live yet — was: avoids the 200 ms device start |
+| Startup and size budgets enforced in CI | M7 | done | native-ci.yml: 15 MB, and the first frame under 150 ms (best of 3 starts in a throwaway profile); the tray icon now comes up beside the first frame (it waited ~240 ms on Explorer). On this PC RivaTuner's hooks add ~200 ms to the first Direct2D surface |
 | A week of daily use without leaks or high CPU | M7 | todo | |
 
 ---

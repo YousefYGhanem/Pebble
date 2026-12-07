@@ -56,6 +56,13 @@ Section "Pebble Native"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
+  ; `pebble notify` / `pebble ask` in any console: a shim next to the exe, and the install folder on the user's PATH
+  ; (the app edits the PATH value itself: --user-path adds it once and tells other programs)
+  FileOpen $0 "$INSTDIR\pebble.cmd" w
+  FileWrite $0 '@echo off$\r$\n"%~dp0${APP_EXE}" %*$\r$\n'
+  FileClose $0
+  ExecWait '"$INSTDIR\${APP_EXE}" --user-path add "$INSTDIR"'
+
   CreateShortcut "$SMPROGRAMS\Pebble Native.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\icon.ico"
 
   WriteRegStr HKCU "Software\Pebble Native" "InstallDir" "$INSTDIR"
@@ -82,6 +89,10 @@ FunctionEnd
 
 Section "Uninstall"
   !insertmacro QuitRunning
+  ; Pebble Native out of every agent's hooks and the shells' start-up files, and off the PATH, while the exe is still here
+  ExecWait '"$INSTDIR\${APP_EXE}" --uninstall-hooks'
+  ExecWait '"$INSTDIR\${APP_EXE}" --user-path remove "$INSTDIR"'
+  Delete "$INSTDIR\pebble.cmd"
   Delete "$INSTDIR\${APP_EXE}"
   Delete "$INSTDIR\icon.ico"
   RMDir /r "$INSTDIR\extension"

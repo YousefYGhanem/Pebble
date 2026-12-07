@@ -1,5 +1,6 @@
-// Report a problem: a new issue on GitHub (.github/ISSUE_TEMPLATE/problem.yml) filled in through the link.
-// Nothing is sent from the app: the person reads it on GitHub and presses Create there.
+// Report a problem: a new issue on GitHub (.github/ISSUE_TEMPLATE/problem-native.yml, labelled bug and rust) filled in
+// through the link. Nothing is posted from the app: the person reads it on GitHub and presses Create there. Once it is
+// posted, .github/workflows/tidy-issue.yml has Pip's free AI write its title and fix the spelling.
 use regex::{NoExpand, Regex};
 use std::path::Path;
 
@@ -56,7 +57,7 @@ fn build(kind: Kind, description: &str, diagnostics: Option<&str>, log_lines: Op
     let mut diag = hide(diagnostics.unwrap_or(""));
     let mut lines: Vec<String> = log_lines.unwrap_or(&[]).iter().map(|l| hide(l)).collect();
     let make = |what: &str, diag: &str, log: &str| format!(
-        "https://github.com/YousefYGhanem/Pebble/issues/new?template=problem.yml&labels=native&title={}&what={}&version={}&diagnostics={}&log={}",
+        "https://github.com/YousefYGhanem/Pebble/issues/new?template=problem-native.yml&title={}&what={}&version={}&diagnostics={}&log={}",
         enc(&title), enc(what), enc(app), enc(diag), enc(log));
     // the newest lines matter most: drop the oldest until the link fits
     while lines.len() > 1 && make(&what, &diag, &lines.join("\n")).len() > MAX_URL { lines.drain(..lines.len().div_ceil(8)); }
@@ -71,7 +72,9 @@ fn build(kind: Kind, description: &str, diagnostics: Option<&str>, log_lines: Op
 
 /// The log's last lines (already free of tokens and keys: pebble_core::log masks them when writing).
 pub fn recent_log(log_file: &Path, n: usize) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(log_file) else { return vec![] };
+    // lossy: one bad byte (a write cut short) must not lose the whole log
+    let Ok(bytes) = std::fs::read(log_file) else { return vec![] };
+    let text = String::from_utf8_lossy(&bytes);
     let all: Vec<&str> = text.trim_end().lines().collect();
     all[all.len().saturating_sub(n)..].iter().map(|s| s.to_string()).collect()
 }
@@ -80,12 +83,22 @@ pub fn recent_log(log_file: &Path, n: usize) -> Vec<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_bad_byte_keeps_the_log() {
+        let f = std::env::temp_dir().join(format!("pebble-log-{}.log", std::process::id()));
+        std::fs::write(&f, b"first line\nhalf \xff written\nlast line\n").unwrap();
+        let got = recent_log(&f, 60);
+        let _ = std::fs::remove_file(&f);
+        assert_eq!(got.len(), 3);
+        assert_eq!(got[2], "last line");
+    }
+
     fn lines(n: usize) -> Vec<String> { (0..n).map(|i| format!("2026-01-01T00:00:{i:02} INFO [hub] line number {i} with some padding to make it longer")).collect() }
 
     #[test]
     fn fields_and_label() {
         let u = build(Kind::Crash, "It closes\nwhen I drag", None, None, "Pebble Native 0.6.0 on Windows 10.0.1", "");
-        assert!(u.starts_with("https://github.com/YousefYGhanem/Pebble/issues/new?template=problem.yml&labels=native&"));
+        assert!(u.starts_with("https://github.com/YousefYGhanem/Pebble/issues/new?template=problem-native.yml&"));
         assert!(u.contains("title=Crash%3A%20It%20closes&"));
         assert!(u.contains("what=It%20closes%0Awhen%20I%20drag&"));
         assert!(u.contains("version=Pebble%20Native%200.6.0%20on%20Windows%2010.0.1&"));

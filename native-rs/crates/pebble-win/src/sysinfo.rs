@@ -50,6 +50,27 @@ pub fn memory() -> Memory {
     Memory { total: m.ullTotalPhys, available: m.ullAvailPhys.min(m.ullTotalPhys) }
 }
 
+/// Windows' high contrast mode is on (Settings → Accessibility → Contrast themes).
+pub fn high_contrast() -> bool {
+    use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    use windows::Win32::UI::WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS};
+    let mut hc = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    // SAFETY: hc is a HIGHCONTRASTW with its size set, as the call needs
+    unsafe { windows::Win32::UI::WindowsAndMessaging::SystemParametersInfoW(SPI_GETHIGHCONTRAST, hc.cbSize, Some((&mut hc as *mut HIGHCONTRASTW).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) }.is_ok()
+        && hc.dwFlags.0 & HCF_HIGHCONTRASTON.0 != 0
+}
+
+/// Windows' "app mode" is dark (Settings → Personalization → Colors); true when it can't be read, as before.
+pub fn apps_dark() -> bool {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows::core::w;
+    let mut v = 0u32;
+    let mut n = 4u32;
+    // SAFETY: a DWORD out buffer of the size given
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"), w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut u32 as *mut _), Some(&mut n)) };
+    r != windows::Win32::Foundation::ERROR_SUCCESS || v == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

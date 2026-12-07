@@ -1,33 +1,36 @@
 // Pebble for VS Code and Cursor (plain JavaScript: no build step).
 //  - vscode://pebble.pebble/focus?pids=1,2,3 (or cursor://…): shows the terminal tab whose shell is one of those
-//    processes. Pebble opens this URL from "Jump to terminal" when an agent runs in this editor.
-//  - optional: tells Pebble when a long terminal command finishes (terminal shell integration, VS Code 1.93+).
+//    processes. Pebble and Pebble Native open this URL from "Jump to terminal" when an agent runs in this editor.
+//  - optional: tells Pebble (and Pebble Native) when a long terminal command finishes (terminal shell integration, VS Code 1.93+).
 const vscode = require('vscode')
 const fs = require('fs')
 const path = require('path')
 const http = require('http')
 
-/** Pebble's port and token (%APPDATA%\Pebble, or the Store version's ~/.pebble), or null when Pebble is not set up. */
-function pebble() {
-  let dir = path.join(process.env.APPDATA || '', 'Pebble')
-  if (!fs.existsSync(path.join(dir, 'hook-token'))) dir = path.join(require('os').homedir(), '.pebble')
-  try {
-    const token = fs.readFileSync(path.join(dir, 'hook-token'), 'utf8').trim()
-    let port = 47901
-    try { port = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).server?.port ?? port } catch {}
-    return { port, token }
-  } catch { return null }
+/** Where to tell: Pebble (%APPDATA%\Pebble, or the Store version's ~/.pebble) and Pebble Native (%APPDATA%\Pebble Native),
+ *  each with its port, token and header; only the ones set up on this PC. */
+function pebbles() {
+  const read = (dir, port, header) => {
+    try {
+      const token = fs.readFileSync(path.join(dir, 'hook-token'), 'utf8').trim()
+      try { port = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).server?.port ?? port } catch {}
+      return { port, token, header }
+    } catch { return null }
+  }
+  const appData = process.env.APPDATA || ''
+  const electron = read(path.join(appData, 'Pebble'), 47901, 'X-Pebble-Token') ?? read(path.join(require('os').homedir(), '.pebble'), 47901, 'X-Pebble-Token')
+  return [electron, read(path.join(appData, 'Pebble Native'), 47911, 'X-Pebble-Native-Token')].filter(Boolean)
 }
 
 function notify(body) {
-  const p = pebble()
-  if (!p) return
   const data = Buffer.from(JSON.stringify(body))
-  const req = http.request({ host: '127.0.0.1', port: p.port, path: '/notify', method: 'POST', timeout: 3000,
-    headers: { 'X-Pebble-Token': p.token, 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': data.length } })
-  req.on('error', () => {}) // Pebble not running: nothing to do
-  req.on('timeout', () => req.destroy())
-  req.end(data)
+  for (const p of pebbles()) {
+    const req = http.request({ host: '127.0.0.1', port: p.port, path: '/notify', method: 'POST', timeout: 3000,
+      headers: { [p.header]: p.token, 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': data.length } })
+    req.on('error', () => {}) // that one isn't running: nothing to do
+    req.on('timeout', () => req.destroy())
+    req.end(data)
+  }
 }
 
 const duration = s => (s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`)

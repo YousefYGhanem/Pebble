@@ -71,10 +71,17 @@ pub fn checks(i: &Inputs) -> Vec<Line> {
     let ext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
     for cmd in CLIS {
         let found = on_path(cmd, &path, &ext);
-        v.push(Line::new(format!("Chat: {cmd} command"), found.is_some(), found.map(|p| p.display().to_string()).unwrap_or_else(|| "not on PATH".into())));
+        // a CLI that isn't installed is not a fault: only the ones found are listed as working
+        v.push(match found {
+            Some(p) => Line::new(format!("Chat: {cmd} command"), true, p.display().to_string()),
+            None => Line::note(format!("Chat: {cmd} command"), "not installed (not on PATH)".to_string()),
+        });
     }
-    v.push(Line::new("Browser extension", i.extension_heard_secs_ago.is_some(),
-        i.extension_heard_secs_ago.map(|s| format!("last heard {s} s ago")).unwrap_or_else(|| "not paired, or no chat tab open".into())));
+    // the chat apps are optional and off until set up
+    v.push(match i.extension_heard_secs_ago {
+        Some(s) => Line::new("Browser extension", true, format!("last heard {s} s ago")),
+        None => Line::note("Browser extension".to_string(), "not paired, or no chat tab open".to_string()),
+    });
     v
 }
 
@@ -121,7 +128,7 @@ mod tests {
         assert!(!t.contains("Gemini") && !t.contains("Off"));
         assert!(t.contains("✗ Connector: Spotify — token expired"));
         assert!(t.contains("✗ Chat: Claude — needs a key"));
-        assert!(t.contains("✗ Browser extension"));
+        assert!(t.contains("- Browser extension — not paired"));
     }
 }
 

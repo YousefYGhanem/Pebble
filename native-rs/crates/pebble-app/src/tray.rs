@@ -12,6 +12,9 @@ pub const ISSUE: usize = 2;
 pub const QUIT: usize = 3;
 pub const UPDATE: usize = 4;
 pub const SETTINGS: usize = 5;
+pub const TUCK: usize = 6;
+pub const TOASTS: usize = 7;
+pub const SOUNDS: usize = 8;
 
 fn copy(dst: &mut [u16], s: &str) {
     let n = dst.len() - 1;
@@ -49,6 +52,22 @@ pub fn set_icon(hwnd: HWND, icon: &str) {
     }
 }
 
+/// The tooltip: "Pebble Native (beta) · 2 working · 1 needs you · tucked away" (app/main/index.ts updateTrayStatus).
+pub fn tip(working: usize, asks: usize, tucked: bool) -> String {
+    let mut parts = vec!["Pebble Native (beta)".to_string()];
+    if working > 0 { parts.push(t("m.tray.working", &[("n", &working.to_string())])); }
+    if asks > 0 { parts.push(t("m.tray.asks", &[("n", &asks.to_string())])); }
+    if tucked { parts.push(t("m.tray.isTucked", &[])); }
+    parts.join(" \u{b7} ")
+}
+
+pub fn set_tip(hwnd: HWND, tip: &str) {
+    let mut d = data(hwnd);
+    d.uFlags = NIF_TIP | NIF_SHOWTIP;
+    copy(&mut d.szTip, tip);
+    unsafe { let _ = Shell_NotifyIconW(NIM_MODIFY, &d); }
+}
+
 /// A one-off notice from the tray (Windows shows it as a notification).
 pub fn notice(hwnd: HWND, title: &str, text: &str) {
     let mut d = data(hwnd);
@@ -62,12 +81,15 @@ pub fn notice(hwnd: HWND, title: &str, text: &str) {
 pub fn remove(hwnd: HWND) { unsafe { let _ = Shell_NotifyIconW(NIM_DELETE, &data(hwnd)); } }
 
 /// The menu, at the mouse; an update waiting comes first ("Restart to update to …").
-pub fn menu(hwnd: HWND, update: Option<&str>) {
+/// tucked, notifications and sounds show as checkmarks.
+pub fn menu(hwnd: HWND, update: Option<&str>, tucked: bool, toasts: bool, sound: bool) {
     let wide = |s: String| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
     unsafe {
         let Ok(m) = CreatePopupMenu() else { return };
         let open = wide(t("m.tray.open", &[]));
         let settings = wide(t("m.tray.settings", &[]));
+        let (tuck, notif, sounds) = (wide(t("m.tray.tucked", &[])), wide(t("m.tray.notifications", &[])), wide(t("m.tray.sounds", &[])));
+        let checked = |on: bool| if on { MF_STRING | MF_CHECKED } else { MF_STRING };
         let issue = wide(t("m.tray.report", &[]));
         let quit = wide(t("m.tray.quit", &[]));
         let restart = wide(t("m.tray.update", &[("version", update.unwrap_or_default())]));
@@ -76,6 +98,11 @@ pub fn menu(hwnd: HWND, update: Option<&str>) {
             let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         }
         let _ = AppendMenuW(m, MF_STRING, OPEN, PCWSTR(open.as_ptr()));
+        let _ = AppendMenuW(m, checked(tucked), TUCK, PCWSTR(tuck.as_ptr()));
+        let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
+        let _ = AppendMenuW(m, checked(toasts), TOASTS, PCWSTR(notif.as_ptr()));
+        let _ = AppendMenuW(m, checked(sound), SOUNDS, PCWSTR(sounds.as_ptr()));
+        let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         let _ = AppendMenuW(m, MF_STRING, SETTINGS, PCWSTR(settings.as_ptr()));
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
         let _ = AppendMenuW(m, MF_STRING, ISSUE, PCWSTR(issue.as_ptr()));
@@ -85,5 +112,15 @@ pub fn menu(hwnd: HWND, update: Option<&str>) {
         let _ = SetForegroundWindow(hwnd); // so the menu closes when you click elsewhere
         let _ = TrackPopupMenu(m, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, p.x, p.y, None, hwnd, None);
         let _ = DestroyMenu(m);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_tooltip_says_what_goes_on() {
+        assert_eq!(super::tip(0, 0, false), "Pebble Native (beta)");
+        assert_eq!(super::tip(2, 1, true), "Pebble Native (beta) \u{b7} 2 working \u{b7} 1 needs you \u{b7} tucked away");
+        assert_eq!(super::tip(1, 0, false), "Pebble Native (beta) \u{b7} 1 working");
     }
 }

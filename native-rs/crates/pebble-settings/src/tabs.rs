@@ -409,6 +409,9 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
         Tab::Advanced => {
             ui.h1(&t("tab.advanced"), None)?;
             ui.card()?;
+            let scenes = std::iter::once(choice(t("advanced.sceneOff"), v.scene.is_none(), Act::Scene(None)))
+                .chain(v.scenes.iter().map(|(id, label)| choice(label.clone(), v.scene.as_deref() == Some(id.as_str()), Act::Scene(Some(id.clone())))));
+            ui.select_row(&t("advanced.scene"), Some(&t("advanced.sceneHint")), "advanced.scene", scenes.collect())?;
             let edited = v.settings.server.port != v.port_now;
             let rw = if edited { ui.button_size(&t("advanced.restartNow"))? + 8.0 } else { 0.0 };
             let f = ui.row(&t("advanced.port"), Some(&t("advanced.portHint")), None, 90.0 + rw, 30.0)?;
@@ -455,16 +458,20 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
                 if let Some(h) = ui.hits.last_mut() { h.role = pebble_ui::a11y::Role::RadioButton; h.toggled = Some(k == kind); }
             }
             let f = ui.col(&t("report.what"), Some(&t("report.whatHint")), 90.0)?;
-            ui.area(f, "report.what", &t("report.what"), "", |_| None)?;
-            ui.st.seen.remove("report.what"); // what you type stays: it isn't a setting
+            // what you type stays (it isn't a setting): the box's own text is its value, so a redraw never resets it
+            let what = ui.st.fields.get("report.what").map(|f| f.edit.text.clone()).unwrap_or_default();
+            ui.area(f, "report.what", &t("report.what"), &what, |_| None)?;
             for (key, label, hint) in [("report:diag", "report.diagnostics", "report.diagnosticsHint"), ("report:log", "report.log", "report.logHint")] {
                 let on = ui.st.local.contains(key);
                 let f = ui.row(&t(label), Some(&t(hint)), None, Ui::SWITCH.0, Ui::SWITCH.1)?;
                 ui.switch_on(f, on, &t(label), On::Local(key.into()), false)?;
             }
-            let ow = ui.button_size(&t("report.open"))?;
+            // the ticked checks run first: the button says so until the link opens
+            let waiting = v.diag_running && ui.st.local.contains("report:diag");
+            let open = t(if waiting { "diag.running" } else { "report.open" });
+            let ow = ui.button_size(&open)?;
             let f = ui.row(&t("report.github"), None, None, ow, 30.0)?;
-            ui.button(f.x, f.y, &t("report.open"), On::Local("report:open".into()), true, false)?;
+            ui.button(f.x, f.y, &open, On::Local("report:open".into()), true, waiting)?;
             ui.end()?;
 
             let y = ui.y + 6.0;
@@ -623,6 +630,7 @@ fn pick(ui: &mut Ui, v: &View, c: &pebble_connectors::View, fl: &pebble_connecto
 
 /// The release notes that come with Pebble Native, newest first (add each release's file here).
 pub const NOTES: &[(&str, &str)] = &[
+    ("0.7.0", include_str!("../../../release-notes/0.7.0.md")),
     ("0.6.0", include_str!("../../../release-notes/0.6.0.md")),
     ("0.5.0", include_str!("../../../release-notes/0.5.0.md")),
     ("0.4.0", include_str!("../../../release-notes/0.4.0.md")),

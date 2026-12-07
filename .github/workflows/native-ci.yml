@@ -32,6 +32,24 @@ jobs:
           size=$(stat -c %s target/release/PebbleNative.exe)
           echo "PebbleNative.exe is $size bytes"
           test "$size" -le 15728640
+      - name: Startup budget (first frame under 150 ms, best of 3)
+        run: |
+          # a throwaway profile: nothing of the runner's own is read or changed
+          export USERPROFILE="$RUNNER_TEMP/pn-home" HOME="$RUNNER_TEMP/pn-home" APPDATA="$RUNNER_TEMP/pn-home/AppData/Roaming" LOCALAPPDATA="$RUNNER_TEMP/pn-home/AppData/Local" CODEX_HOME="$RUNNER_TEMP/pn-home/.codex"
+          mkdir -p "$APPDATA" "$LOCALAPPDATA"
+          log="$APPDATA/Pebble Native/logs/pebble.log"
+          for i in 1 2 3; do
+            ./target/release/PebbleNative.exe & pid=$!
+            for t in $(seq 40); do [ "$(grep -c 'first frame' "$log" 2>/dev/null)" -ge "$i" ] && break; sleep 0.5; done
+            ./target/release/PebbleNative.exe --quit
+            for t in $(seq 40); do kill -0 $pid 2>/dev/null || break; sleep 0.5; done
+            kill $pid 2>/dev/null || true
+          done
+          cat "$log" || true
+          best=$(grep -o 'first frame after [0-9.]*' "$log" | awk '{print $4}' | sort -n | head -1)
+          test -n "$best" || { echo "no first frame was logged"; exit 1; }
+          echo "best first frame: $best ms"
+          awk -v b="$best" 'BEGIN { exit !(b < 150) }'
       - name: Installer (unsigned, to check the NSIS script)
         working-directory: .
         run: |

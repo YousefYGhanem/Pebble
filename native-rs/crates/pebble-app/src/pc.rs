@@ -158,6 +158,7 @@ impl App {
         let game = self.store.settings.island.game_mode && fullscreen::fullscreen_near(self.win.hwnd.0 as isize);
         if game != self.pc.game {
             self.pc.game = game;
+            self.island.set_game(game);
             info!("island", "{}", if game { "full screen on the island's screen" } else { "nothing full screen" });
             changed = true;
         }
@@ -181,7 +182,9 @@ impl App {
             }
         }
         // resting
-        let away = pebble_win::idle::idle_seconds() >= self.store.settings.pip.sleep_after_minutes * 60.0;
+        let idle = pebble_win::idle::idle_seconds();
+        self.island.set_idle(idle as u64); // Pip sleeps after sleepAfterMinutes
+        let away = idle >= self.store.settings.pip.sleep_after_minutes * 60.0;
         let battery = self.pc.watch.reading().is_some_and(|r| r.plugged == Some(false));
         let level = rest_level(away, game, battery, self.island.tucked, &self.store.settings.features.rest);
         if level != self.pc.rest {
@@ -189,6 +192,7 @@ impl App {
             self.pc.rest = level;
             self.pc.paused.store(level != Rest::Awake, Ordering::Relaxed);
             self.connectors_pause(level != Rest::Awake);
+            crate::day::RESTING.store(level != Rest::Awake, Ordering::Relaxed);
             self.chat.set_resting(level != Rest::Awake);
         }
         // the Windows drive: under 8% or 5 GB free, a peek and a toast at most once a day (looked at every 10 minutes)

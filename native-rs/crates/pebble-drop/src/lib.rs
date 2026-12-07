@@ -276,7 +276,8 @@ fn new_key() -> Option<String> {
     unsafe { BCryptGenRandom(None, &mut b, BCRYPT_USE_SYSTEM_PREFERRED_RNG) }.is_ok().then(|| b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
-fn qr_modules(url: &str) -> Option<Vec<Vec<bool>>> {
+/// The QR code for a link: rows of dark (true) modules.
+pub fn qr_modules(url: &str) -> Option<Vec<Vec<bool>>> {
     let q = qrcodegen::QrCode::encode_text(url, qrcodegen::QrCodeEcc::Medium).ok()?;
     Some((0..q.size()).map(|y| (0..q.size()).map(|x| q.get_module(x, y)).collect()).collect())
 }

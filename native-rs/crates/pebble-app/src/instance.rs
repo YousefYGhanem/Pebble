@@ -10,7 +10,11 @@ pub const CLASS: PCWSTR = w!("PebbleNativeIsland");
 
 /// Held for the app's life; None when another Pebble Native already runs.
 pub fn claim() -> Option<HANDLE> {
-    let h = unsafe { CreateMutexW(None, true, w!("Local\\PebbleNative.SingleInstance")) }.ok()?;
+    // one per data folder: the same for every normal start, apart for a copy run with another APPDATA (tests)
+    let dir = pebble_core::store::data_dir().display().to_string().to_lowercase();
+    let hash = dir.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    let name: Vec<u16> = format!("Local\\PebbleNative.SingleInstance.{hash:016x}").encode_utf16().chain([0]).collect();
+    let h = unsafe { CreateMutexW(None, true, PCWSTR(name.as_ptr())) }.ok()?;
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         unsafe { let _ = CloseHandle(h); }
         return None;

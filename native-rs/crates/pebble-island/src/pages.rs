@@ -88,6 +88,17 @@ pub fn draw(ui: &mut Ui, cx: &mut Ctx, page: PageId, x: f32, y: f32, w: f32, ses
         }
         PageId::Agents => 0.0,
     };
+    if let Some(tip @ ("tuck" | "drop")) = cx.views.tip {
+        // a once-only tip and "Got it"
+        let pal = ui.pal;
+        let by = y + h + 4.0;
+        let label = t("i.tip.ok", &[]);
+        let bw = ui.layout(&label, &pal.font(0.93).semibold(), 200.0)?.width + 30.0;
+        ui.rect(x0, by, inner, 34.0, 17.0, pal.s2)?;
+        ui.text(&t(&format!("i.tip.{tip}"), &[]), &pal.font(0.86), x0 + 14.0, by + 9.0, inner - bw - 28.0, pal.text)?;
+        ui.button(&label, None, x0 + inner - bw - 4.0, by + 2.0, bw, Style::Normal, Action::View(View::TipOk))?;
+        h += 42.0;
+    }
     if let Some(msg) = &cx.day.undo {
         // an undo offer: what just happened, and Undo
         let pal = ui.pal;
@@ -165,7 +176,7 @@ fn home(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Session])
     let busy: Vec<&Session> = sessions.iter().filter(|s| matches!(s.status, Status::Running | Status::Question)).collect();
     if let Some(b) = busy.first() {
         let h = value(ui, &t("i.home.working", &[("n", &busy.len().to_string())]), vx, vy, false)?;
-        line(ui, &format!("{} · {}", b.project, words::detail_text(&b.detail)), vx, vy + h + 2.0)?;
+        line(ui, &format!("{} · {}", b.project, words::one_line(&words::detail_text(&b.detail))), vx, vy + h + 2.0)?;
     } else if let Some(s) = sessions.first() {
         let h = value(ui, &t("i.home.allDone", &[]), vx, vy, false)?;
         line(ui, &s.project, vx, vy + h + 2.0)?;
@@ -204,6 +215,31 @@ fn home(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Session])
     let cards: Vec<&crate::widgets::Widget> = d.widgets.iter().filter(|w| w.kind == crate::widgets::Kind::Card).take(4).collect();
     if !cards.is_empty() { cy += crate::widgets::cards(ui, &cards, x, cy, w, 4, 76.0)? + 10.0; }
     if !d.batteries.is_empty() { cy += crate::widgets::batteries(ui, &d.batteries, x, cy, w)? + 10.0; }
+
+    // what your agents did today (yesterday's, until today has something); it opens Agents
+    if let Some((today, a)) = &d.agents_day {
+        use pebble_state::today::{Unit, spent_of};
+        let label = t(if *today { "i.day.today" } else { "i.day.yesterday" }, &[]);
+        let mut facts = vec![t("i.day.done", &[("n", &a.tasks.to_string())])];
+        if a.seconds > 0 { facts.push(t("i.day.time", &[("time", &span(u64::from(a.seconds)))])); }
+        if a.files > 0 { facts.push(t("i.day.files", &[("n", &a.files.to_string())])); }
+        let mut spent: Vec<_> = a.spent.iter().map(|(ag, s)| (ag.name(), s.unit, spent_of(s))).filter(|x| x.2 > 0.0).collect();
+        spent.sort_by(|p, q| p.0.cmp(q.0));
+        for (name, unit, n) in spent {
+            facts.push(match unit {
+                Unit::Percent => t("i.day.week", &[("agent", name), ("n", &format!("{n:.0}"))]),
+                Unit::Tokens => t("i.day.tokens", &[("agent", name), ("n", &if n >= 1e6 { format!("{:.1}M", n / 1e6) } else if n >= 1e3 { format!("{:.0}k", n / 1e3) } else { format!("{n:.0}") })]),
+            });
+        }
+        let f = Frame { x, y: cy, w, h: 36.0 };
+        ui.rect(x, cy, w, f.h, 12.0, if ui.hovered(f) { pal.s2 } else { pal.s1 })?;
+        icons::draw(ui.c, "agents", x + 12.0, cy + 11.5, 13.0, pal.muted)?;
+        let lw = ui.layout(&label, &pal.font(0.85), w / 2.0)?.width;
+        ui.text(&label, &pal.font(0.85), x + 30.0, cy + 9.5, lw + 2.0, pal.muted)?;
+        ui.text(&facts.join(" · "), &pal.font(0.86), x + 42.0 + lw, cy + 9.5, w - lw - 54.0, pal.text)?;
+        ui.hit(f, Action::Page(PageId::Agents), &format!("{label}: {}", facts.join(", ")), Role::Button)?;
+        cy += f.h + 10.0;
+    }
 
     // the day at a glance: prayer, screen time, water, each only when there is one
     let mut parts: Vec<(&str, String)> = vec![];
@@ -334,11 +370,12 @@ fn music(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     // the progress line you can click or drag to jump, and the times
     let py = cy + cover + 14.0;
     let frac = if m.duration_ms > 0 { pos as f32 / m.duration_ms as f32 } else { 0.0 };
+    let wavy = m.playing && !cx.reduced; // flat when paused
     if m.can_seek && m.duration_ms > 0 {
-        ui.slider(x, py, player_w, frac, &t("i.music.position", &[]), &words::clock(pos), pal.text, Action::Slider(SliderId::Seek))?;
+        ui.slider_line(x, py, player_w, frac, &t("i.music.position", &[]), &words::clock(pos), pal.text, Action::Slider(SliderId::Seek), wavy)?;
     } else {
-        ui.rect(x, py + 10.0, player_w, 4.0, 2.0, pal.s3)?;
-        ui.rect(x, py + 10.0, player_w * frac, 4.0, 2.0, pal.text)?;
+        ui.line(x, py + 12.0, player_w, pal.s3, wavy)?;
+        ui.line(x, py + 12.0, player_w * frac, pal.text, wavy)?;
     }
     ui.text(&words::clock(pos), &pal.font(0.8), x, py + 24.0, 80.0, pal.muted)?;
     if m.duration_ms > 0 {

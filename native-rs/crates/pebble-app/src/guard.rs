@@ -143,7 +143,7 @@ impl App {
         let n = unsafe { GetWindowTextW(fg, &mut buf) };
         let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
         let Some(site) = self.today_guard().decide(&g, &process, &title, true, pebble_core::time::now_ms()) else { return };
-        let reduced = self.store.settings.motion.mode == "reduced";
+        let reduced = self.island.reduced();
         match Calm::open(&self.gfx, site, fg, self.store.theme.clone(), reduced) {
             Ok(c) => self.calm = Some(c),
             Err(e) => { pebble_core::warn!("guard", "no calm screen: {e}"); self.today_guard().go_back(); }
