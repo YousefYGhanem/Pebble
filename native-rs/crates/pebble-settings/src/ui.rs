@@ -358,10 +358,15 @@ impl<'a, 'b> Ui<'a, 'b> {
         let field = self.st.fields.entry(id.to_string()).or_insert_with(|| {
             let mut fl = if area { Field::area(font.clone(), placeholder, f.x, f.y, f.w, f.h) } else { Field::new(font.clone(), placeholder, f.x, f.y, f.w, f.h) };
             fl.edit = pebble_ui::edit::Edit::new(value);
+            fl.edit.multiline = area; // a fresh Edit is one line: an area must stay multiline
             fl
         });
         // the saved value changed (or was refused): show it again unless you are typing
-        if !editing && self.st.seen.get(id).is_none_or(|s| s != value) { field.edit = pebble_ui::edit::Edit::new(value); }
+        if !editing && self.st.seen.get(id).is_none_or(|s| s != value) {
+            let multiline = field.edit.multiline; // an area stays an area (a fresh Edit is one line, drawn centred)
+            field.edit = pebble_ui::edit::Edit::new(value);
+            field.edit.multiline = multiline;
+        }
         self.st.seen.insert(id.to_string(), value.to_string());
         field.placeholder = placeholder.to_string();
         (field.x, field.y, field.w, field.h) = (f.x, f.y, f.w, f.h);

@@ -72,7 +72,9 @@ fn build(kind: Kind, description: &str, diagnostics: Option<&str>, log_lines: Op
 
 /// The log's last lines (already free of tokens and keys: pebble_core::log masks them when writing).
 pub fn recent_log(log_file: &Path, n: usize) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(log_file) else { return vec![] };
+    // lossy: one bad byte (a write cut short) must not lose the whole log
+    let Ok(bytes) = std::fs::read(log_file) else { return vec![] };
+    let text = String::from_utf8_lossy(&bytes);
     let all: Vec<&str> = text.trim_end().lines().collect();
     all[all.len().saturating_sub(n)..].iter().map(|s| s.to_string()).collect()
 }
@@ -80,6 +82,16 @@ pub fn recent_log(log_file: &Path, n: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bad_byte_keeps_the_log() {
+        let f = std::env::temp_dir().join(format!("pebble-log-{}.log", std::process::id()));
+        std::fs::write(&f, b"first line\nhalf \xff written\nlast line\n").unwrap();
+        let got = recent_log(&f, 60);
+        let _ = std::fs::remove_file(&f);
+        assert_eq!(got.len(), 3);
+        assert_eq!(got[2], "last line");
+    }
 
     fn lines(n: usize) -> Vec<String> { (0..n).map(|i| format!("2026-01-01T00:00:{i:02} INFO [hub] line number {i} with some padding to make it longer")).collect() }
 

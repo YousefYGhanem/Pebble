@@ -56,6 +56,8 @@ pub fn tree(root: &Item, focus: u64, scale: f32) -> TreeUpdate {
     }
     let mut nodes = vec![];
     add(root, scale, &mut nodes);
+    // a focused item that just went (or whose id changed with its label) would make AccessKit panic: the window keeps focus
+    let focus = if nodes.iter().any(|(id, _)| id.0 == focus) { focus } else { root.id };
     TreeUpdate {
         nodes,
         tree: Some(TreeInfo { root: NodeId(root.id), toolkit_name: Some("pebble-ui".into()), toolkit_version: Some(env!("CARGO_PKG_VERSION").into()) }),
@@ -111,5 +113,6 @@ mod tests {
         assert_eq!(allow.bounds(), Some(Rect { x0: 15.0, y0: 30.0, x1: 195.0, y1: 72.0 }));
         assert!(allow.supports_action(Action::Click));
         assert_eq!(t.nodes[0].1.children(), &[NodeId(2)]);
+        assert_eq!(tree(&root, 7, 1.0).focus, NodeId(1), "a focus that went falls back to the window");
     }
 }

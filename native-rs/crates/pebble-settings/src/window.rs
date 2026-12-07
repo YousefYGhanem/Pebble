@@ -403,8 +403,13 @@ impl Inner {
         let tree: Vec<_> = self.hits.iter().map(|h| (h.label.clone(), h.toggled, h.value.clone())).collect();
         if tree == self.tree { return }
         self.tree = tree;
+        // two hits with the same action and label (say two identical diagnostics lines) share an id, and AccessKit
+        // panics on a duplicate child: a repeat gets its own id (it never takes focus, as focus finds the first)
+        let mut seen = std::collections::HashSet::new();
         let items = self.hits.iter().map(|h| {
-            let mut it = Item::button(h.id(), &h.label, h.frame);
+            let mut id = h.id();
+            while !seen.insert(id) { id = id.rotate_left(7) ^ 0x9e37_79b9_7f4a_7c15 | 1; }
+            let mut it = Item::button(id, &h.label, h.frame);
             it.role = h.role;
             it.toggled = h.toggled;
             it.value = h.value.clone();

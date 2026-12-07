@@ -458,17 +458,20 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
                 if let Some(h) = ui.hits.last_mut() { h.role = pebble_ui::a11y::Role::RadioButton; h.toggled = Some(k == kind); }
             }
             let f = ui.col(&t("report.what"), Some(&t("report.whatHint")), 90.0)?;
-            ui.area(f, "report.what", &t("report.what"), "", |_| None)?;
-            ui.st.seen.remove("report.what"); // what you type stays: it isn't a setting
+            // what you type stays (it isn't a setting): the box's own text is its value, so a redraw never resets it
+            let what = ui.st.fields.get("report.what").map(|f| f.edit.text.clone()).unwrap_or_default();
+            ui.area(f, "report.what", &t("report.what"), &what, |_| None)?;
             for (key, label, hint) in [("report:diag", "report.diagnostics", "report.diagnosticsHint"), ("report:log", "report.log", "report.logHint")] {
                 let on = ui.st.local.contains(key);
                 let f = ui.row(&t(label), Some(&t(hint)), None, Ui::SWITCH.0, Ui::SWITCH.1)?;
                 ui.switch_on(f, on, &t(label), On::Local(key.into()), false)?;
             }
-            let open = t("report.open");
+            // the ticked checks run first: the button says so until the link opens
+            let waiting = v.diag_running && ui.st.local.contains("report:diag");
+            let open = t(if waiting { "diag.running" } else { "report.open" });
             let ow = ui.button_size(&open)?;
             let f = ui.row(&t("report.github"), None, None, ow, 30.0)?;
-            ui.button(f.x, f.y, &open, On::Local("report:open".into()), true, false)?;
+            ui.button(f.x, f.y, &open, On::Local("report:open".into()), true, waiting)?;
             ui.end()?;
 
             let y = ui.y + 6.0;
