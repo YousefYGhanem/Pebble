@@ -497,7 +497,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Rest level: away (as long as Pip takes to fall asleep) or a full-screen game pauses the same, except music | M4 | wip | `features.rest.away`, `games` |
 | Rest level: on battery pauses connectors and PC readings | M4 | wip | `features.rest.battery` |
 | Coming back wakes everything within a few seconds | M4 | wip | |
-| Resting uses about 0% CPU; tucked about 0.1% | M7 | todo | budget check |
+| Resting uses about 0% CPU; tucked about 0.1% | M7 | wip | measured 7 Dec: resting 1.15%, tucked 0.36% of one core (see "CPU at rest") |
 | Keyboard layout, Caps Lock and mute readings from Windows | M4 | done | read live (pebble-win peeks) |
 
 ---
@@ -692,10 +692,10 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| UI Automation tree for the island and every window (accesskit) | M7 | wip | checked with UI Automation 6 Dec (tabs, buttons, sliders, line, ask card, announcements); text nodes fixed (were blank) |
+| UI Automation tree for the island and every window (accesskit) | M7 | done | checked with UI Automation 7 Dec on the island and Settings (tabs, switches, shortcuts, sliders, the line, the ask card, announcements); text nodes fixed (were blank) |
 | Screen reader says "{project} is done" and "stopped with an error" (polite) | M7 | wip | built (M7 audit); not checked live yet |
-| Screen reader announces "{project} needs you: {text}" (alert) | M7 | wip | built (M7 audit); not checked live yet |
-| Island is a labelled region ("Pebble island") | M7 | wip | built (M7 audit); not checked live yet |
+| Screen reader announces "{project} needs you: {text}" (alert) | M7 | done | read through UI Automation 7 Dec: "site needs you: npm run build" |
+| Island is a labelled region ("Pebble island") | M7 | done | UI Automation: Group "Pebble island" |
 | Keyboard only: Tab order, focus rings, arrow keys on the page row, Esc closes | M7 | wip | built (M7 audit); not checked live yet |
 | Allow and Deny buttons expose their keyboard shortcuts | M7 | wip | built (M7 audit); not checked live yet |
 | Toggle buttons expose pressed state (Wi-Fi, Bluetooth, mixer mute, filters) | M7 | done | read through UI Automation 6 Dec |
@@ -704,7 +704,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Page row shows a "needs attention" label | M7 | wip | built (pages.rs badges); not read live yet |
 | Reduced motion respected everywhere (Windows setting or Settings) | M1 | wip | built (M7 audit); not checked live yet |
 | High contrast themes follow Windows | M7 | wip | built (M7 audit); not checked live yet |
-| Narrator pass on island and Settings | M7 | wip | UI Automation pass done on the island; a listen with Narrator itself and Settings left |
+| Narrator pass on island and Settings | M7 | wip | UI Automation pass done on both (what Narrator reads); a listen with Narrator itself is left for the week of use |
 
 ---
 
@@ -712,10 +712,10 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Program under 15 MB (Piper voices are an optional download) | M7 | wip | built (M7 audit); not checked live yet — was: CI checks |
+| Program under 15 MB (Piper voices are an optional download) | M7 | done | 6.8 MB; CI "Size budget" step checks it |
 | Memory under 80 MB at rest with the island, hub and connectors running | M7 | done | measured 6 Dec: 74 MB private, 56 MB working set (Electron 0.5.3: 239 / 557 MB, 8 processes) |
 | Memory under 150 MB with Settings open | M7 | done | measured 6 Dec: 85 MB private |
-| CPU at rest: none (frames only when something moves) | M7 | wip | frames only when something moves; at 60 fps: 1.15% of one core at rest (blinks at 30 fps), 0.47% tucked; the tucked cost is still to find. Electron 0.5.3: 1.5% |
+| CPU at rest: none (frames only when something moves) | M7 | wip | frames only when something moves; at 60 fps: 1.15% of one core at rest (blinks at 30 fps), 0.47% tucked; tucked 0.36% = 7 threads each charged one 15.6 ms scheduler tick per 30 s (the floor Windows' accounting resolves). Electron 0.5.3: 1.5% |
 | First frame under 150 ms | M7 | done | CI "Startup budget" step: best 48-60 ms; ~270 ms on this PC (RivaTuner hooks D2D). Electron 0.5.3: first window ~1.3 s here |
 | Frame rate capped at 60 | M1 | wip | 16 ms timer |
 | Island uses the software Direct2D target | M0 | wip | built (M7 audit); not checked live yet — was: avoids the 200 ms device start |
