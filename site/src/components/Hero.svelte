@@ -5,6 +5,7 @@
   import IslandDemo, { type IslandState } from './IslandDemo.svelte'
   import DownloadButton from './DownloadButton.svelte'
   import StoreButton from './StoreButton.svelte'
+  import NativeButton from './NativeButton.svelte'
   import PipCanvas from './PipCanvas.svelte'
   import Icon from './Icon.svelte'
   import type { PipMood } from '../../content/types'
@@ -77,6 +78,7 @@
     <div class="ctas intro" style="--i: 3">
       <DownloadButton />
       <StoreButton />
+      <NativeButton />
     </div>
     <p class="small intro" style="--i: 4">{h.small}</p>
   </div>

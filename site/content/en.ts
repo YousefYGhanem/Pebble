@@ -17,6 +17,7 @@ const en: Content = {
     download: 'Download for Windows',
     downloadSub: 'Latest release',
     store: 'Download from the Microsoft Store',
+    native: { label: 'Try Pebble Native', tag: 'Rust beta' },
     small: 'Free · Open source (MIT) · Windows 10 and 11',
     worksWith: 'Follows',
     agents: ['Claude Code', 'Codex', 'Gemini CLI', 'Cursor', 'OpenCode', 'Aider', 'DeepSeek Harness', 'Any MCP agent'],

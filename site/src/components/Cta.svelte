@@ -3,6 +3,7 @@
   import { reveal, glow } from '../lib/motion'
   import DownloadButton from './DownloadButton.svelte'
   import StoreButton from './StoreButton.svelte'
+  import NativeButton from './NativeButton.svelte'
   import PipCanvas from './PipCanvas.svelte'
 
   const cta = $derived(site.c.cta)
@@ -22,6 +23,7 @@
         <div class="ctas">
           <DownloadButton />
           <StoreButton />
+          <NativeButton />
         </div>
         <p class="small">{site.c.hero.small}</p>
       </div>
