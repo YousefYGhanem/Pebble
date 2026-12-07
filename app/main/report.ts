@@ -26,7 +26,7 @@ export function hideHome(home: string): (s: string) => string {
 /**
  * Settings → Advanced → Report a problem: a new issue on GitHub (.github/ISSUE_TEMPLATE/problem.yml, labelled bug and
  * electron) with everything filled in. Nothing is posted from Pebble: you read it on GitHub and press Create there.
- * Once it is posted, .github/workflows/tidy-issue.yml has GitHub's AI write its title and fix the spelling.
+ * Once it is posted, .github/workflows/tidy-issue.yml has Pip's free AI write its title and fix the spelling.
  */
 export function problemUrl(r: ProblemReport): string {
   const hide = hideHome(r.home)
