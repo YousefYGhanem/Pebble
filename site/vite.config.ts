@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
@@ -9,6 +9,8 @@ const repo = fileURLToPath(new URL('..', import.meta.url))
 
 /** Only the captures the content files show go into the build (images.ts globs every capture, so any can be named). */
 const used = new Set(Array.from(readFileSync(`${site}content/en.ts`, 'utf8').matchAll(/src: '([^']+)'/g), m => `${m[1]}.png`))
+// and the ones a component names itself, image('native-open')
+for (const f of readdirSync(`${site}src/components`)) for (const m of readFileSync(`${site}src/components/${f}`, 'utf8').matchAll(/\bimage\('([^']+)'\)/g)) used.add(`${m[1]}.png`)
 const onlyUsedImages = (): Plugin => ({
   name: 'pebble-only-used-images',
   apply: 'build',
