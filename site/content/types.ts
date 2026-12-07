@@ -64,7 +64,7 @@ export interface Content {
     /** the Store badge's text for screen readers (the badge's own words) */
     store: string
     /** the button next to the downloads that goes to the Pebble Native section */
-    native: { label: string; tag: string }
+    native: { label: string; tag: string; sub: string }
     small: string
     worksWith: string
     agents: string[]

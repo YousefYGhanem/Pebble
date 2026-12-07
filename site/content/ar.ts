@@ -17,7 +17,7 @@ const ar: Content = {
     download: 'نزّل لنظام Windows',
     downloadSub: 'أحدث إصدار',
     store: 'التنزيل من Microsoft Store',
-    native: { label: 'جرّب Pebble Native', tag: 'بيتا Rust' },
+    native: { label: 'جرّب Pebble Native', tag: 'بيتا Rust', sub: 'أخف بثلاث مرات، ويبدأ أسرع بمرتين' },
     small: 'مجاني · مفتوح المصدر (MIT) · Windows 10 و11',
     worksWith: 'يتابع',
     agents: ['Claude Code', 'Codex', 'Gemini CLI', 'Cursor', 'OpenCode', 'Aider', 'DeepSeek Harness', 'أي وكيل MCP'],
