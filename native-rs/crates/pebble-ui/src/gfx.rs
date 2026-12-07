@@ -352,6 +352,13 @@ impl Canvas<'_> {
         r
     }
 
+    /// Everything drawn until `pop_clip` is cut to the rectangle (a scrolled list). Always pair it with `pop_clip`.
+    pub fn push_clip(&self, x: f32, y: f32, w: f32, h: f32) {
+        unsafe { self.rt.PushAxisAlignedClip(&D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }, D2D1_ANTIALIAS_MODE_ALIASED) };
+    }
+
+    pub fn pop_clip(&self) { unsafe { self.rt.PopAxisAlignedClip() } }
+
     pub fn fill(&self, p: &Path, c: Color) { unsafe { self.rt.FillGeometry(&p.0, self.solid(c), None) } }
 
     pub fn stroke(&self, p: &Path, c: Color, width: f32) { unsafe { self.rt.DrawGeometry(&p.0, self.solid(c), width, None) } }

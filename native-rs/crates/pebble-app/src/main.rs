@@ -494,6 +494,7 @@ fn shots(dir: &std::path::Path) -> Result<()> {
             let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
             island.set_state(sessions.clone(), usage.clone(), vec![], now);
             island.open = *open;
+            if *open { island.open_page(PageId::Agents); } // the open views show the agent's page (Home is the default now)
             if *tab == "usage" { island.page.toggle_usage(); }
             island.step(0.0, 10.0, now);
             // the content's height is measured while drawing: settle, draw, settle again

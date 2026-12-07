@@ -315,6 +315,9 @@ fn session_view(ui: &mut Ui, st: &mut State, s: &Session, x: f32, y: f32, w: f32
     Ok(ly.max(ry))
 }
 
+/// The most the agent's questions take before they scroll.
+const QUESTIONS_H: f32 = 250.0;
+
 /// What a session asks, in full: a permission (with the change it makes), the agent's questions, or a plan.
 fn ask_view(ui: &mut Ui, st: &mut State, s: &Session, x: f32, mut y: f32, w: f32, settings: &Settings) -> Result<f32> {
     let pal = ui.pal;
@@ -339,7 +342,12 @@ fn ask_view(ui: &mut Ui, st: &mut State, s: &Session, x: f32, mut y: f32, w: f32
             y += 30.0;
         }
         Ask::Question { questions, .. } => {
-            for (qi, q) in questions.iter().enumerate() {
+            // the questions scroll in a fixed area (wheel, thin bar); "Send answers" stays below it, always reachable
+            let (top, first_hit, scroll) = (y, ui.hits.len(), st.page.scroll);
+            ui.c.push_clip(x - 6.0, top, w + 12.0, QUESTIONS_H);
+            let drawn = (|| -> Result<f32> {
+              let mut y = top - scroll;
+              for (qi, q) in questions.iter().enumerate() {
                 if let Some(hd) = &q.header {
                     let ht = ui.layout(hd, &pal.font(0.78).semibold(), 200.0)?;
                     ui.rect(x, y, ht.width + 16.0, ht.height + 4.0, (ht.height + 4.0) / 2.0, pal.s2)?;
@@ -361,7 +369,25 @@ fn ask_view(ui: &mut Ui, st: &mut State, s: &Session, x: f32, mut y: f32, w: f32
                 y += 38.0;
                 field(ui, st.fields, FieldId::Own(qi), &t("i.ask.own", &[]), x, y, w, 32.0)?;
                 y += 32.0 + 10.0;
+              }
+              Ok(y)
+            })();
+            ui.c.pop_clip(); // before any error leaves: the clip must be popped in the same frame
+            let content = drawn? + scroll - top;
+            st.page.scroll_max = (content - QUESTIONS_H).max(0.0);
+            st.page.scroll = st.page.scroll.min(st.page.scroll_max);
+            let shown_h = content.min(QUESTIONS_H);
+            // what scrolled out of the area can't be clicked or tabbed to
+            let mut i = first_hit;
+            while i < ui.hits.len() {
+                let f = ui.hits[i].frame;
+                if f.y + f.h / 2.0 < top || f.y + f.h / 2.0 > top + shown_h { ui.hits.remove(i); } else { i += 1; }
             }
+            if st.page.scroll_max > 0.0 {
+                let bar = shown_h * shown_h / content;
+                ui.rect(x + w + 2.0, top + (shown_h - bar) * (st.page.scroll / st.page.scroll_max), 3.0, bar, 1.5, pal.s3)?;
+            }
+            y = top + shown_h;
             ui.button(&t("i.ask.sendAnswer", &[]), None, x, y, 0.0, Style::Likely, Action::SendAnswers(s.id.clone()))?;
             y += 30.0;
         }

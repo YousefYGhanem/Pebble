@@ -52,6 +52,13 @@ pub fn question(now: i64) -> Session {
         ask: Some(Ask::Question { input: Default::default(), questions: vec![Question {
             question: "Which length should the launch film be?".into(), header: Some("Length".into()), multi_select: false,
             options: vec![QOption { label: "30 seconds (Recommended)".into(), description: None }, QOption { label: "60 seconds".into(), description: None }, QOption { label: "90 seconds".into(), description: None }],
+        }, Question {
+            // three questions: more than the island's height, so the list scrolls
+            question: "Should it end on the download page?".into(), header: Some("Ending".into()), multi_select: false,
+            options: vec![QOption { label: "Yes (Recommended)".into(), description: None }, QOption { label: "No".into(), description: None }],
+        }, Question {
+            question: "Music under the voice-over?".into(), header: Some("Music".into()), multi_select: false,
+            options: vec![QOption { label: "Soft (Recommended)".into(), description: None }, QOption { label: "None".into(), description: None }],
         }] }),
         ..Default::default()
     }
