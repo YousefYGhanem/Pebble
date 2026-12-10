@@ -132,8 +132,8 @@ impl Window {
         Ok(Window(rc))
     }
 
-    pub fn alive(&self) -> bool { let h = self.0.borrow().hwnd; unsafe { IsWindow(Some(h)).as_bool() } }
-    pub fn hwnd(&self) -> HWND { self.0.borrow().hwnd }
+    /// Busy (the colour dialog's modal loop runs inside this window's click, with its state borrowed) counts as alive.
+    pub fn alive(&self) -> bool { self.0.try_borrow().map_or(true, |i| unsafe { IsWindow(Some(i.hwnd)).as_bool() }) }
 
     /// What is saved now (after each change); shows it.
     pub fn set_view(&self, view: View) {
@@ -154,7 +154,7 @@ impl Window {
         i.redraw();
     }
 
-    pub fn close(&self) { let h = self.0.borrow().hwnd; unsafe { let _ = DestroyWindow(h); } }
+    pub fn close(&self) { if let Ok(h) = self.0.try_borrow().map(|i| i.hwnd) { unsafe { let _ = DestroyWindow(h); } } }
 
     /// The welcome tour's demo: you did this on the real island ("open", "close", "tuck", "back"); it gets a tick.
     pub fn island_did(&self, what: &str) {
