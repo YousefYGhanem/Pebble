@@ -16,6 +16,11 @@ pub(crate) const DEF: Def = Def {
     make: || Box::new(Scores::default()),
 };
 
+/// Each sport's icon, and what a score change is called (basketball scores every minute: no alert).
+pub(crate) fn kind(league: &str) -> (&'static str, Option<&'static str>) {
+    match league { "nba" => ("🏀", None), "nfl" => ("🏈", Some("Score!")), "nhl" => ("🏒", Some("Goal!")), "mlb" => ("⚾", Some("Run!")), _ => ("⚽", Some("Goal!")) }
+}
+
 pub(crate) fn board_url(league: &str) -> String {
     let path = match league { "nba" => "basketball/nba".into(), "nfl" => "football/nfl".into(), "nhl" => "hockey/nhl".into(), "mlb" => "baseball/mlb".into(), l => format!("soccer/{l}") };
     format!("https://site.api.espn.com/apis/site/v2/sports/{path}/scoreboard")
@@ -61,16 +66,18 @@ impl Connector for Scores {
     fn run(&mut self, cx: &mut Cx) -> Result<(), String> {
         if cx.now < self.next { return Ok(()) }
         let league = cx.str("league");
-        let board = cx.json(&board_url(if league.is_empty() { "eng.1" } else { &league }), &[])?;
+        let league = if league.is_empty() { "eng.1".to_string() } else { league };
+        let (icon, alert) = kind(&league);
+        let board = cx.json(&board_url(&league), &[])?;
         let Some(game) = find_game(&board, &cx.str("team")) else {
             cx.remove("live"); cx.remove("card");
             self.next = cx.now + 15 * 60_000;
             return Ok(());
         };
         if game.state == "in" {
-            cx.show("live", widget(Kind::Activity, "Live", format!("{} · {}", game.score, game.clock), "⚽", Tone::Plain));
+            cx.show("live", widget(Kind::Activity, "Live", format!("{} · {}", game.score, game.clock), icon, Tone::Plain));
             let before = cx.stored(&game.id).map(number);
-            if before.is_some_and(|b| game.goals > b) { cx.notify("Goal!", &game.score, game.link.clone()) }
+            if let Some(title) = alert && before.is_some_and(|b| game.goals > b) { cx.notify(title, &game.score, game.link.clone()) }
             cx.set_stored(&game.id.clone(), json!(game.goals));
             self.next = 0;
         } else {
@@ -78,7 +85,7 @@ impl Connector for Scores {
             self.next = cx.now + if game.state == "pre" { 5 } else { 15 } * 60_000;
         }
         let line = if game.state == "pre" { utc_ms(&game.date).map(pebble_core::time::day_time).unwrap_or(game.date.clone()) } else { game.detail.clone() };
-        cx.show("card", Widget { items: lines([line]), link: game.link.clone(), ..widget(Kind::Card, "Scores", game.score.clone(), "⚽", Tone::Plain) });
+        cx.show("card", Widget { items: lines([line]), link: game.link.clone(), ..widget(Kind::Card, "Scores", game.score.clone(), icon, Tone::Plain) });
         Ok(())
     }
 }
@@ -108,6 +115,8 @@ mod tests {
         let g = find_game(&serde_json::from_str(&board("in", 2, 1)).unwrap(), "arsenal").unwrap();
         assert_eq!((g.score.as_str(), g.goals, g.clock.as_str(), g.id.as_str()), ("ARS 2–1 CHE", 3.0, "67'", "401"));
         assert!(find_game(&serde_json::from_str(&board("in", 2, 1)).unwrap(), "ajax").is_none());
+        assert_eq!(kind("nba"), ("🏀", None), "a basket is no alert");
+        assert_eq!(kind("eng.1").1, Some("Goal!"));
         assert_eq!(board_url("nba"), "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard");
         assert_eq!(utc_ms("2026-12-04T12:00Z"), Some(1_796_385_600_000));
     }

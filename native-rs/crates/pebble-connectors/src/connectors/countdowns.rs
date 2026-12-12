@@ -49,7 +49,8 @@ impl Connector for Countdowns {
         // and right after midnight, so "tomorrow" turns into "today" on time
         cx.wake_in(86_400_000 - local_day(now).1 + 5000);
         let dates = parse(&cx.list("dates"));
-        let next: Vec<&Day> = dates.iter().filter(|d| d.at >= now - 86_400_000).collect(); // a date stays "today" for its whole day
+        // a date stays "today" until its own day ends, not 24 h after its time
+        let next: Vec<&Day> = dates.iter().filter(|d| local_day(d.at).0 >= local_day(now).0).collect();
         let Some(first) = next.first() else {
             cx.remove("chip");
             cx.show("card", Widget { items: lines(["Add dates in Settings → Connectors".to_string()]), ..widget(Kind::Card, "Countdowns", "Nothing ahead", "focus", Tone::Plain) });

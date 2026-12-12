@@ -43,13 +43,25 @@ pub(crate) fn join_link(block: &str) -> String {
     JOIN.find(&b).map(|m| m.as_str().to_string()).unwrap_or_default()
 }
 
+fn value_after_params(rest: &str) -> Option<&str> {
+    let mut quoted = false;
+    for (i, c) in rest.char_indices() {
+        match c { '"' => quoted = !quoted, ':' if !quoted => return Some(&rest[i + 1..]), _ => {} }
+    }
+    None
+}
+
+/// Still worth showing: an all-day event all its day, others until a minute after they start.
+fn live(e: &Ev, now: i64) -> bool { e.start > now - if e.all_day { 86_400_000 } else { 60_000 } }
+
 pub(crate) fn parse_ics(text: &str) -> Vec<Ev> {
     let text = FOLD.replace_all(text, "");
     EVENT.find_iter(&text).filter_map(|m| {
         let b = m.as_str();
         let get = |k: &str| b.lines().find_map(|l| {
             let rest = l.strip_prefix(k)?;
-            let value = if rest.starts_with(';') { rest.split_once(':')?.1 } else { rest.strip_prefix(':')? };
+            // the value starts at the first ':' outside quotes (Outlook: DTSTART;TZID="(UTC+01:00) Amsterdam":2026…)
+            let value = if rest.starts_with(';') { value_after_params(rest)? } else { rest.strip_prefix(':')? };
             Some(value.trim().to_string())
         }).unwrap_or_default();
         let title = get("SUMMARY").replace("\\,", ",").replace("\\n", " ");
@@ -97,7 +109,7 @@ impl Connector for Calendar {
             let url = match secret.get(..7) { Some(p) if p.eq_ignore_ascii_case("webcal:") => format!("https:{}", &secret[7..]), _ => secret.clone() };
             // the address never shows in an error (it is the secret)
             let text = cx.text(&url, &[]).map_err(|e| format!("could not read the calendar: {}", e.replace(&url, "(its address)")))?;
-            let mut events: Vec<Ev> = parse_ics(&text).into_iter().filter(|e| e.start > now - if e.join.is_empty() { 60_000 } else { 600_000 }).collect();
+            let mut events: Vec<Ev> = parse_ics(&text).into_iter().filter(|e| live(e, now) || (!e.join.is_empty() && e.start > now - 600_000)).collect();
             events.sort_by_key(|e| e.start);
             self.events = events;
             self.fetched = now;
@@ -107,8 +119,8 @@ impl Connector for Calendar {
         for e in self.events.iter().filter(|x| !x.join.is_empty() && !x.all_day).take(3) {
             for at in [e.start - 120_000, e.start + 601_000] { if at > now && at - now < 300_000 { cx.wake_in(at - now) } }
         }
-        self.events.retain(|e| e.start > now - 60_000 || !e.join.is_empty());
-        let Some(next) = self.events.iter().find(|e| e.start > now - 60_000).cloned() else { cx.remove("card"); cx.remove("next"); return Ok(()) };
+        self.events.retain(|e| live(e, now) || !e.join.is_empty());
+        let Some(next) = self.events.iter().find(|e| live(e, now)).cloned() else { cx.remove("card"); cx.remove("next"); return Ok(()) };
         let mins = js_round((next.start - now) as f64 / 60_000.0);
         let soon = mins < 60 && !next.all_day;
         let at = if next.all_day { pebble_core::time::long_date(next.start) } else { pebble_core::time::clock_time(next.start) };
@@ -138,6 +150,12 @@ mod tests {
         assert_eq!(ev[1].start, local_to_utc(2026, 12, 24, 0, 0, 0));
         assert_eq!(ev[2].start, local_to_utc(2026, 11, 3, 14, 30, 0), "a named zone is read as local time");
         assert!(!ev[2].all_day);
+        // Outlook quotes a zone name with a colon in it
+        let outlook = parse_ics("BEGIN:VEVENT\nSUMMARY:Sync\nDTSTART;TZID=\"(UTC+01:00) Amsterdam, Berlin\":20261103T143000\nEND:VEVENT");
+        assert_eq!(outlook[0].start, local_to_utc(2026, 11, 3, 14, 30, 0));
+        // an all-day event stays all its day
+        let day = Ev { title: "Holiday".into(), start: 0, all_day: true, join: String::new() };
+        assert!(live(&day, 23 * 3_600_000) && !live(&day, 25 * 3_600_000));
     }
 
     #[test]
