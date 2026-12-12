@@ -6,6 +6,9 @@ import { interval, loadPlugin, makeApi, startPlugin, type FromMain, type ToMain 
 import { ConnectorHost, type Spawner } from '../app/main/connectors/host'
 import { describePermissions, hostAllowed, manifestSchema, type Manifest } from '../app/shared/connectors'
 import { Hub } from '../app/main/agents/hub'
+/** Waits (up to 2 s) until ok() holds: no fixed sleeps that pass or fail by timing. */
+const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise(r => setTimeout(r, 10)) }
+
 
 const ROOT = path.join(__dirname, '..')
 const manifest = (p: Partial<Manifest['permissions']> = {}): Manifest => manifestSchema.parse({ id: 'test', name: 'Test', permissions: p })
@@ -213,7 +216,7 @@ describe('the connector host', () => {
     expect(fs.readFileSync(path.join(data, 'connectors.secrets'), 'utf8')).toMatch(/^enc:/)
 
     await host.startAll()
-    await new Promise(r => setTimeout(r, 30))
+    await until(() => host.widgets.get('echo/w')?.text === 'hi')
     expect(host.widgets.get('echo/w')?.text).toBe('hi') // the secret was not in its settings
     expect(asked).toEqual(['mine'])
     expect(host.list().find(c => c.id === 'mine')).toMatchObject({ enabled: false, running: false, problem: 'Not allowed' })
@@ -222,12 +225,12 @@ describe('the connector host', () => {
     const key = new URL(url).searchParams.get('k')!
     expect(host.deliver('echo', 'wrong', { n: 1 })).toBe(false)
     expect(host.deliver('echo', key, { n: 7 })).toBe(true)
-    await new Promise(r => setTimeout(r, 20))
+    await until(() => host.widgets.get('echo/w')?.text === 'got 7')
     expect(host.widgets.get('echo/w')?.text).toBe('got 7')
 
     allow = true
     await host.setEnabled('mine', true)
-    await new Promise(r => setTimeout(r, 30))
+    await until(() => host.widgets.has('mine/x'))
     expect(host.widgets.get('mine/x')?.text).toBe('mine')
     host.stopAll()
   })

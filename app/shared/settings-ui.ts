@@ -44,7 +44,7 @@ export interface SettingsView {
   /** Settings → General → Updates */
   update: { state: string; version?: string; percent?: number; error?: string }
   /** Settings → Advanced → Diagnostics */
-  diagnostics?: { name: string; ok: boolean; detail?: string }[] | 'running'
+  diagnostics?: { name: string; ok: boolean; detail?: string; nameKey?: string; detailKey?: string; vars?: Record<string, string | number> }[] | 'running'
   /** the last thing that could not be saved, in words */
   error?: string
 }

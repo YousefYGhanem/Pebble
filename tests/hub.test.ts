@@ -1,5 +1,8 @@
 import { afterEach, test, expect } from 'vitest'
 import { Hub, keyAnswer } from '../app/main/agents/hub'
+/** Waits (up to 2 s) until ok() holds: no fixed sleeps that pass or fail by timing. */
+const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise(r => setTimeout(r, 10)) }
+
 
 const TOKEN = 'c'.repeat(48)
 // a fresh port per test: fetch keeps sockets alive, and a POST on a socket the last server closed is not retried
@@ -76,14 +79,14 @@ test('reply: the Stop hook waits; your text wakes it; typing in the terminal end
   await post('/hook', { session_id: 'r', hook_event_name: 'Stop', last_assistant_message: 'All done.' })
   expect(h.sessions.get('r')?.message).toBe('All done.')
   let wait = fetch(url('/wait?session=r'), { headers: { 'X-Pebble-Token': TOKEN } })
-  await new Promise(res => setTimeout(res, 50))
+  await until(() => h.waiting('r'))
   expect(h.sessions.get('r')?.replyable).toBe(true)
   expect(h.reply('r', 'now add tests')).toBe(true)
   expect(await (await wait).json()).toEqual({ reply: 'now add tests' })
   expect(h.sessions.get('r')?.status).toBe('running')
 
   wait = fetch(url('/wait?session=r'), { headers: { 'X-Pebble-Token': TOKEN } })
-  await new Promise(res => setTimeout(res, 50))
+  await until(() => h.waiting('r'))
   await post('/hook', { session_id: 'r', hook_event_name: 'UserPromptSubmit', prompt: 'typed here' })
   expect(await (await wait).json()).toEqual({})
   expect(h.sessions.get('r')?.replyable).toBe(false)
@@ -93,7 +96,7 @@ test('reply typed into the terminal by Pebble: the Stop hook lets go with nothin
   const h = await start()
   await post('/hook', { session_id: 'y', hook_event_name: 'Stop', last_assistant_message: 'Shall I start?' })
   const wait = fetch(url('/wait?session=y'), { headers: { 'X-Pebble-Token': TOKEN } })
-  await new Promise(res => setTimeout(res, 50))
+  await until(() => h.waiting('y'))
   expect(h.waiting('y')).toBe(true)
   expect(h.reply('y', 'yes, start it', true)).toBe(true)
   expect(await (await wait).json()).toEqual({ reply: '' })

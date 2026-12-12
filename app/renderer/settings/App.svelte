@@ -636,7 +636,7 @@
         <section>
           {#if diagnosis}
             {#each diagnosis as d}
-              <div class="row"><span>{d.name}{#if d.detail}<small>{d.detail}</small>{/if}</span><b class={d.ok ? 'ok' : 'bad'}>{d.ok ? '✓' : '✗'}</b></div>
+              <div class="row"><span>{d.nameKey ? t(d.nameKey, d.vars) : d.name}{#if d.detail}<small>{d.detailKey ? t(d.detailKey, { pip, ...d.vars }) : d.detail}</small>{/if}</span><b class={d.ok ? 'ok' : 'bad'}>{d.ok ? '✓' : '✗'}</b></div>
             {/each}
           {/if}
           <div class="row">
