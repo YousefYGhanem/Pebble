@@ -104,8 +104,10 @@ static class Windows
     public static JsonArray List()
     {
         var list = new JsonArray();
+        var front = GetForegroundWindow();
         foreach (var h in TopWindows())
-            if (IsAppWindow(h) && Title(h) is { Length: > 0 } t) list.Add((JsonNode)new JsonObject { ["title"] = t, ["process"] = NameOf(Pid(h)), ["hwnd"] = (long)h, ["pid"] = Pid(h) });
+            if (IsAppWindow(h) && Title(h) is { Length: > 0 } t)
+                list.Add((JsonNode)new JsonObject { ["title"] = t, ["process"] = NameOf(Pid(h)), ["hwnd"] = (long)h, ["pid"] = Pid(h), ["front"] = h == front, ["min"] = IsIconic(h) });
         return list;
     }
 
