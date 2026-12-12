@@ -4,7 +4,12 @@
 
 1. Create the GitHub repository **YousefYGhanem/Pebble** (public) and push this folder to it. The owner and name are
    also in `electron-builder.yml` (`publish`) and `package.json` (`repository`); change both if the repo moves.
-2. Nothing else: the release workflow uses GitHub's built-in token.
+2. The update key: the repository secret `PEBBLE_UPDATE_SIGNING_KEY` holds the secret half of `build/update-key.pub`
+   (made with `node build/update-sign.cjs keygen <file>`; keep a copy of that file somewhere safe). The release
+   workflow signs each installer with it (`Pebble-Setup-<version>.exe.sig2`: the version and the installer's
+   SHA-256), and installed copies install an update only when that signature matches. Without the secret, the release
+   fails before anything is published. If the key is ever lost, the next release needs a new key, and copies installed
+   before it can't update to it by themselves.
 
 ## Every release
 

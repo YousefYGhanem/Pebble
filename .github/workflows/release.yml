@@ -35,6 +35,18 @@ jobs:
       - run: if (Test-Path docs/releases/${{ github.ref_name }}.md) { gh release create ${{ github.ref_name }} --draft --title "Pebble ${{ github.ref_name }}" --notes-file docs/releases/${{ github.ref_name }}.md } else { gh release create ${{ github.ref_name }} --draft --title "Pebble ${{ github.ref_name }}" --generate-notes }
       # builds the native helper (NativeAOT, with Visual Studio's C++ tools on the runner), the app, and the installer
       - run: npm run release
+      # the update signature (build/update-sign.cjs): installed copies check it before they install. Checked with the
+      # public key before upload, so a release that updates would refuse never goes out; no key, no release.
+      - name: Sign the update
+        env:
+          PEBBLE_UPDATE_SIGNING_KEY: ${{ secrets.PEBBLE_UPDATE_SIGNING_KEY }}
+        run: |
+          $v = '${{ github.ref_name }}'.TrimStart('v')
+          node build/update-sign.cjs sign "dist/Pebble-Setup-$v.exe" $v
+          if ($LASTEXITCODE) { exit 1 }
+          node build/update-sign.cjs verify "dist/Pebble-Setup-$v.exe" $v
+          if ($LASTEXITCODE) { exit 1 }
+          gh release upload ${{ github.ref_name }} "dist/Pebble-Setup-$v.exe.sig2"
       - run: npm run pack:extensions
       - run: gh release upload ${{ github.ref_name }} (Get-ChildItem dist/extensions/*.zip).FullName
       # published last, so installed copies never see a release without its installer
