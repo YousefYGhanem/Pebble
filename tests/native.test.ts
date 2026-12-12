@@ -21,7 +21,8 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(EXE))('native hel
     const r = spawnSync(EXE, ['selftest'], { encoding: 'utf8' })
     const report = JSON.parse(r.stdout)
     expect(report.checks.filter((c: { ok: boolean; name: string }) => !c.ok && !(NO_AUDIO && AUDIO_CHECKS.includes(c.name)))).toEqual([])
-    expect(r.status).toBe(0)
+    // it exits 1 when any check fails: on CI only the audio ones may
+    if (!NO_AUDIO) expect(r.status).toBe(0)
   }, 30000)
 
   test('requests: ping, unknown command, the process tree, audio and media', async () => {
