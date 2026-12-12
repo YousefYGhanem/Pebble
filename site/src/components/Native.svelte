@@ -101,7 +101,7 @@
   .button:hover { background: rgb(255 255 255 / 0.09); border-color: rgb(255 255 255 / 0.3); }
   .button:focus-visible { outline: 2px solid var(--lavender); outline-offset: 3px; }
   /* the capture is the island over a transparent window: crop to the island */
-  .shot { inline-size: 100%; block-size: auto; aspect-ratio: 824 / 270; object-fit: cover; object-position: top; border-radius: 1.25rem; }
+  .shot { inline-size: 100%; block-size: auto; aspect-ratio: 824 / 300; /* the island with its page row: the capture is 824x480 with room below */ object-fit: cover; object-position: top; border-radius: 1.25rem; }
 
   .warning {
     margin-block: clamp(2rem, 5vw, 3rem) 1.5rem; padding: 1.1rem 1.4rem; border-radius: var(--r-md);
