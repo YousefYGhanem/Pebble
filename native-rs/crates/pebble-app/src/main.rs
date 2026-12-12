@@ -419,7 +419,14 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_SETTINGS => app.reload(),
             m if m == tray::taskbar_created() => app.tray_again(),
             WM_SETTINGCHANGE if wp.0 == SPI_SETHIGHCONTRAST.0 as usize => app.retheme(),
-            WM_SETTINGCHANGE => { app.island.refresh_system_motion(); app.retheme(); }
+            // the taskbar moved, resized or hides itself now: the island goes back to the top of the work area
+            WM_SETTINGCHANGE if wp.0 == SPI_SETWORKAREA.0 as usize => { app.place(); app.kick(); }
+            WM_SETTINGCHANGE => {
+                app.island.refresh_system_motion();
+                // light or dark mode changed ("auto" theme follows it); other changes don't touch the theme
+                let what = if lp.0 == 0 { String::new() } else { unsafe { windows::core::PCWSTR(lp.0 as *const u16).to_string() }.unwrap_or_default() };
+                if what == "ImmersiveColorSet" { app.retheme() } else { app.kick() }
+            }
             WM_POWERBROADCAST if wp.0 == PBT_APMRESUMEAUTOMATIC as usize => app.resumed(),
             // Windows is shutting down or signing out: the process may end without the message loop finishing
             WM_ENDSESSION if wp.0 != 0 => { app.island.flush_note(); app.changed(); app.today.save(); app.agents.close(); }
@@ -712,7 +719,8 @@ fn main() -> Result<()> {
         let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default(), phone: phone::Phone::default(), chat, scene: None, applied };
         app.prefs.port = app.agents.install().port as i64;
         // Start with Windows follows what is saved (the installer or another copy may have changed the Run key)
-        if pebble_win::startup::is_on() != app.store.settings.general.start_with_windows && let Err(e) = pebble_win::startup::set(app.store.settings.general.start_with_windows) {
+        // (only when the value is this exe's or missing: a copy with another data folder never rewrites another's)
+        if pebble_win::startup::is_on() != app.store.settings.general.start_with_windows && pebble_win::startup::ours_or_none() && let Err(e) = pebble_win::startup::set(app.store.settings.general.start_with_windows) {
             warn!("startup", "{e}");
         }
         app.connectors_context();

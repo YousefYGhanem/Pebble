@@ -167,8 +167,8 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Gemini, Cursor, OpenCode, Codex questions stay in their own UI; the island says they wait with Jump to terminal | M1 | wip | |
 | Background sessions (`claude agents --json`) listed, marked "background", with "Open in a terminal" | M1 | wip | built (M7 audit); not checked live yet — was: reply is copied and a notification explains; claude agents --json has no time limit yet |
 | Session model: steps (read, edit, run, search, web, task), files, diff, answer message, prompt, model, context | M1 | wip | reducer ported with its tests |
-| Terminals: lines added to Windows PowerShell, PowerShell 7 and Git Bash between `# >>> pebble >>>` markers | M1 | wip | opens in new terminals; snippet and installer built; not wired into the app yet |
-| Commands that ran at least `terminals.minSeconds` (default 10) tell you when they end; red on failure | M1 | wip | same: not wired into the app yet |
+| Terminals: lines added to Windows PowerShell, PowerShell 7 and Git Bash between `# >>> pebble >>>` markers | M1 | wip | opens in new terminals; Settings → Terminals adds and removes it; not checked live |
+| Commands that ran at least `terminals.minSeconds` (default 10) tell you when they end; red on failure | M1 | wip | built with the terminal block above; not checked live |
 | VS Code / Cursor extension link shows the exact terminal tab | M1 | done | M7: Jump to terminal opens the extension's link when the agent runs in VS Code, Insiders or Cursor with the extension installed; the extension finds Pebble Native too (its token, port and header) for long-command notices; not checked in VS Code |
 | Jump to terminal brings the agent's window forward | M1 | done | |
 | Windows notification when an agent needs you (only when the island is out of sight, or after 20 s unanswered) | M1 | wip | `notify.asks` |
@@ -181,7 +181,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| One tab per session with a status mark; empty state "No agent sessions yet" | M1 | done | tabs that do not fit are dropped (no scrolling) |
+| One tab per session with a status mark; empty state "No agent sessions yet" | M1 | wip | tabs that do not fit are dropped (no scrolling or overflow yet) |
 | Session left side: status, live timer, prompt, steps summary ("read 3, edited 2..."), last 6 steps | M1 | wip | current step pulses |
 | Session right side: the code diff (red out, green in) while running | M1 | wip | |
 | Session right side: the agent's answer once done, else the detail or "Waiting for the next step..." | M1 | wip | |
@@ -191,7 +191,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Footer: context %, agent name, background, provider, model | M1 | wip | |
 | Footer: Jump to terminal and Hide from island | M1 | done | |
 | "Done" and "stopped" count as seen once you look at them | M1 | wip | |
-| History tab: last 40 finished turns (project, agent, duration, files, age, prompt, first result line) | M1 | done | `history.json`; Settings → Advanced → Clear history; stored 40; shows the newest 6 only |
+| History tab: last 40 finished turns (project, agent, duration, files, age, prompt, first result line) | M1 | wip | `history.json`; Settings → Advanced → Clear history; stored 40; shows the newest 6 only (no scrolling yet) |
 | Usage tab: every limit of every CLI (5-hour session, week, other weekly, spend limit, tokens) with a bar and the reset time | M1 | wip | a dot on the tab from 75% |
 | Usage tab: "sign-in expired" note when Claude's token cannot be renewed | M1 | wip | |
 | Claude plan usage: asks Anthropic every 5 minutes with Claude Code's sign-in (`~/.claude/.credentials.json`) | M1 | wip | `agents.claude.planUsage`, off by default |

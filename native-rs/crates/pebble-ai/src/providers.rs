@@ -103,10 +103,20 @@ fn sse(mut res: Response, stop: &AtomicBool, mut on: impl FnMut(Value) -> Result
         let text = res.body_mut().read_to_string().unwrap_or_default();
         return Err(AiError::Provider(format!("{}: {}", res.status().as_u16(), text.chars().take(300).collect::<String>())));
     }
-    // shortcut: stop is seen between lines, so a server that goes quiet mid-answer holds the worker until it closes
-    for line in BufReader::new(res.into_body().into_reader()).lines() {
+    // lines are read on their own thread, so Stop is seen within 150 ms even while the model thinks or the server is
+    // quiet; once stopped, that thread ends with the connection (or at its next line)
+    let reader = BufReader::new(res.into_body().into_reader());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new().name("ai-stream".into()).spawn(move || {
+        for line in reader.lines() { if tx.send(line).is_err() { return } }
+    }).map_err(net)?;
+    loop {
         if stop.load(Ordering::Relaxed) { return Ok(()) }
-        let line = line.map_err(net)?;
+        let line = match rx.recv_timeout(Duration::from_millis(150)) {
+            Ok(line) => line.map_err(net)?,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         let Some(d) = line.strip_prefix("data:").map(str::trim) else { continue };
         if d.is_empty() || d == "[DONE]" { continue }
         if let Ok(v) = serde_json::from_str(d) { on(v)? }

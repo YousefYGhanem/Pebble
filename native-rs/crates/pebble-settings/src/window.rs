@@ -242,6 +242,9 @@ impl Inner {
             // a value that didn't change isn't saved again
             if let Act::Set(_) = &a && self.st.seen.get(id).is_some_and(|s| *s == text) { return }
             self.act(a);
+        } else {
+            // emptied or not a value: the box shows the saved value again (as Esc does), not a blank kept as if saved
+            self.st.seen.remove(id);
         }
     }
 

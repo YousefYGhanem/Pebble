@@ -27,7 +27,9 @@ impl Request {
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> { hay.windows(needle.len()).position(|w| w == needle) }
 
 /// One request; None when it is malformed, too big, or the client went away (the caller answers 400).
-pub fn read_request(r: &mut impl Read) -> Option<Request> {
+/// The body is read only when `wanted` says yes to the head (a request without the token is answered without
+/// reading up to 8 MB first); otherwise the request comes back with an empty body.
+pub fn read_request_if(r: &mut impl Read, wanted: impl Fn(&Request) -> bool) -> Option<Request> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let end = loop {
@@ -60,17 +62,18 @@ pub fn read_request(r: &mut impl Read) -> Option<Request> {
         None => 0,
     };
     if len > MAX_BODY { return None; }
-    let mut body = buf[end + 4..].to_vec();
-    if body.len() < len { r.take((len - body.len()) as u64).read_to_end(&mut body).ok()?; }
-    if body.len() < len { return None; }
-    body.truncate(len);
-    req.body = body;
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     req.path = decode(path);
     req.query = query.split('&').filter(|p| !p.is_empty()).map(|p| {
         let (k, v) = p.split_once('=').unwrap_or((p, ""));
         (decode(k), decode(v))
     }).collect();
+    if !wanted(&req) { return Some(req); }
+    let mut body = buf[end + 4..].to_vec();
+    if body.len() < len { r.take((len - body.len()) as u64).read_to_end(&mut body).ok()?; }
+    if body.len() < len { return None; }
+    body.truncate(len);
+    req.body = body;
     Some(req)
 }
 

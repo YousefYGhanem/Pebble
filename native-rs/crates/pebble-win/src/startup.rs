@@ -22,6 +22,18 @@ pub fn set(on: bool) -> Result<(), String> {
     if err == ERROR_SUCCESS || (!on && err == ERROR_FILE_NOT_FOUND) { Ok(()) } else { Err(format!("registry error {}", err.0)) }
 }
 
+/// Whether the Run value is missing or starts this exe: another copy's value (a dev build, a second data folder) is
+/// left alone at start.
+pub fn ours_or_none() -> bool {
+    let mut buf = vec![0u16; 1024];
+    let mut len = (buf.len() * 2) as u32;
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, KEY, NAME, RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut len)) };
+    if r == ERROR_FILE_NOT_FOUND { return true }
+    if r != ERROR_SUCCESS { return false }
+    let stored = String::from_utf16_lossy(&buf[..(len as usize / 2).saturating_sub(1)]);
+    std::env::current_exe().is_ok_and(|exe| stored.eq_ignore_ascii_case(&command(&exe)))
+}
+
 pub fn is_on() -> bool {
     unsafe { RegGetValueW(HKEY_CURRENT_USER, KEY, NAME, RRF_RT_REG_SZ, None, None, None) == ERROR_SUCCESS }
 }
