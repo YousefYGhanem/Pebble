@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, test, expect } from 'vitest'
 import { batteryAlerts, diskLow, focusFinished, focusLeft, nextDue, noticesFor, todayProgress, toggleTodo, trimClips, looksSecret, lyricIndex, maskSecret, positionNow, type Media } from '../app/shared/extras'
-import { Lyrics, parseLrc, plainTitle } from '../app/main/extras/lyrics'
+import { Lyrics, parseLrc, plainTitle, pruneLyrics } from '../app/main/extras/lyrics'
 import { guardActive, matchSite } from '../app/main/extras/guard'
 import { DropServer, lanAddress, safeName } from '../app/main/extras/drop'
 import { validAction } from '../app/main/extras'
@@ -47,6 +47,24 @@ test('lyrics are asked once per song and cached on disk (also "none")', async ()
   const c = new Lyrics(dir, async url => { asked.push(url); return null })
   expect(await c.get({ ...song, title: 'Other Band - Hit (Official Video)', artist: 'SomeChannel', album: '' })).toBeNull()
   expect(asked.at(-2)).toContain('track_name=Hit&artist_name=Other+Band')
+})
+
+test('"no lyrics" is asked again after a month, and lyrics older than half a year are pruned', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-lyrics-'))
+  const song = { title: 'Rare', artist: 'Band', album: 'A', durationMs: 0 } as Parameters<Lyrics['get']>[0]
+  let asked = 0
+  const l = new Lyrics(dir, async () => { asked++; return null })
+  expect(await l.get(song)).toBeNull()
+  const [file] = fs.readdirSync(path.join(dir, 'lyrics')).map(f => path.join(dir, 'lyrics', f))
+  expect(await l.get(song)).toBeNull()
+  expect(asked).toBe(2) // the exact song and a search, once
+  const old = new Date(Date.now() - 40 * 86_400_000)
+  fs.utimesSync(file!, old, old)
+  await l.get(song)
+  expect(asked).toBe(4)
+  fs.utimesSync(file!, new Date(0), new Date(0))
+  pruneLyrics(path.join(dir, 'lyrics'))
+  expect(fs.existsSync(file!)).toBe(false)
 })
 
 test('a failed lookup is not cached, so it is asked again later', async () => {

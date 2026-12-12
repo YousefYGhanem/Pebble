@@ -5,16 +5,25 @@ import path from 'node:path'
 // a file that is not valid JSON is never overwritten, a backup is made once (*.pebble-backup), writes are atomic.
 
 export function readConfig<T extends object>(file: string): T {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')) }
+  try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) } // Notepad's "UTF-8 with BOM" too
   catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {} as T
     throw new Error(`Cannot read ${file}: ${(err as Error).message}`)
   }
 }
 
+/**
+ * Writes the value in the file's own style (its indent, line ends and BOM), and not at all when nothing changed, so
+ * connect then disconnect gives back the file as it was.
+ */
 export function writeConfig(file: string, value: unknown) {
+  let old: string | null = null
+  try { old = fs.readFileSync(file, 'utf8') } catch {}
+  if (old !== null) try { if (JSON.stringify(JSON.parse(old.replace(/^\uFEFF/, ''))) === JSON.stringify(value)) return } catch {}
+  const eol = old?.includes('\r\n') ? '\r\n' : '\n'
+  const indent = /^([ \t]+)\S/m.exec(old ?? '')?.[1] ?? 2
   backup(file)
-  writeText(file, JSON.stringify(value, null, 2) + '\n')
+  writeText(file, (old?.startsWith('\uFEFF') ? '\uFEFF' : '') + JSON.stringify(value, null, indent).replace(/\n/g, eol) + eol)
 }
 
 export function backup(file: string) {

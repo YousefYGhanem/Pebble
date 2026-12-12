@@ -91,7 +91,7 @@
   .file:hover { background: var(--surface2); }
   .file img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; }
   .noicon { position: relative; width: 56px; height: 56px; display: grid; place-items: center; color: var(--muted); }
-  .noicon b { position: absolute; bottom: 4px; padding: 0 4px; border-radius: 4px; font-size: 9px; letter-spacing: 0.04em; background: var(--accent); color: var(--on-accent); }
+  .noicon b { position: absolute; bottom: 4px; padding: 0 4px; border-radius: 4px; font-size: 10px; letter-spacing: 0.04em; background: var(--accent); color: var(--on-accent); }
   .name { max-width: 100%; font-size: 0.85em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .small { font-size: 0.78em; }
   .warn { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: var(--question); font-size: 0.85em; }

@@ -9,7 +9,7 @@ import * as cursor from '../app/main/agents/cursor'
 import * as opencode from '../app/main/agents/opencode'
 import * as aider from '../app/main/agents/aider'
 import * as terminals from '../app/main/agents/terminals'
-import { readBlock, setBlock, stripGroups } from '../app/main/agents/config'
+import { readBlock, readConfig, setBlock, stripGroups, writeConfig } from '../app/main/agents/config'
 import { apply, providerOf } from '../app/shared/state'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-agents-'))
@@ -180,4 +180,21 @@ test("Claude's stop codes read as words, other agents' words stay", () => {
   expect(apply(undefined, { ...base, error: 'authentication_failed' })?.detail).toBe('Not signed in: run /login in Claude Code')
   expect(apply(undefined, { ...base, error: 'Insufficient Balance' })?.detail).toBe('Insufficient Balance')
   expect(apply(undefined, { ...base })?.detail).toBe('Stopped with an error')
+})
+
+test("a config keeps its own style (tabs, CRLF, BOM), and an unchanged one isn't written", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-cfg-')), 'settings.json')
+  const original = '\uFEFF{\r\n\t"theme": "dark",\r\n\t"hooks": {}\r\n}\r\n'
+  fs.writeFileSync(file, original)
+  const v = readConfig<Record<string, unknown>>(file)
+  expect(v.theme).toBe('dark')
+  writeConfig(file, { ...v, hooks: { Stop: [] } })
+  expect(fs.readFileSync(file, 'utf8')).toBe('\uFEFF{\r\n\t"theme": "dark",\r\n\t"hooks": {\r\n\t\t"Stop": []\r\n\t}\r\n}\r\n')
+  writeConfig(file, v)
+  expect(fs.readFileSync(file, 'utf8')).toBe(original)
+  const at = fs.statSync(file).mtimeMs
+  fs.utimesSync(file, new Date(0), new Date(0))
+  writeConfig(file, v) // nothing to change: untouched
+  expect(fs.statSync(file).mtimeMs).not.toBe(at)
+  expect(fs.statSync(file).mtimeMs).toBe(0)
 })

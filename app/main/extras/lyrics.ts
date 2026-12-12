@@ -29,6 +29,18 @@ export function plainTitle(title: string): string {
     .trim()
 }
 
+const NONE_RETRY_MS = 30 * 86_400_000, KEEP_MS = 182 * 86_400_000
+
+/** Deletes cached lyrics written more than half a year ago. */
+export function pruneLyrics(dir: string, now = Date.now()) {
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      const file = path.join(dir, f)
+      try { if (f.endsWith('.json') && now - fs.statSync(file).mtimeMs > KEEP_MS) fs.rmSync(file) } catch {}
+    }
+  } catch {}
+}
+
 export class Lyrics {
   private dir: string
   private pending = new Map<string, Promise<LyricLine[] | null>>()
@@ -36,6 +48,8 @@ export class Lyrics {
   constructor(userData: string, private fetchJson: (url: string) => Promise<unknown> = defaultFetch) {
     this.dir = path.join(userData, 'lyrics')
     fs.mkdirSync(this.dir, { recursive: true })
+    // one file per song for ever adds up: songs not looked up for half a year go (they come back when played)
+    setImmediate(() => pruneLyrics(this.dir))
   }
 
   /** The song's timed lyrics, or null (none, or not a song). Cached on disk. */
@@ -46,7 +60,11 @@ export class Lyrics {
     if (!title || !artist) return Promise.resolve(null)
     const key = createHash('sha1').update(`${artist}\n${title}`.toLowerCase()).digest('hex').slice(0, 16)
     const file = path.join(this.dir, key + '.json')
-    try { return Promise.resolve(JSON.parse(fs.readFileSync(file, 'utf8')).lines ?? null) } catch {}
+    try {
+      const lines = JSON.parse(fs.readFileSync(file, 'utf8')).lines ?? null
+      // "none" is asked again after a month: lyrics get added to LRCLIB later
+      if (lines || Date.now() - fs.statSync(file).mtimeMs < NONE_RETRY_MS) return Promise.resolve(lines)
+    } catch {}
     if (!this.pending.has(key)) {
       this.pending.set(key, this.lookup(title, artist, m.album, m.durationMs)
         .then(lines => { try { fs.writeFileSync(file, JSON.stringify({ artist, title, lines })) } catch {} return lines })
