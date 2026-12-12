@@ -68,6 +68,12 @@ fn documents() -> Result<(IDispatch, i32), String> {
     }
 }
 
+/// The window title is this document's: the name followed by Word's " - " (or " [Compatibility Mode]"), so "Report"
+/// never matches the window of "Report 2".
+fn titled(title: &str, name: &str) -> bool {
+    title.strip_prefix(name).is_some_and(|rest| rest.trim_start().starts_with(['-', '[']) && rest.starts_with(' '))
+}
+
 /// The document a window shows: Word titles it "Name.docx - Word" (or without the extension); no match, the active one.
 fn doc_for(hwnd: Option<isize>, name: Option<&str>) -> Result<IDispatch, String> {
     let (app, n) = documents()?;
@@ -78,7 +84,7 @@ fn doc_for(hwnd: Option<isize>, name: Option<&str>) -> Result<IDispatch, String>
         let Ok(dn) = get_str(&d, w!("Name")) else { continue };
         let by_name = name.is_some_and(|x| x == dn);
         let stem = dn.rsplit_once('.').map_or(dn.as_str(), |(s, _)| s).to_lowercase();
-        let by_title = title.as_ref().is_some_and(|t| t.starts_with(&dn.to_lowercase()) || t.starts_with(&stem) && !stem.is_empty());
+        let by_title = title.as_ref().is_some_and(|t| titled(t, &dn.to_lowercase()) || !stem.is_empty() && titled(t, &stem));
         if by_name || by_title { return Ok(d) }
     }
     get_obj(&app, w!("ActiveDocument"), &[])
@@ -114,4 +120,16 @@ pub fn apply(hwnd: isize, doc_name: &str, fixes: &[(String, String)]) -> Result<
     })();
     let _ = call(&d, w!("TrackRevisions"), DISPATCH_PROPERTYPUT, &[was]);
     done
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_title_names_its_own_document_not_one_that_starts_the_same() {
+        assert!(titled("report.docx - word", "report.docx") && titled("report - word", "report"));
+        assert!(titled("old [compatibility mode] - word", "old"));
+        assert!(!titled("report 2 - word", "report") && !titled("reports - word", "report"));
+    }
 }

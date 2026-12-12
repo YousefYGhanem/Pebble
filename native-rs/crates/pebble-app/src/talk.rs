@@ -269,7 +269,8 @@ impl App {
                     WordEv::Read(doc) => w.doc = doc,
                     WordEv::Fixes(f) => {
                         w.busy = false;
-                        w.fixes = f.into_iter().map(|f| WordFix { find: f.find, replace: f.replace, why: f.reason, on: true }).collect();
+                        // only the six the page shows start ticked: a fix you never saw is never put in
+                        w.fixes = f.into_iter().enumerate().map(|(i, f)| WordFix { find: f.find, replace: f.replace, why: f.reason, on: i < 6 }).collect();
                     }
                     WordEv::Applied { applied, picked } => {
                         info!("word", "{applied} of {picked} fixes put in");

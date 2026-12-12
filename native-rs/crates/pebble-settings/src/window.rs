@@ -630,7 +630,11 @@ impl Inner {
             self.st.local.remove("clearing");
             self.act(Act::ClearHistory);
         }
-        if self.kind != Kind::Settings && !self.still { return self.redraw() }
+        // the tour and gallery move all the time, but not while paused or minimised (nothing to see: no frames)
+        if self.kind != Kind::Settings && !self.still {
+            if self.paused || unsafe { IsIconic(self.hwnd) }.as_bool() { return }
+            return self.redraw();
+        }
         if self.st.editing.is_some() || self.found.as_ref().is_some_and(|f| f.1.elapsed().as_secs_f32() < 2.0) || self.clearing.is_some() { self.redraw(); }
     }
 }

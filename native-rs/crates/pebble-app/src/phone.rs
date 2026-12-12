@@ -25,11 +25,25 @@ fn exe() -> String { std::env::current_exe().unwrap_or_default().display().to_st
 
 /// On a worker thread: does Windows let the phone in? (the firewall check takes a second or two)
 fn check_reach() {
+    let _ = std::thread::Builder::new().name("drop-reach".into()).spawn(|| { reach(); });
+}
+
+fn reach() -> Option<&'static str> {
+    let public = pebble_drop::reach::network_is_public() == Some(true);
+    let blocked = if public { Some("public") } else if !pebble_drop::reach::firewall_allows(&exe()) { Some("firewall") } else { None };
+    pebble_core::info!("drop", "network {}, firewall {}", if public { "Public" } else { "Private" }, if blocked == Some("firewall") { "has no rule" } else { "allows" });
+    post(Msg::Phone(Ev::Blocked(blocked)));
+    blocked
+}
+
+/// After Allow or Make private: Windows asks you first (UAC) and the change lands a little later, so look every
+/// 3 s for a minute until nothing blocks the phone (as Electron does).
+fn recheck_reach() {
     let _ = std::thread::Builder::new().name("drop-reach".into()).spawn(|| {
-        let public = pebble_drop::reach::network_is_public() == Some(true);
-        let blocked = if public { Some("public") } else if !pebble_drop::reach::firewall_allows(&exe()) { Some("firewall") } else { None };
-        pebble_core::info!("drop", "network {}, firewall {}", if public { "Public" } else { "Private" }, if blocked == Some("firewall") { "has no rule" } else { "allows" });
-        post(Msg::Phone(Ev::Blocked(blocked)));
+        for _ in 0..20 {
+            if reach().is_none() { return }
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        }
     });
 }
 
@@ -66,11 +80,11 @@ impl App {
             }
             Do::DropStop => self.phone_stop(),
             Do::DropHelp => self.phone.help = !self.phone.help,
-            Do::DropNetwork => { if let Err(e) = pebble_drop::reach::make_private() { warn!("drop", "{e}"); } }
+            Do::DropNetwork => { if let Err(e) = pebble_drop::reach::make_private() { warn!("drop", "{e}"); } recheck_reach(); }
             Do::DropAllow => {
                 let _ = std::thread::Builder::new().name("drop-allow".into()).spawn(|| {
                     if let Err(e) = pebble_drop::reach::allow_in_firewall(&exe()) { warn!("drop", "firewall: {e}"); }
-                    check_reach();
+                    recheck_reach();
                 });
             }
             _ => return,

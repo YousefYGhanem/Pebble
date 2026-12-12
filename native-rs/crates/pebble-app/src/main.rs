@@ -333,7 +333,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 app.effects();
                 app.present();
                 frames::slow(!app.island.moving(now));
-                if !app.island.animating(now) {
+                // hidden (full-screen game) or nothing moving: no frames until something kicks them again
+                if !app.island.animating(now) || !unsafe { IsWindowVisible(app.win.hwnd) }.as_bool() {
                     app.anim = false;
                     frames::stop();
                     app.a11y.update(&app.island.a11y(), app.island.a11y_focus(), app.scale); // where things came to rest
@@ -407,6 +408,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             // clicked elsewhere: the field lets go of the keyboard
             WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => { app.prev_fg = None; app.island.field_cancel(); app.changed(); }
             WM_SETTINGS => app.reload(),
+            m if m == tray::taskbar_created() => app.tray_again(),
             WM_SETTINGCHANGE if wp.0 == SPI_SETHIGHCONTRAST.0 as usize => app.retheme(),
             WM_SETTINGCHANGE => { app.island.refresh_system_motion(); app.retheme(); }
             WM_POWERBROADCAST if wp.0 == PBT_APMRESUMEAUTOMATIC as usize => app.resumed(),
@@ -677,6 +679,7 @@ fn main() -> Result<()> {
     let tray_icon = store.settings.general.icon.clone();
     let _ = std::thread::Builder::new().name("tray".into()).spawn(move || {
         let hwnd = HWND(hwnd_bits as *mut _);
+        tray::taskbar_created();
         tray::add(hwnd, &tray_icon, &tray::tip(0, 0, false));
         if instance::electron_pebble_runs() {
             tray::notice(hwnd, "Pebble is running too", "Pebble Native and Pebble both sit at the top of the screen. Quit one of them from its tray icon.");

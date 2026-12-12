@@ -538,7 +538,8 @@ impl Island {
         let springs = [&self.top, &self.eyes, &self.eye_dx, &self.eye_y, &self.split, &self.look_x, &self.look_y];
         !self.rect.settled() || springs.iter().any(|s| !s.settled()) || self.kick_at.is_some()
             || matches!(self.phase, Phase::Hello | Phase::Bye) || self.hover_since.is_some() || self.left_at.is_some() || self.peek.is_some()
-            || (!self.reduced() && matches!(self.mood(), Mood::Dizzy | Mood::Dancing))
+            // Pip moves only where it's drawn (a tucked island has no Pip to dance)
+            || (!self.reduced() && self.mode() != Mode::Tucked && matches!(self.mood(), Mood::Dizzy | Mood::Dancing))
             || self.slide.is_some_and(|(at, _)| t - at < 0.24)
             || self.press.is_some()
             || self.particles.alive()

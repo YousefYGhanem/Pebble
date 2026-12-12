@@ -197,7 +197,7 @@ fn handle(inner: &Inner, mut s: TcpStream, peer: SocketAddr) {
 
 fn download(inner: &Inner, s: &mut TcpStream, n: &str) {
     let shelf = (inner.opts.shelf)();
-    let Some(f) = n.parse::<usize>().ok().and_then(|i| shelf.get(i)) else { return reply(s, 404, "Not Found", &[], b"") };
+    let Some(f) = shelf.iter().find(|f| file_id(f) == n) else { return reply(s, 404, "Not Found", &[], b"") };
     let Ok(file) = File::open(&f.path) else { return reply(s, 404, "Not Found", &[], b"") };
     let Ok(len) = file.metadata().map(|m| m.len()) else { return reply(s, 404, "Not Found", &[], b"") };
     let disp = format!("attachment; filename*=UTF-8''{}", encode_component(&f.name));
@@ -283,9 +283,18 @@ pub fn qr_modules(url: &str) -> Option<Vec<Vec<bool>>> {
 }
 
 /// The phone's page: plain HTML, no outside scripts or fonts (copied from drop.ts, words included).
+/// A file's link names it by its path, not its place in the list: a file added to the shelf while the page is open
+/// never makes an old link download a different file.
+fn file_id(f: &ShelfFile) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    f.path.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
 fn page(key: &str, shelf: &[ShelfFile]) -> String {
-    let files: String = shelf.iter().enumerate().map(|(i, f)| format!(
-        "<a class=\"f\" href=\"{key}/file/{i}\" download=\"{n}\">{n}<small>{:.1} MB</small></a>", f.size as f64 / 1048576.0, n = esc(&f.name))).collect();
+    let files: String = shelf.iter().map(|f| format!(
+        "<a class=\"f\" href=\"{key}/file/{id}\" download=\"{n}\">{n}<small>{:.1} MB</small></a>", f.size as f64 / 1048576.0, id = file_id(f), n = esc(&f.name))).collect();
     let files = if files.is_empty() { "<p style=\"color:#8b8b98\">Nothing on the shelf yet.</p>".to_string() } else { files };
     PAGE.replace("{{FILES}}", &files)
 }
@@ -356,12 +365,13 @@ mod tests {
         let (st, page) = call(port, format!("GET /{key} HTTP/1.1\r\n\r\n").as_bytes());
         assert_eq!(st, 200);
         let page = String::from_utf8(page).unwrap();
-        assert!(page.contains("Send to PC") && page.contains(&format!("{key}/file/0")) && page.contains("hello world.txt"));
+        let link = page.split(&format!("{key}/file/")).nth(1).and_then(|r| r.split('"').next()).unwrap().to_string();
+        assert!(page.contains("Send to PC") && link.len() == 16 && page.contains("hello world.txt"));
         assert!(d.state().unwrap().connected);
 
-        let (st, body) = call(port, format!("GET /{key}/file/0 HTTP/1.1\r\n\r\n").as_bytes());
+        let (st, body) = call(port, format!("GET /{key}/file/{link} HTTP/1.1\r\n\r\n").as_bytes());
         assert_eq!((st, body.as_slice()), (200, b"hi phone".as_slice()));
-        assert_eq!(call(port, format!("GET /{key}/file/9 HTTP/1.1\r\n\r\n").as_bytes()).0, 404);
+        assert_eq!(call(port, format!("GET /{key}/file/0 HTTP/1.1\r\n\r\n").as_bytes()).0, 404);
 
         // the name never leaves the Downloads folder; a second file of the same name gets " (1)"
         assert_eq!(put(port, &key, "..%2F..%2Fevil.txt", b"data one").0, 200);

@@ -39,7 +39,17 @@ impl Hit {
     pub fn id(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        format!("{:?}{}", self.on, self.label).hash(&mut h);
+        // a settings change hashes by its path, not its new value: a switch's id stays the same when it flips, so
+        // keyboard and Narrator focus stay on it
+        match &self.on {
+            On::Act(Act::Set(v)) => {
+                let mut path = String::from("set:");
+                let mut v = v;
+                while let Some((k, inner)) = v.as_object().filter(|o| o.len() == 1).and_then(|o| o.iter().next()) { path.push_str(k); path.push('.'); v = inner; }
+                format!("{path}{}", self.label).hash(&mut h);
+            }
+            on => format!("{on:?}{}", self.label).hash(&mut h),
+        }
         h.finish() | 1
     }
 }

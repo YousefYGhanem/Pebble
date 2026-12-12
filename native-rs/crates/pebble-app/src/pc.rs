@@ -60,27 +60,29 @@ pub struct Pc {
     /// the worker reads the GPU while the strip shows, and the batteries unless resting
     want_sensors: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
+    /// Settings → Accessory batteries is off: they aren't read at all
+    batteries_off: Arc<AtomicBool>,
 }
 
 impl Pc {
     pub fn new() -> Pc {
-        let (want_sensors, paused) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
-        let (ws, ps) = (want_sensors.clone(), paused.clone());
-        let _ = std::thread::Builder::new().name("pc".into()).spawn(move || worker(&ws, &ps));
+        let (want_sensors, paused, batteries_off) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let (ws, ps, bo) = (want_sensors.clone(), paused.clone(), batteries_off.clone());
+        let _ = std::thread::Builder::new().name("pc".into()).spawn(move || worker(&ws, &ps, &bo));
         Pc {
             watch: peeks::Watch::new(), batteries: vec![], seen: None, told: HashMap::new(), sensors: Default::default(),
-            game: false, hidden: false, through: false, rest: Rest::Awake, disk_day: 0, disk_at: None, want_sensors, paused,
+            game: false, hidden: false, through: false, rest: Rest::Awake, disk_day: 0, disk_at: None, want_sensors, paused, batteries_off,
         }
     }
 }
 
 /// Batteries every 30 s (blocking, up to a few seconds with a Logitech receiver), the GPU each second while wanted.
-fn worker(want_sensors: &AtomicBool, paused: &AtomicBool) {
+fn worker(want_sensors: &AtomicBool, paused: &AtomicBool, batteries_off: &AtomicBool) {
     let mut s = sensors::Sensors::new();
     let mut last_batteries: Option<Instant> = None;
     loop {
         if want_sensors.load(Ordering::Relaxed) { post(Msg::Pc(Ev::Sensors(s.read()))); }
-        if !paused.load(Ordering::Relaxed) && last_batteries.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) {
+        if !paused.load(Ordering::Relaxed) && !batteries_off.load(Ordering::Relaxed) && last_batteries.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) {
             last_batteries = Some(Instant::now());
             let mut list = accessories::batteries();
             list.sort_by_key(|b| b.percent);
@@ -120,6 +122,7 @@ impl App {
     pub(crate) fn pc_msg(&mut self, e: Ev) {
         match e {
             Ev::Sensors(r) => { if r != self.pc.sensors { self.pc.sensors = r; self.push_day(); } }
+            Ev::Batteries(_) if !self.store.settings.features.batteries => {} // switched off meanwhile: no peeks, no toasts
             Ev::Batteries(list) => {
                 // connected since the last reading: a peek with its level
                 if let Some(seen) = &self.pc.seen {
@@ -164,11 +167,15 @@ impl App {
         }
         let strip = self.strip_shows();
         self.pc.want_sensors.store(strip, Ordering::Relaxed);
+        let off = !self.store.settings.features.batteries;
+        self.pc.batteries_off.store(off, Ordering::Relaxed);
+        if off && !self.pc.batteries.is_empty() { self.pc.batteries.clear(); self.pc.seen = None; changed = true; }
         let asking = self.island.sessions.iter().any(|x| x.ask.is_some());
         let hide = game && !strip && !asking && !self.island.open;
         if hide != self.pc.hidden {
             self.pc.hidden = hide;
             unsafe { let _ = ShowWindow(self.win.hwnd, if hide { SW_HIDE } else { SW_SHOWNOACTIVATE }); }
+            if !hide { self.kick(); } // frames stopped while hidden: Pip moves again
         }
         if strip != self.island.day.strip { changed = true; }
         // the strip never takes the game's clicks
