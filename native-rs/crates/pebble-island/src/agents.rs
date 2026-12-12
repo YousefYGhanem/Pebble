@@ -245,7 +245,7 @@ fn diff_view(ui: &mut Ui, d: &Diff, x: f32, y: f32, w: f32, max_h: f32) -> Resul
             c.fill(&c.gfx.rrect(x, ry, w, row, 0.0, 0.0)?, bg);
             let n = if added { n_in += 1; n_in - 1 } else { n_out += 1; n_out - 1 };
             let num = c.gfx.text(&n.to_string(), &mono, 30.0)?;
-            c.text(&num, x + 30.0 - num.width, ry + 1.0, pal.muted);
+            c.text(&num, x + 30.0 - num.width, ry + 1.0, Color::rgb(0x9a, 0x9a, 0xa6)); // the box is dark in every theme, Mist too
             c.line(if added { "+" } else { "-" }, &mono, x + 38.0, ry + 13.0, fg)?;
             let body = c.gfx.text(&l.replace('\t', "    "), &mono, w - 60.0)?;
             c.text(&body, x + 52.0, ry + 1.0, fg);

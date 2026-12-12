@@ -28,7 +28,7 @@ pub struct Ask<'a> {
 /// Streams one answer into `on_text`; returns when it is complete or stopped. Blocking: call it from a worker.
 pub fn ask(a: &Ask, on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
     match a.provider {
-        "anthropic" => anthropic(a, "https://api.anthropic.com", on_text),
+        "anthropic" => anthropic(a, "https://api.anthropic.com", crate::models::anthropic_limits(a.model, a.key.unwrap_or("")), on_text),
         "openai" => openai_compatible(a, "https://api.openai.com/v1", true, on_text),
         "deepseek" => openai_compatible(a, "https://api.deepseek.com", false, on_text), // text only: it gets the OCR text
         "gemini" => gemini(a, "https://generativelanguage.googleapis.com", on_text),
@@ -58,13 +58,15 @@ fn png(a: &Ask, image: &str) -> Result<String, AiError> {
 
 fn role(m: &Message) -> &'static str { if m.role == Role::User { "user" } else { "assistant" } }
 
-pub(crate) fn anthropic_body(a: &Ask) -> Result<Value, AiError> {
+/// `limits`: the model's own max_tokens (at most 64k) and whether it takes effort: older models reject either.
+pub(crate) fn anthropic_body(a: &Ask, (max_tokens, effort): (u64, bool)) -> Result<Value, AiError> {
     let messages = a.messages.iter().map(|m| Ok(json!({ "role": role(m), "content": match &m.look {
         Some(l) => json!([{ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": png(a, &l.image)? } }, { "type": "text", "text": text_of(m, "") }]),
         None => json!(m.text),
     } }))).collect::<Result<Vec<_>, AiError>>()?;
-    // chat: quick answers
-    Ok(json!({ "model": a.model, "max_tokens": 64000, "system": a.system, "stream": true, "output_config": { "effort": "low" }, "messages": messages }))
+    let mut body = json!({ "model": a.model, "max_tokens": max_tokens, "system": a.system, "stream": true, "messages": messages });
+    if effort { body["output_config"] = json!({ "effort": "low" }); } // chat: quick answers
+    Ok(body)
 }
 
 pub(crate) fn openai_body(a: &Ask, vision: bool) -> Result<Value, AiError> {
@@ -112,8 +114,8 @@ fn sse(mut res: Response, stop: &AtomicBool, mut on: impl FnMut(Value) -> Result
     Ok(())
 }
 
-pub(crate) fn anthropic(a: &Ask, base: &str, on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
-    let res = post(&format!("{base}/v1/messages"), &[("x-api-key", a.key.unwrap_or("")), ("anthropic-version", "2023-06-01")], &anthropic_body(a)?)?;
+pub(crate) fn anthropic(a: &Ask, base: &str, limits: (u64, bool), on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
+    let res = post(&format!("{base}/v1/messages"), &[("x-api-key", a.key.unwrap_or("")), ("anthropic-version", "2023-06-01")], &anthropic_body(a, limits)?)?;
     let mut refused = false;
     sse(res, a.stop, |e| {
         match e["type"].as_str() {
@@ -334,16 +336,16 @@ pub(crate) mod tests {
     fn anthropic_streams_and_a_refusal_or_error_status_is_an_error() {
         let (url, req) = serve(events(&[r#"{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}"#, r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"}}"#]));
         let mut out = String::new();
-        with_ask("anthropic", &[Message::user("hi")], Path::new("."), |a| anthropic(a, &url, &mut |t| out += t)).unwrap();
+        with_ask("anthropic", &[Message::user("hi")], Path::new("."), |a| anthropic(a, &url, (64000, true), &mut |t| out += t)).unwrap();
         assert_eq!(out, "Hi");
         assert!(req.recv().unwrap().contains("x-api-key: sk-secret-1"));
 
         let (url, _) = serve(events(&[r#"{"type":"message_delta","delta":{"stop_reason":"refusal"}}"#]));
-        let r = with_ask("anthropic", &[Message::user("hi")], Path::new("."), |a| anthropic(a, &url, &mut |_| {}));
+        let r = with_ask("anthropic", &[Message::user("hi")], Path::new("."), |a| anthropic(a, &url, (64000, true), &mut |_| {}));
         assert_eq!(r, Err(AiError::Provider("Claude declined to answer this one.".into())));
 
         let (url, _) = serve("HTTP/1.1 401 Unauthorized\r\nconnection: close\r\ncontent-length: 11\r\n\r\nbad api key");
-        let r = with_ask("anthropic", &[Message::user("hi")], Path::new("."), |a| anthropic(a, &url, &mut |_| {}));
+        let r = with_ask("anthropic", &[Message::user("hi")], Path::new("."), |a| anthropic(a, &url, (64000, true), &mut |_| {}));
         assert_eq!(r, Err(AiError::Provider("401: bad api key".into())));
     }
 
@@ -372,7 +374,7 @@ pub(crate) mod tests {
             assert_eq!(vision["messages"][1]["content"][1]["image_url"]["url"], "data:image/png;base64,UE5H");
             let text = openai_body(a, false).unwrap(); // DeepSeek, the free AI
             assert!(text["messages"][1]["content"].as_str().unwrap().contains("Its text, read by OCR:\nhello]"));
-            assert_eq!(anthropic_body(a).unwrap()["messages"][0]["content"][0]["source"]["data"], "UE5H");
+            assert_eq!(anthropic_body(a, (64000, true)).unwrap()["messages"][0]["content"][0]["source"]["data"], "UE5H");
             assert_eq!(gemini_body(a).unwrap()["contents"][0]["parts"][0]["inlineData"]["data"], "UE5H");
         });
         let mut gone = msgs[0].clone();

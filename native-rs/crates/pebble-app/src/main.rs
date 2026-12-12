@@ -294,6 +294,8 @@ fn attach_console() {
 /// Uninstalling: Pebble Native out of every agent's config and of the shells' start-up files.
 fn uninstall_hooks() {
     for e in pebble_agents::remove_all() { eprintln!("{e}"); }
+    // and no Run value left pointing at an exe that is about to be deleted
+    if let Err(e) = pebble_win::startup::set(false) { eprintln!("start with Windows: {e}"); }
     let docs = settings::documents();
     for sh in pebble_agents::terminals::shells(&docs) {
         if let Err(e) = pebble_agents::terminals::remove(&pebble_agents::terminals::profile_file(sh, &docs)) { eprintln!("{sh:?}: {e}"); }

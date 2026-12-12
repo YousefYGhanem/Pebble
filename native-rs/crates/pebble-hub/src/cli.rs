@@ -300,7 +300,8 @@ fn handle(req: &Value, id: Value, dir: &Path) -> Value {
     let p = req.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
     match method {
         "initialize" => result(id, json!({
-            "protocolVersion": p.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
+            // a version it speaks, or its newest: never one it does not know
+            "protocolVersion": p.get("protocolVersion").and_then(Value::as_str).filter(|v| ["2024-11-05", "2025-03-26", "2025-06-18"].contains(v)).unwrap_or("2025-06-18"),
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "pebble", "version": env!("CARGO_PKG_VERSION") }
         })),

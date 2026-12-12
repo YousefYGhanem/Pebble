@@ -589,7 +589,8 @@ fn clipboard(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
         return Ok(cy + h + 30.0 - y);
     }
     if d.clips.is_empty() { return Ok(cy - y + empty(ui, "clipboard", &t("i.clip.empty", &[]), x, cy, w)?) }
-    let kind = cx.views.clip_kind;
+    // the filter counts only while its switcher shows: the last picture gone, everything shows again
+    let kind = if d.clips.iter().any(|c| c.text.is_none()) { cx.views.clip_kind } else { 0 };
     let shown = d.clips.iter().filter(|c| kind == 0 || (kind == 2) == c.text.is_none());
     // about seven show; more scroll
     let (top, scroll) = (cy, cx.page.scroll);

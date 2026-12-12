@@ -26,6 +26,21 @@ pub fn list_models(provider: &str, key: Option<&str>) -> Result<Vec<ModelChoice>
     }
 }
 
+/// What a Claude model takes, from Anthropic's model list (asked once per model): its max_tokens (at most 64k) and
+/// whether it takes effort. Not known now (offline, refused): as before, and asked again next time.
+pub(crate) fn anthropic_limits(model: &str, key: &str) -> (u64, bool) {
+    static KNOWN: std::sync::Mutex<Option<std::collections::HashMap<String, (u64, bool)>>> = std::sync::Mutex::new(None);
+    if let Some(l) = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().get(model) { return *l }
+    let Ok(m) = get(&format!("https://api.anthropic.com/v1/models/{model}"), &[("x-api-key", key), ("anthropic-version", "2023-06-01")]) else { return (64000, true) };
+    let l = limits_of(&m);
+    KNOWN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(model.into(), l);
+    l
+}
+
+fn limits_of(m: &Value) -> (u64, bool) {
+    (m["max_tokens"].as_u64().unwrap_or(64000).min(64000), m["capabilities"]["effort"]["low"]["supported"].as_bool() == Some(true))
+}
+
 fn get(url: &str, headers: &[(&str, &str)]) -> Result<Value, AiError> {
     let mut req = agent(Some(Duration::from_secs(15))).get(url);
     for (k, v) in headers { req = req.header(*k, *v); }
@@ -84,6 +99,9 @@ mod tests {
         ] });
         assert_eq!(gemini(&g), [choice("gemini-2.5-flash", "Gemini 2.5 Flash"), choice("gemini-1.5", "Gemini 1.5")]);
         assert_eq!(anthropic(&json!({ "data": [{ "id": "claude-opus-5-5", "display_name": "Claude Opus 5.5" }] })), [choice("claude-opus-5-5", "Claude Opus 5.5")]);
+        assert_eq!(limits_of(&json!({ "max_tokens": 8192, "capabilities": { "effort": { "low": { "supported": false } } } })), (8192, false));
+        assert_eq!(limits_of(&json!({ "max_tokens": 128000, "capabilities": { "effort": { "low": { "supported": true } } } })), (64000, true));
+        assert_eq!(limits_of(&json!({ "max_tokens": null, "capabilities": null })), (64000, false));
         assert_eq!(ids(&json!({ "data": [{ "id": "deepseek-chat" }] })), [choice("deepseek-chat", "deepseek-chat")]);
         assert_eq!(list_models("claude-cli", None).unwrap().len(), 3);
         assert!(list_models("free", None).unwrap().is_empty() && list_models("codex-cli", None).unwrap().is_empty());
