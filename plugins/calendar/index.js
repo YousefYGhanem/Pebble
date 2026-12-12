@@ -1,7 +1,9 @@
 // The next events from an iCal (.ics) link. The address itself is a secret (anyone who has it can read your calendar):
 // Pebble keeps it encrypted and puts it in when this script fetches "secret:ics".
-// shortcut: a repeating event (RRULE) shows only its first date, and named time zones are read as this PC's local
-// time; a full iCal engine would handle both.
+// shortcut: repeating events (RRULE) expand for DAILY, WEEKLY (with BYDAY), MONTHLY and YEARLY with INTERVAL, COUNT,
+// UNTIL and EXDATE; other rules (BYMONTHDAY, BYSETPOS, monthly BYDAY) show their first date, a moved single meeting
+// (RECURRENCE-ID) shows next to its series, and named time zones are read as this PC's local time. A full iCal
+// engine would handle all of it.
 function unfold(text) { return text.replace(/\r?\n[ \t]/g, '') }
 
 function when(v) {
@@ -15,14 +17,44 @@ function when(v) {
 const JOIN = /https:\/\/(?:teams\.microsoft\.com\/l\/meetup-join|teams\.live\.com\/meet|[\w.-]*zoom\.us\/(?:j|my|w)|meet\.google\.com|[\w.-]*webex\.com\/(?:meet|join|[\w.-]+\/j\.php))[^\s"<>\\,;]*/i
 function joinLink(block) { const m = JOIN.exec(block.replace(/\\n/g, ' ').replace(/\\,/g, ',')); return m ? m[0] : '' }
 
-function parseIcs(text) {
+const DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
+
+/** The first time a repeating event happens after `after` (ms), from its first `start`; null when the series has ended. */
+function nextOf(start, rrule, exdates, after) {
+  const r = Object.fromEntries(rrule.split(';').map(p => p.split('=')))
+  const step = Math.max(1, Number(r.INTERVAL) || 1), count = Number(r.COUNT) || Infinity, until = r.UNTIL ? when(r.UNTIL) : null
+  const byday = r.BYDAY ? r.BYDAY.split(',').map(d => DAYS.indexOf(d.slice(-2))) : null
+  if (r.BYMONTHDAY || r.BYSETPOS || r.BYMONTH || (byday && r.FREQ !== 'WEEKLY') || !['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(r.FREQ)) return start
+  const skip = new Set(exdates.map(d => d.getTime()))
+  const weekOf = d => Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(start.getFullYear(), start.getMonth(), start.getDate() - start.getDay())) / 604_800_000 + 0.01)
+  let seen = 0
+  // local dates, so a 9:00 meeting stays at 9:00 across a daylight-saving change
+  for (let i = 0; i < 20000; i++) {
+    const d = new Date(start)
+    if (r.FREQ === 'DAILY') d.setDate(d.getDate() + i * step)
+    else if (r.FREQ === 'WEEKLY' && byday) { d.setDate(d.getDate() + i); if (weekOf(d) % step || !byday.includes(d.getDay())) continue }
+    else if (r.FREQ === 'WEEKLY') d.setDate(d.getDate() + i * 7 * step)
+    else if (r.FREQ === 'MONTHLY') { d.setMonth(d.getMonth() + i * step); if (d.getDate() !== start.getDate()) continue } // no 31 February
+    else { d.setFullYear(d.getFullYear() + i * step); if (d.getMonth() !== start.getMonth()) continue }
+    if ((until && d > until) || ++seen > count) return null
+    if (d.getTime() > after && !skip.has(d.getTime())) return d
+  }
+  return null
+}
+
+function parseIcs(text, now = Date.now()) {
   return (unfold(text).match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g) || []).map(b => {
     // the value starts at the first ':' outside quotes (Outlook: DTSTART;TZID="(UTC+01:00) Amsterdam":2026…)
-    const get = k => { const m = new RegExp(`^${k}(?:;(?:"[^"]*"|[^:"\\n])*)?:(.*)$`, 'm').exec(b); return m ? m[1].trim() : '' }
+    const all = k => [...b.matchAll(new RegExp(`^${k}(?:;(?:"[^"]*"|[^:"\\n])*)?:(.*)$`, 'gm'))].map(m => m[1].trim())
+    const get = k => all(k)[0] || ''
+    const allDay = /DTSTART;VALUE=DATE:/.test(b)
+    let start = when(get('DTSTART'))
+    // a repeating event: its next time (one still worth showing: today's all-day one, a meeting you may still join)
+    if (start && get('RRULE')) start = nextOf(start, get('RRULE'), all('EXDATE').flatMap(v => v.split(',')).map(when).filter(Boolean), now - (allDay ? 86_400_000 : 600_000))
     return {
       title: get('SUMMARY').replace(/\\,/g, ',').replace(/\\n/g, ' ') || '(no title)',
-      start: when(get('DTSTART')),
-      allDay: /DTSTART;VALUE=DATE:/.test(b),
+      start,
+      allDay,
       join: joinLink(b)
     }
   }).filter(e => e.start)

@@ -143,6 +143,20 @@ describe('built-in connectors', () => {
     expect(outlook[0]!.start.getTime()).toBe(new Date(2026, 10, 3, 14, 30).getTime())
   })
 
+  test('iCal: a repeating meeting shows its next time (daily, weekly by day, every 2 weeks, COUNT, UNTIL, EXDATE)', () => {
+    const { parseIcs } = exportsOf('calendar')
+    // first on Monday 5 Jan 2026 at 9:00; now is Wednesday 21 Jan at noon
+    const next = (rule: string, extra = '') => (parseIcs(`BEGIN:VEVENT\nSUMMARY:Stand-up\nDTSTART:20260105T090000\nRRULE:${rule}\n${extra}END:VEVENT`, new Date(2026, 0, 21, 12).getTime()) as { start: Date }[])[0]?.start.getTime()
+    expect(next('FREQ=DAILY')).toBe(new Date(2026, 0, 22, 9).getTime())
+    expect(next('FREQ=WEEKLY')).toBe(new Date(2026, 0, 26, 9).getTime())
+    expect(next('FREQ=WEEKLY;BYDAY=MO,WE,FR')).toBe(new Date(2026, 0, 23, 9).getTime())
+    expect(next('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO')).toBe(new Date(2026, 1, 2, 9).getTime())
+    expect(next('FREQ=DAILY', 'EXDATE:20260122T090000\n')).toBe(new Date(2026, 0, 23, 9).getTime())
+    expect(next('FREQ=MONTHLY')).toBe(new Date(2026, 1, 5, 9).getTime())
+    expect(next('FREQ=WEEKLY;COUNT=2')).toBeUndefined() // ended
+    expect(next('FREQ=DAILY;UNTIL=20260110T000000Z')).toBeUndefined()
+  })
+
   test("iCal: an online meeting's address becomes its Join link (Teams, Zoom, Meet)", () => {
     const { parseIcs } = exportsOf('calendar')
     const ics = ['BEGIN:VEVENT', 'SUMMARY:Standup', 'DTSTART:20261103T090000Z',
