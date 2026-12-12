@@ -133,6 +133,9 @@ impl Agents {
         let install = self.install.clone();
         if self.hub.is_some() {
             let _ = std::thread::Builder::new().name("connect".into()).spawn(move || {
+                // one at a time: two at once would both rewrite the same agent config files
+                static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+                let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
                 for (a, want) in pebble_agents::adapters(&install).into_iter().zip(on) {
                     let want = want && (a.available)();
                     let has = (a.installed)();

@@ -378,6 +378,7 @@ impl Island {
 
     /// Opens on a page (files dragged over the island open Files).
     pub fn open_page(&mut self, p: PageId) {
+        self.flush_note();
         self.tucked = false;
         self.open = true;
         self.page_id = p;
@@ -408,12 +409,13 @@ impl Island {
     }
 
     pub fn toggle(&mut self) {
+        self.flush_note();
         if self.tucked { self.tucked = false; self.open_now() } else if self.open { self.open = false } else { self.open_now() }
         if !self.open { self.focus_field(None); self.focus_first = false; self.effects.push(Effect::Release); }
         self.retarget();
     }
 
-    pub fn tuck(&mut self) { self.tucked = !self.tucked; self.open = false; self.retarget(); }
+    pub fn tuck(&mut self) { self.flush_note(); self.tucked = !self.tucked; self.open = false; self.retarget(); }
 
     /// Opens on a session (a toast was clicked).
     pub fn expand(&mut self, session: Option<&str>) {
@@ -435,6 +437,7 @@ impl Island {
 
     /// Quitting: the eyes close, the island shrinks into the edge, then Effect::Gone.
     pub fn bye(&mut self) {
+        self.flush_note();
         self.effects.push(Effect::Chirp("bye"));
         if self.reduced() { self.phase = Phase::Gone; self.effects.push(Effect::Gone); return }
         self.phase = Phase::Bye;
@@ -1186,6 +1189,9 @@ impl Island {
             _ => {}
         }
     }
+
+    /// A note edit still waiting for its half second is saved now (closing, leaving the page, quitting, shutdown).
+    pub fn flush_note(&mut self) { if self.note_dirty.is_some() { self.save_note() } }
 
     fn save_note(&mut self) {
         let Some(id) = self.views.editing.clone() else { return };

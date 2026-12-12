@@ -71,7 +71,7 @@ impl Store {
             Err(e) => return crate::warn!("store", "settings.json unreadable, keeping the last good settings: {e}"),
         };
         match settings::parse(&user) {
-            Ok(s) => { self.settings = s; self.last_user = user; }
+            Ok(s) => { crate::i18n::set_pip_name(&s.pip.name); self.settings = s; self.last_user = user; }
             Err(p) => return crate::warn!("store", "settings.json has problems, keeping the last good settings: {}", p.join("; ")),
         }
         let id = match self.settings.theme.as_str() { "auto" if self.prefers_dark => "default", "auto" => "mist", id => id }.to_string();

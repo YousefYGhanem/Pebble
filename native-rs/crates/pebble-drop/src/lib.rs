@@ -214,7 +214,9 @@ fn upload(inner: &Inner, s: &mut TcpStream, req: &Req) {
         l.taken += size;
     }
     let name = safe_name(&req.query_param("name").unwrap_or_else(|| "file".into()));
-    let Some((target, mut out)) = create_unique(&inner.opts.downloads, &name) else { return reply(s, 500, "Server Error", &[], b"") };
+    // a failed or cancelled upload gives its room back
+    let give_back = || inner.live.lock().unwrap_or_else(|e| e.into_inner()).taken -= size;
+    let Some((target, mut out)) = create_unique(&inner.opts.downloads, &name) else { give_back(); return reply(s, 500, "Server Error", &[], b"") };
     // exactly `size` bytes: what came with the head, then the rest from the socket
     let mut got = 0u64;
     let mut ok = true;
@@ -232,6 +234,7 @@ fn upload(inner: &Inner, s: &mut TcpStream, req: &Req) {
     drop(out);
     if !ok || got != size {
         let _ = fs::remove_file(&target);
+        give_back();
         return reply(s, 400, "Bad Request", &[], b"");
     }
     // Mark of the Web: a program sent from the phone gets Windows' "are you sure" before it runs (not NTFS: skipped)

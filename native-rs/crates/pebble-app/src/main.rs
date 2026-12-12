@@ -112,6 +112,9 @@ struct App {
     chat: pebble_chatapps::Bridge,
     /// test mode: the scene playing (the real sessions and day wait)
     scene: Option<String>,
+    /// the settings and theme last applied: a reload that finds them the same (our own save, seen again by the
+    /// file watcher) does nothing; shortcuts are registered again only when General changed
+    applied: (pebble_core::settings::Settings, pebble_core::theme::Theme),
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -211,12 +214,16 @@ impl App {
     fn reload(&mut self) {
         self.store.load();
         high_contrast(&mut self.store);
+        let now = (self.store.settings.clone(), self.store.theme.clone());
+        if now == self.applied { return self.settings_push() }
+        let shortcuts = now.0.general != self.applied.0.general;
+        self.applied = now;
         self.island.set_theme(self.store.settings.clone(), self.store.theme.clone());
         self.place();
         updates::set_on(self.store.settings.general.updates);
         self.agents.apply(&self.store.settings);
         self.chat.follow_desktop(&self.store.settings.chat_apps.desktop);
-        self.bind_shortcuts();
+        if shortcuts { self.bind_shortcuts(); }
         self.connectors_context();
         self.push_day();
         self.settings_push();
@@ -414,6 +421,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_SETTINGCHANGE if wp.0 == SPI_SETHIGHCONTRAST.0 as usize => app.retheme(),
             WM_SETTINGCHANGE => { app.island.refresh_system_motion(); app.retheme(); }
             WM_POWERBROADCAST if wp.0 == PBT_APMRESUMEAUTOMATIC as usize => app.resumed(),
+            // Windows is shutting down or signing out: the process may end without the message loop finishing
+            WM_ENDSESSION if wp.0 != 0 => { app.island.flush_note(); app.changed(); app.today.save(); app.agents.close(); }
             WM_UPDATE => {
                 if let (1, Some(v)) = (wp.0, updates::ready()) {
                     tray::notice(hwnd, "Pebble Native", &pebble_core::t("m.tray.update", &[("version", &v)]));
@@ -699,7 +708,8 @@ fn main() -> Result<()> {
     APP.with(|cell| {
         let today = day::Today::start(&dir);
         let chat = chatapps::start(&dir, &store.settings.chat_apps.desktop);
-        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default(), phone: phone::Phone::default(), chat, scene: None };
+        let applied = (store.settings.clone(), store.theme.clone());
+        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default(), phone: phone::Phone::default(), chat, scene: None, applied };
         app.prefs.port = app.agents.install().port as i64;
         // Start with Windows follows what is saved (the installer or another copy may have changed the Run key)
         if pebble_win::startup::is_on() != app.store.settings.general.start_with_windows && let Err(e) = pebble_win::startup::set(app.store.settings.general.start_with_windows) {
