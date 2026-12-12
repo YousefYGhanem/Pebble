@@ -62,7 +62,7 @@ export type SettingsAction =
   /** Settings → Advanced → Report a problem: a filled-in GitHub issue, opened in the browser */
   | { do: 'report'; kind: ProblemKind; text: string; diagnostics: boolean; log: boolean }
   | { do: 'copyExtensionKey' | 'diagnose' | 'copyDiagnostics' | 'welcome' | 'welcome.clicked' | 'welcome.done' | 'update.check' | 'update.install' }
-  | { do: 'history.clear' | 'restart' | 'quit' }
+  | { do: 'history.clear' | 'restart' | 'quit' | 'removeEverywhere' }
   | { do: 'scene'; scene: Scene | null }
   | { do: 'chat.key'; provider: string; value: string }
   | { do: 'chat.models' }
@@ -88,7 +88,7 @@ export function validSettingsAction(a: unknown): a is SettingsAction {
     case 'open': return OPEN.includes(o.what as string)
     case 'report': return (PROBLEM_KINDS as readonly string[]).includes(o.kind as string) && typeof o.text === 'string' && o.text.length <= 2000 &&
       typeof o.diagnostics === 'boolean' && typeof o.log === 'boolean'
-    case 'history.clear': case 'restart': case 'quit': case 'copyExtensionKey': case 'diagnose': case 'copyDiagnostics': case 'welcome': case 'welcome.clicked': case 'welcome.done': case 'update.check': case 'update.install': case 'chat.models': case 'connector.pickClose': return true
+    case 'history.clear': case 'removeEverywhere': case 'restart': case 'quit': case 'copyExtensionKey': case 'diagnose': case 'copyDiagnostics': case 'welcome': case 'welcome.clicked': case 'welcome.done': case 'update.check': case 'update.install': case 'chat.models': case 'connector.pickClose': return true
     case 'scene': return o.scene === null || typeof o.scene === 'string'
     case 'prayer.find': return typeof o.city === 'string' && o.city.trim().length > 0 && o.city.length <= 100
     case 'theme.edit': return !!o.tokens && typeof o.tokens === 'object' && Object.entries(o.tokens).every(([k, v]) =>

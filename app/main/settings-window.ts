@@ -25,6 +25,8 @@ export interface SettingsDeps {
   webhook(id: string): string | null
   paths: Record<'settings' | 'themes' | 'log' | 'connectors' | 'plugins' | 'outfits' | 'extension', string>
   clearHistory(): void
+  /** takes Pebble out of every agent and shell, and keeps them off (before removing the Store version) */
+  removeEverywhere(): void
   playScene(scene: Scene | null): void
   setChatKey(provider: string, key: string): void
   diagnose(): Promise<Check[]>
@@ -150,6 +152,7 @@ export class SettingsWindow {
           break
         }
         case 'history.clear': this.d.clearHistory(); break
+        case 'removeEverywhere': this.d.removeEverywhere(); break
         case 'scene': this.d.playScene(a.scene); break
         case 'copyExtensionKey': clipboard.writeText(this.d.view().extension.key); break
         case 'chat.key': this.d.setChatKey(a.provider, a.value); this.models = undefined; break // a new key: list its models again

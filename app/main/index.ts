@@ -497,6 +497,12 @@ const settingsWin = new SettingsWindow({
   webhook: id => connectors.webhookUrl(id, store.settings.server.port),
   paths: { settings: store.file, themes: store.themesDir, log: logFile, connectors: connectors.configFile, plugins: connectors.userDir, outfits: pip.outfitsDir, extension: extensionDir },
   clearHistory: () => { history.clear(); push() },
+  // what the NSIS uninstaller does with --remove-hooks; the Store's uninstall runs nothing of Pebble's, so it is a button
+  removeEverywhere: () => {
+    for (const a of agents()) if (connected(a)) setConnected(a, false)
+    for (const sh of terminals.shells(documents())) if (terminals.installed(sh, documents())) setTerminal(sh, false)
+    log.info('Pebble removed from every agent and shell (Settings)')
+  },
   playScene,
   setChatKey: (p, key) => chat.setKey(p as ProviderId, key),
   icon: () => iconFile(`${store.settings.general.icon}.ico`),

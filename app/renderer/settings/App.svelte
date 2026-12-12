@@ -39,6 +39,7 @@
   }
   // clearing history waits 5 s, and the same button undoes it meanwhile
   let clearing = $state<ReturnType<typeof setTimeout> | null>(null)
+  let removing = $state(false)
   function clearHistory() {
     if (clearing) { clearTimeout(clearing); clearing = null; return }
     clearing = setTimeout(() => { clearing = null; act({ do: 'history.clear' }) }, 5000)
@@ -661,6 +662,8 @@
           <button onclick={() => act({ do: 'open', what: 'settings' })}>{t('advanced.settings')}</button>
           <button onclick={() => act({ do: 'open', what: 'log' })}>{t('advanced.log')}</button>
           <button onclick={clearHistory}>{clearing ? `${t('advanced.historyCleared')} · ${t('i.common.undo')}` : t('advanced.history')}</button>
+          <!-- a second click does it: every agent and shell loses Pebble -->
+          <button title={t('advanced.removeAllHint')} onclick={() => { if (removing) { removing = false; act({ do: 'removeEverywhere' }) } else removing = true }} onblur={() => (removing = false)}>{t(removing ? 'advanced.removeAllConfirm' : 'advanced.removeAll')}</button>
         </section>
         <!-- apart from the everyday buttons, so a slip does not end Pebble -->
         <section class="actions apart">
