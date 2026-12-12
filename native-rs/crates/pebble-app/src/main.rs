@@ -329,6 +329,9 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         _ => {}
     }
     if msg == frames::WM_FRAME { frames::taken(); }
+    // the tray menu runs its own message loop: it opens after the app is let go, or what arrives meanwhile
+    // (clipboard copies, hotkeys, settings reloads) would find the app busy and be dropped
+    let mut menu = None;
     let handled = APP.with(|cell| {
         let Ok(mut slot) = cell.try_borrow_mut() else { return false };
         let Some(app) = slot.as_mut() else { return false };
@@ -441,7 +444,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
             tray::WM_TRAY => match (lp.0 & 0xffff) as u32 {
                 WM_LBUTTONUP => app.toggle(),
-                WM_CONTEXTMENU | WM_RBUTTONUP => tray::menu(hwnd, updates::ready().as_deref(), app.island.tucked, app.store.settings.features.toasts, app.store.settings.features.sound),
+                WM_CONTEXTMENU | WM_RBUTTONUP => menu = Some((updates::ready(), app.island.tucked, app.store.settings.features.toasts, app.store.settings.features.sound)),
                 _ => {}
             },
             WM_COMMAND => match wp.0 & 0xffff {
@@ -484,6 +487,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         }
         true
     });
+    if let Some((update, tucked, toasts, sound)) = menu { tray::menu(hwnd, update.as_deref(), tucked, toasts, sound); }
     if handled { LRESULT(0) } else { unsafe { DefWindowProcW(hwnd, msg, wp, lp) } }
 }
 
@@ -692,6 +696,7 @@ fn main() -> Result<()> {
     let (pos, scale, w, h) = screens::placement(&store.settings, view::window_width(&store.settings), view::WINDOW_HEIGHT);
     let win = Layered::new(&gfx, instance::CLASS, w!("Pebble Native"), pos, w, h)?;
     let hwnd = win.hwnd;
+    instance::mark(hwnd);
     let hwnd_bits = hwnd.0 as usize; // HWND isn't Send; the watcher only posts to it
     // the tray waits on Explorer (about 240 ms measured): it comes up beside the first frame, not before it
     let tray_icon = store.settings.general.icon.clone();

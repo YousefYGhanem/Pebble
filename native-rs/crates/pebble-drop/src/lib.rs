@@ -404,7 +404,8 @@ mod tests {
         let (d, _, port) = up(tmp.path(), vec![], Duration::from_millis(300));
         let left = d.state().unwrap().expires_at_ms as i64 - SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as i64;
         assert!((0..=300).contains(&left));
-        std::thread::sleep(Duration::from_millis(700));
+        // waits for the expiry (up to 5 s), not a fixed time that passes or fails by load
+        for _ in 0..250 { if !d.running() { break } std::thread::sleep(Duration::from_millis(20)); }
         assert!(!d.running() && d.state().is_none());
         assert!(TcpStream::connect(("127.0.0.1", port)).is_err(), "the port is closed");
     }

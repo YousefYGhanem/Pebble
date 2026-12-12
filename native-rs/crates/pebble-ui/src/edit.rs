@@ -62,6 +62,14 @@ impl Edit {
         Effect::Changed
     }
 
+    /// Double-click: the word (or run of spaces or punctuation) under the caret.
+    pub fn select_word(&mut self) {
+        if let Some((j, w)) = self.text.split_word_bound_indices().find(|(j, w)| self.caret >= *j && self.caret < j + w.len()) {
+            self.anchor = j;
+            self.caret = j + w.len();
+        }
+    }
+
     fn prev(&self, i: usize, word: bool) -> usize {
         if word {
             let mut last = 0;
@@ -159,6 +167,18 @@ mod tests {
         e.key(Key::End, false, false);
         e.key(Key::Backspace, true, false);
         assert_eq!(e.text, "café  ");
+    }
+
+    #[test]
+    fn double_click_selects_the_word_under_the_caret() {
+        let mut e = Edit::new("hello brave world");
+        e.caret = 8;
+        e.select_word();
+        assert_eq!(e.selected(), "brave");
+        e.caret = e.text.len(); // past the end: nothing under it, nothing changes
+        e.anchor = e.caret;
+        e.select_word();
+        assert_eq!(e.selected(), "");
     }
 
     #[test]
