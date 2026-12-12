@@ -497,7 +497,8 @@ fn shots(dir: &std::path::Path) -> Result<()> {
     use pebble_state::Session;
     let _ = std::fs::create_dir_all(dir);
     let gfx = Gfx::new()?;
-    let settings = pebble_core::settings::Settings::default();
+    let mut settings = pebble_core::settings::Settings::default();
+    settings.pip.outfit = "none".into(); // the same shots whatever the date (no seasonal hat on the website all year)
     let w = view::window_width(&settings);
     let now = 1_796_385_600_000; // 2026-12-04 12:00 UTC
     let (running, permission, question, usage, day) = (scenes::running(now), scenes::permission(now), scenes::question(now), scenes::usage(now), scenes::day(now));

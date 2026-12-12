@@ -32,7 +32,7 @@ pub fn running(now: i64) -> Session {
         detail: "Editing island.rs".into(), prompt: Some("Make the island spring open faster and keep Pip's blink".into()),
         at: now, started_at: Some(now - 94_000), context: Some(38.0), model: Some("Opus 5.5".into()), window_pid: Some(1),
         steps: vec![step(now, StepKind::Read, "island.rs"), step(now, StepKind::Search, "spring response"), step(now, StepKind::Run, "cargo test -p pebble-island"), step(now, StepKind::Edit, "island.rs")],
-        diff: Some(Diff { file: "src/island.rs".into(), line: 263, removed: vec!["    sp.step(dt, response / speed, 1.0);".into()], added: vec!["    sp.step(dt, response * 0.8 / speed, 1.0);".into(), "    // a touch quicker, as Pebble 0.5.3 feels".into()] }),
+        diff: Some(Diff { file: "src/island.rs".into(), line: 263, removed: vec!["    sp.step(dt, response / speed, 1.0);".into()], added: vec!["    sp.step(dt, response * 0.8 / speed, 1.0);".into(), "    // a touch quicker, as Pebble feels".into()] }),
         ..Default::default()
     }
 }
