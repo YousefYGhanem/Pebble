@@ -186,7 +186,7 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
         let (pal, mouse, focus, t_now) = (ui.pal, ui.mouse, ui.focus, cx.t);
         let hits = &mut *ui.hits;
         ui.c.layer(&clip, 1.0, |c| -> Result<()> {
-            let mut inner = Ui { c, pal, hits, mouse, focus };
+            let mut inner = Ui { c, pal, hits, mouse, focus, pressed: None };
             for (m, b) in shown.iter().zip(&bubbles) {
                 if by + b.h >= log.y && by <= log.y + LOG_H { draw_bubble(&mut inner, chat, m, b, x, by, w, log)?; }
                 by += b.h + 8.0;

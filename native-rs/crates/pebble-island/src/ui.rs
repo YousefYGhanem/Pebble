@@ -98,6 +98,8 @@ pub struct Ui<'a, 'b> {
     /// the mouse, in window app px
     pub mouse: Option<(f32, f32)>,
     pub focus: Option<&'a Action>,
+    /// the control just pressed (for about 0.12 s): it shows a darker tint, as Electron's buttons give under the pointer
+    pub pressed: Option<Frame>,
 }
 
 impl Ui<'_, '_> {
@@ -142,6 +144,7 @@ impl Ui<'_, '_> {
             Style::Ghost | Style::Tab => (hover.then_some(self.pal.s2), if hover { self.pal.text } else { self.pal.muted }),
         };
         if let Some(c) = fill { self.c.circle(x + size / 2.0, y + size / 2.0, size / 2.0, c); }
+        if self.pressed == Some(f) { self.c.circle(x + size / 2.0, y + size / 2.0, size / 2.0, self.pal.text.alpha(0.14)); }
         let k = (size * 0.5).round();
         icons::draw(self.c, icon, x + (size - k) / 2.0, y + (size - k) / 2.0, k, fg)?;
         self.hit(f, action, label, Role::Button)?;
@@ -234,6 +237,7 @@ impl Ui<'_, '_> {
             Style::Ghost | Style::Tab => (hover.then_some(self.pal.s2), if hover { self.pal.text } else { self.pal.muted }),
         };
         if let Some(fill) = fill { self.rect(x, y, bw, h, h / 2.0, fill)?; }
+        if self.pressed == Some(f) { self.rect(x, y, bw, h, h / 2.0, self.pal.text.alpha(0.14))?; }
         let tx = x + (bw - t.width - iw) / 2.0;
         if let Some(name) = icon { icons::draw(self.c, name, tx, y + (h - 13.0) / 2.0, 13.0, fg)?; }
         self.c.text(&t, tx + iw, y + (h - t.height) / 2.0, fg);
