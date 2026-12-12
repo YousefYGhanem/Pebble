@@ -17,8 +17,19 @@ const MAX_SHELF = 24, MAX_CLIPS = 25, MAX_NOTES = 50, MAX_TODOS = 100
 const IMAGE = /\.(png|jpe?g|gif|webp|bmp)$/i
 // password managers mark what they copy like this; Windows' own clipboard history skips it too
 const PRIVATE_FORMATS = ['ExcludeClipboardContentFromMonitorProcessing', 'Clipboard Viewer Ignore']
+// these two mark it by holding a DWORD 0 (as Windows' history and Native read them)
+const NOT_FOR_HISTORY = ['CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard']
+const raw = (f: string) => `electron application/osclipboard;format="${f}"`
 const isPrivate = async () => {
-  for (const f of PRIVATE_FORMATS) if (await clipboard.has(`electron application/osclipboard;format="${f}"`)) return true
+  for (const f of PRIVATE_FORMATS) if (await clipboard.has(raw(f))) return true
+  for (const f of NOT_FOR_HISTORY) {
+    if (!await clipboard.has(raw(f))) continue
+    try {
+      const blob = await (await clipboard.read())[0]?.getType(raw(f))
+      const b = blob instanceof Blob ? Buffer.from(await blob.arrayBuffer()) : null
+      if (b && b.length >= 4 && b.readUInt32LE(0) === 0) return true
+    } catch { /* this Electron can't read the raw format: as before */ }
+  }
   return false
 }
 /** The picture on the clipboard as PNG, or null. */

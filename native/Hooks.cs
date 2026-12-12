@@ -117,11 +117,12 @@ static class Hooks
         psi.CreateNoWindow = true;
         psi.StandardOutputEncoding = Encoding.UTF8;
         using var p = Process.Start(psi)!;
-        await p.StandardInput.WriteAsync(input);
-        p.StandardInput.Close();
-        var output = await p.StandardOutput.ReadToEndAsync();
+        // read while writing: a command that never reads its stdin would otherwise block a big JSON (and its output)
+        var output = p.StandardOutput.ReadToEndAsync();
+        try { await p.StandardInput.WriteAsync(input); p.StandardInput.Close(); } catch (IOException) { /* it didn't want it */ }
+        await output;
         await p.WaitForExitAsync();
-        return output;
+        return output.Result;
     }
 
     static async Task Relay(string input, Dictionary<string, string> o)

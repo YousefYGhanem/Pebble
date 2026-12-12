@@ -9,7 +9,8 @@ static class Windows
 {
     public static JsonObject Rect(nint hwnd)
     {
-        GetWindowRect(hwnd, out var r);
+        // what you see: without the invisible resize border, and for a maximised window without the 8 px past the screen
+        if (DwmGetWindowRect(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out var r, System.Runtime.InteropServices.Marshal.SizeOf<RECT>()) != 0) GetWindowRect(hwnd, out r);
         return new JsonObject { ["x"] = r.Left, ["y"] = r.Top, ["w"] = r.Right - r.Left, ["h"] = r.Bottom - r.Top };
     }
 
