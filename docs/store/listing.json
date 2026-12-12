@@ -38,7 +38,7 @@
       "game overlay",
       "desktop pet"
     ],
-    "releaseNotes": "Answer your agents from the keyboard: Ctrl+Alt+Y allows, Ctrl+Alt+N denies, from any app. Claude Code background sessions (claude --bg) show on the island and open in a terminal with one click. Clearer messages when an agent stops with an error.",
+    "releaseNotes": "Signed updates, and over 100 fixes from a full check of Pebble: your settings and files are kept safe, repeating meetings and all-day events show correctly, Stop really stops Pip's chat, music info keeps updating, buttons react when pressed, and more of Pebble speaks Arabic.",
     "screenshots": [
       "Your AI agents, at the top of your screen",
       "Answer them without switching windows",
@@ -79,7 +79,7 @@
       "شريط الألعاب",
       "رفيق سطح المكتب"
     ],
-    "releaseNotes": "أجب وكلاءك من لوحة المفاتيح: Ctrl+Alt+Y يسمح وCtrl+Alt+N يرفض، من أي تطبيق. وجلسات Claude Code في الخلفية (claude --bg) تظهر على الجزيرة وتُفتح في طرفية بنقرة. ورسائل أوضح حين يتوقف وكيل بخطأ.",
+    "releaseNotes": "تحديثات موقَّعة وأكثر من 100 إصلاح من فحص شامل لـ Pebble: إعداداتك وملفاتك محفوظة، والاجتماعات المتكررة وأحداث اليوم الكامل تظهر صحيحة، وزر الإيقاف يوقف دردشة Pip فعلًا، ومعلومات الموسيقى تتحدث باستمرار، والأزرار تستجيب عند الضغط، وصار المزيد من Pebble بالعربية.",
     "screenshots": [
       "وكلاؤك في أعلى شاشتك",
       "أجبهم دون تبديل النوافذ",

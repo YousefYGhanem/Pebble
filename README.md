@@ -9,8 +9,9 @@ screen. Free and open source (MIT). **Website:** [yousefyghanem.github.io/Pebble
 
 **Install:** get it from the [Microsoft Store](https://apps.microsoft.com/detail/9PJNR7CT4ZN7) (listed as Pebble Pet; the
 Store keeps it up to date), or download `Pebble-Setup-<version>.exe` from
-[Releases](https://github.com/YousefYGhanem/Pebble/releases) (Windows 10/11, no admin rights). It updates itself; the
-installer is not signed yet, so Windows asks once (More info → Run anyway). Uninstalling takes Pebble out of every agent
+[Releases](https://github.com/YousefYGhanem/Pebble/releases) (Windows 10/11, no admin rights). It updates itself, and
+installs an update only once its signature (the version and the installer's hash) checks out; the installer is not
+code-signed yet, so Windows asks once (More info → Run anyway). Uninstalling takes Pebble out of every agent
 and shell again. Releasing: [docs/RELEASING.md](docs/RELEASING.md).
 
 ```
@@ -283,6 +284,10 @@ proposes fixes, and the ones you tick go in as tracked changes, so you accept or
 
 **Diagnostics** (Settings → Advanced): checks the agent server, every native helper capability (with OCR and UI
 Automation), each agent, connector, the chat's provider and the browser extension, with a report you can copy.
+
+**Remove Pebble from all agents and shells** (Settings → Advanced): takes Pebble's hooks out of every agent and terminal
+and keeps them off. Uninstalling from GitHub's installer does it for you; do it yourself before removing the Microsoft
+Store version.
 
 ## If an antivirus flags Pebble
 

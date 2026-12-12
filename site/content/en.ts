@@ -440,7 +440,7 @@ const en: Content = {
       { icon: 'pip', title: 'App icon', text: 'Pip as a lavender, cream or graphite pebble.' },
       { icon: 'stethoscope', title: 'Diagnostics', text: 'Checks every part and gives you a report to copy.' },
       { icon: 'play', title: 'Test mode', text: 'Plays every state of the island without a real session.' },
-      { icon: 'refresh', title: 'Updates itself', text: 'New versions arrive by themselves, with What\'s new.' },
+      { icon: 'refresh', title: 'Updates itself', text: 'New versions arrive by themselves, with What\'s new, and install only once their signature checks out.' },
       { icon: 'hand', title: 'Welcome tour', text: 'Try opening, closing and tucking the real island, then name Pip.' },
       { icon: 'bell', title: 'Notifications by source', text: 'Needs you, done, connectors, focus: on or off each.' },
       { icon: 'backup', title: 'Careful with your files', text: 'Every config it touches gets a backup; uninstalling takes Pebble out again.' }
@@ -500,7 +500,7 @@ const en: Content = {
     compare: [
       ['Status', 'Stable, for every day', 'Experimental beta'],
       ['Built with', 'Electron, with a small .NET helper', 'Rust and Windows itself, nothing in between'],
-      ['Features', 'Everything', 'Almost all of Pebble 0.5.3; about 40% checked live so far'],
+      ['Features', 'Everything', 'Almost all of Pebble; about 40% checked live so far'],
       ['Motion', 'Smooth', 'A steady 60 fps, at under 1% of a core'],
       ['Screen readers', 'Basic', 'The island and Settings read out with Narrator'],
       ['Languages', 'English and Arabic', 'English'],
