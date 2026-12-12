@@ -93,7 +93,7 @@
   .plan { max-height: 170px; overflow: auto; padding: 8px 12px; border-radius: 10px; background: var(--surface1); line-height: 1.45; }
   .plan :global(h3), .plan :global(h4), .plan :global(h5) { margin: 6px 0 2px; font-size: 1em; }
   .plan :global(p) { margin: 2px 0; }
-  .plan :global(ul), .plan :global(ol) { margin: 2px 0; padding-left: 20px; }
+  .plan :global(ul), .plan :global(ol) { margin: 2px 0; padding-inline-start: 20px; }
   .plan :global(code) { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 0.92em; background: var(--surface2); padding: 0 4px; border-radius: 4px; }
   .plan :global(pre) { background: #00000055; padding: 6px 8px; border-radius: 8px; overflow: auto; }
   input, textarea { font: inherit; color: var(--text); background: var(--surface1); border: 1px solid var(--stroke); border-radius: 10px; padding: 6px 10px; resize: none; }

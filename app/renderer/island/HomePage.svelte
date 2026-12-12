@@ -171,7 +171,7 @@
   .label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 0.85em; }
   .value { font-weight: 600; }
   .line { max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 0.86em; }
-  .music { display: flex; gap: 8px; align-items: center; min-width: 0; }
+  .music { display: flex; gap: 8px; align-items: center; min-width: 0; padding-inline-end: 32px; } /* room for the play button */
   .music img { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; flex: none; }
   .tilewrap { position: relative; display: grid; }
   .playpause { position: absolute; inset-inline-end: 8px; top: 8px; width: 28px; height: 28px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--text); color: var(--background); }

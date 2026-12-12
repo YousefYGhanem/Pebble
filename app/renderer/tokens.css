@@ -23,3 +23,7 @@
   button.likely, button.go, .seg button.on, .switch:checked { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   :focus-visible { outline: 2px solid Highlight !important; }
 }
+
+/* a press shows: the button gives a little under the pointer */
+button:active:not(:disabled) { transform: scale(0.96); transition: transform 80ms ease-out; }
+@media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { transform: none; } }

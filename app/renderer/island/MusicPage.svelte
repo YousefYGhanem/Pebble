@@ -161,9 +161,10 @@
   .lyrics { display: flex; flex-direction: column; gap: 2px; height: 150px; overflow-y: auto; scrollbar-width: none; padding: 50px 0;
     -webkit-mask: linear-gradient(transparent, #000 30%, #000 70%, transparent); mask: linear-gradient(transparent, #000 30%, #000 70%, transparent); }
   .lyrics::-webkit-scrollbar { display: none; }
-  .ly { background: none; padding: 2px 6px; border-radius: var(--r-s); font: inherit; text-align: start; color: var(--muted); opacity: 0.75; transition: color 0.3s, opacity 0.3s, font-size 0.3s; }
+  .ly { background: none; padding: 2px 6px; border-radius: var(--r-s); font: inherit; text-align: start; color: var(--muted); opacity: 0.75; transition: color 0.3s, opacity 0.3s, transform 0.3s; transform-origin: left center; }
+  .ly:dir(rtl) { transform-origin: right center; }
   .ly.past { opacity: 0.45; }
-  .ly.now { color: var(--text); opacity: 1; font-weight: 700; font-size: 1.08em; }
+  .ly.now { color: var(--text); opacity: 1; font-weight: 700; transform: scale(1.08); } /* scale, not font-size: no reflow every frame */
   .ly:not(:disabled):hover { color: var(--text); background: var(--surface1); }
   .ly:disabled { cursor: default; }
 </style>

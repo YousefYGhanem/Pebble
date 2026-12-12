@@ -86,7 +86,7 @@
   .dropzone b { color: var(--text); }
   .dropzone span { font-size: 0.85em; }
   .shelf { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; }
-  .file { position: relative; flex: none; width: 96px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px 8px; border-radius: 14px; background: var(--surface1); cursor: pointer; animation: float 3.2s steps(8, jump-none) infinite; }
+  .file { position: relative; flex: none; width: 96px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 24px 6px 8px; border-radius: 14px; background: var(--surface1); cursor: pointer; animation: float 3.2s steps(8, jump-none) infinite; }
   .file:nth-child(2n) { animation-delay: -1.6s; }
   .file:hover { background: var(--surface2); }
   .file img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; }
@@ -104,10 +104,10 @@
   .drop { display: flex; gap: 18px; align-items: center; padding-bottom: 8px; }
   .qr { position: relative; flex: none; width: 150px; height: 150px; border-radius: 16px; background: #fff; display: grid; place-items: center; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
   .qr img { width: 134px; height: 134px; image-rendering: pixelated; }
-  .qr.radar::before, .qr.radar::after { content: ''; position: absolute; inset: -2px; border-radius: 18px; border: 2px solid var(--running); animation: ring 2.8s cubic-bezier(0.15, 0.6, 0.3, 1) infinite; pointer-events: none; }
+  .qr.radar::before, .qr.radar::after { content: ''; position: absolute; inset: -2px; border-radius: 18px; border: 2px solid var(--running); animation: ring 2.8s cubic-bezier(0.15, 0.6, 0.3, 1) 6; /* about 17 s, then still: no repaints for the hour the link lives */ pointer-events: none; }
   .qr.radar::after { animation-delay: 1.4s; }
-  @keyframes ring { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(1.24); opacity: 0; } }
-  .ok { position: absolute; right: -8px; bottom: -8px; width: 30px; height: 30px; border-radius: 50%; background: var(--done); color: #fff; display: grid; place-items: center; }
+  @keyframes ring { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(1.1); opacity: 0; } }
+  .ok { position: absolute; inset-inline-end: -8px; bottom: -8px; width: 30px; height: 30px; border-radius: 50%; background: var(--done); color: #fff; display: grid; place-items: center; }
   .drop-text { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
   .title { font-weight: 600; }
   .link { background: none; padding: 0; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }

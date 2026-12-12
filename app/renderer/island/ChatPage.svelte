@@ -144,13 +144,13 @@
   .who { font-size: 11px; }
   .log { height: 190px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 8px; }
   .msg { position: relative; max-width: 85%; padding: 8px 12px; border-radius: 14px; line-height: 1.45; overflow-wrap: anywhere; animation: pop 0.2s ease-out; }
-  .msg.user { align-self: flex-end; background: var(--accent); color: var(--on-accent); white-space: pre-wrap; border-bottom-right-radius: 4px; }
-  .msg.assistant { align-self: flex-start; background: color-mix(in srgb, var(--text) 9%, transparent); border-bottom-left-radius: 4px; padding-right: 30px; }
+  .msg.user { align-self: flex-end; background: var(--accent); color: var(--on-accent); white-space: pre-wrap; border-end-end-radius: 4px; }
+  .msg.assistant { align-self: flex-start; background: color-mix(in srgb, var(--text) 9%, transparent); border-end-start-radius: 4px; padding-inline-end: 30px; }
   .msg.assistant :global(p) { margin: 0 0 6px; }
   .msg.assistant :global(p:last-child) { margin: 0; }
   .msg.assistant :global(pre) { overflow-x: auto; }
   .seen { display: flex; align-items: center; gap: 4px; font-size: 11px; opacity: 0.8; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .say { position: absolute; right: 6px; top: 6px; width: 20px; height: 20px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: none; opacity: 0.5; }
+  .say { position: absolute; inset-inline-end: 6px; top: 6px; width: 20px; height: 20px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: none; opacity: 0.5; }
   .say:hover, .say.on { opacity: 1; }
   .say.on { color: var(--accent); }
   .thinking { display: flex; gap: 4px; }
