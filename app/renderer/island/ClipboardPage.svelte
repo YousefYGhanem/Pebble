@@ -11,6 +11,8 @@
   let copied = $state(-1)
   let kind = $state<'all' | 'text' | 'pictures'>('all')
   const hasPictures = $derived(extras.clipboard.some(c => c.image))
+  // the filter counts only while its switcher shows: the last picture gone, everything shows again
+  const shown = $derived(hasPictures ? kind : 'all')
 
   function copy(id: number) {
     act({ do: 'clip.copy', id })
@@ -36,7 +38,7 @@
     <Empty icon="clipboard" text={t('i.clip.empty')} />
   {:else}
     <div class="list">
-      {#each extras.clipboard.filter(c => !undo.hides(`clipboard:${c.id}`) && (kind === 'all' || (kind === 'pictures') === !!c.image)) as c (c.id)}
+      {#each extras.clipboard.filter(c => !undo.hides(`clipboard:${c.id}`) && (shown === 'all' || (shown === 'pictures') === !!c.image)) as c (c.id)}
         <div class="row">
           <button class="copy" onclick={() => copy(c.id)} title={t('i.clip.again')}>
             <!-- a key or a token shows only its ends: the island is on screen for anyone to see -->

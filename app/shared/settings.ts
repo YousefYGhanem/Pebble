@@ -154,7 +154,7 @@ const settingsSchema = z.object({
     peeks: z.boolean(),
     /** wireless accessories' batteries on Home, and a peek when one runs low */
     batteries: z.boolean(),
-    /** a notification (and a worried Pip) when a CLI passes 80% and 95% of its session or week */
+    /** a notification (and a worried Pip) when a CLI passes 75%, 90% and 100% of its session or week */
     usageAlerts: z.boolean(),
     /** which Windows notifications, by where they come from (problems with Pebble itself always show) */
     notify: z.object({ asks: z.boolean(), done: z.boolean(), connectors: z.boolean(), extras: z.boolean() }),

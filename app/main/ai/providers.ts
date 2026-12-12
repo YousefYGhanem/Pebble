@@ -38,11 +38,26 @@ export function ask(a: Ask): Promise<void> {
   }
 }
 
+/** What a model takes, from Anthropic's own model list (asked once per model): older ones reject effort or 64k tokens. */
+const limits = new Map<string, Promise<{ maxTokens: number; effort: boolean }>>()
+function limitsOf(client: Anthropic, model: string) {
+  let l = limits.get(model)
+  if (!l) {
+    l = client.models.retrieve(model).then(
+      m => ({ maxTokens: Math.min(64000, m.max_tokens ?? 64000), effort: m.capabilities?.effort?.low?.supported === true }),
+      () => { limits.delete(model); return { maxTokens: 64000, effort: true } } // not known now: as before, and asked again next time
+    )
+    limits.set(model, l)
+  }
+  return l
+}
+
 async function anthropic(a: Ask) {
   const client = new Anthropic({ apiKey: a.key })
+  const { maxTokens, effort } = await limitsOf(client, a.model)
   const stream = client.messages.stream({
-    model: a.model, max_tokens: 64000, system: a.system,
-    output_config: { effort: 'low' }, // chat: quick answers
+    model: a.model, max_tokens: maxTokens, system: a.system,
+    ...(effort ? { output_config: { effort: 'low' as const } } : {}), // chat: quick answers, where the model takes it
     messages: a.messages.map(m => ({
       role: m.role,
       content: m.look ? [{ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png' as const, data: png(a, m) } }, { type: 'text' as const, text: textOf(m) }] : m.text

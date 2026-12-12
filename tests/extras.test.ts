@@ -102,6 +102,10 @@ test('phone drop helpers: the LAN address, safe file names', () => {
   expect(lanAddress({ 'Ethernet': net('8.8.8.8') })).toBeNull()
   expect(safeName('..\\..\\Windows\\evil.exe')).toBe('evil.exe')
   expect(safeName('a:b?.png')).toBe('a_b_.png')
+  expect(safeName('evil.exe. ')).toBe('evil.exe')
+  expect(safeName('CON.txt')).toBe('_CON.txt')
+  expect(safeName('nul')).toBe('_nul')
+  expect(safeName('console.log')).toBe('console.log')
   expect(safeName('')).toBe('file')
 })
 

@@ -71,7 +71,7 @@ static class Mcp
             var id = req["id"]?.DeepClone();
             if (id == null) // a notification (e.g. notifications/initialized): no answer
             {
-                if (req["method"]?.GetValue<string>() == "notifications/cancelled" && req["params"]?["requestId"] is { } rid && running.TryGetValue(rid.ToJsonString(), out var c)) c.Cancel();
+                if (Str(req["method"]) == "notifications/cancelled" && req["params"]?["requestId"] is { } rid && running.TryGetValue(rid.ToJsonString(), out var c)) c.Cancel();
                 continue;
             }
             pending.RemoveAll(t => t.IsCompleted); // a long session must not keep every finished call
@@ -82,6 +82,7 @@ static class Mcp
             {
                 try { var reply = await Handle(req, id, cts.Token); if (!cts.IsCancellationRequested) await Send(reply); } // a cancelled request gets no answer
                 catch (OperationCanceledException) { }
+                catch (Exception e) { await Send(Error(id, -32603, e.Message)); } // every request gets an answer, and none ends the server
                 finally { running.TryRemove(key, out _); cts.Dispose(); }
             })); // ask_user waits; other calls go on meanwhile
         }
@@ -91,14 +92,15 @@ static class Mcp
 
     static async Task<JsonObject> Handle(JsonObject req, JsonNode id, CancellationToken ct)
     {
-        var method = req["method"]?.GetValue<string>();
+        var method = Str(req["method"]);
         var p = req["params"] as JsonObject ?? [];
         switch (method)
         {
             case "initialize":
                 return Result(id, new JsonObject
                 {
-                    ["protocolVersion"] = p["protocolVersion"]?.GetValue<string>() ?? "2025-06-18",
+                    // a version it speaks, or its newest: never one it does not know
+                    ["protocolVersion"] = Str(p["protocolVersion"]) is { } v && Versions.Contains(v) ? v : Versions[^1],
                     ["capabilities"] = new JsonObject { ["tools"] = new JsonObject() },
                     ["serverInfo"] = new JsonObject { ["name"] = "pebble", ["version"] = Program.Version }
                 });
@@ -106,7 +108,7 @@ static class Mcp
             case "tools/list": return Result(id, (JsonObject)Tools.DeepClone());
             case "tools/call":
                 var args = p["arguments"] as JsonObject ?? [];
-                try { return Result(id, Text(await Call(p["name"]?.GetValue<string>() ?? "", args, ct))); }
+                try { return Result(id, Text(await Call(Str(p["name"]) ?? "", args, ct))); }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception e) { return Result(id, Text(e.Message, isError: true)); }
             default: return Error(id, -32601, "method not found: " + method);
@@ -117,7 +119,7 @@ static class Mcp
     {
         if (Hooks.Pebble() is not { } cfg) throw new Exception("Pebble is not set up on this PC.");
         var (port, token) = cfg;
-        string S(string k) => a[k]?.GetValue<string>() ?? "";
+        string S(string k) => Str(a[k]) ?? "";
         try
         {
             switch (tool)
@@ -128,7 +130,7 @@ static class Mcp
                     return "Shown to the user.";
                 case "ask_user":
                     if (S("question").Length == 0) throw new Exception("question is required");
-                    var options = (a["options"] as JsonArray)?.Select(o => o?.GetValue<string>() ?? "").Where(o => o.Length > 0) ?? [];
+                    var options = (a["options"] as JsonArray)?.Select(o => Str(o) ?? "").Where(o => o.Length > 0) ?? [];
                     var answer = await Hooks.Ask(port, token, S("question"), options, S("title") is { Length: > 0 } ti ? ti : "Agent", ct);
                     return answer ?? "The user did not answer (they may be away). Continue with your best judgement or ask again later.";
                 default: throw new Exception("unknown tool " + tool);
@@ -136,6 +138,11 @@ static class Mcp
         }
         catch (HttpRequestException e) when (e.StatusCode == null) { throw new Exception("Pebble is not running, so the user cannot see this."); }
     }
+
+    static readonly string[] Versions = ["2024-11-05", "2025-03-26", "2025-06-18"];
+
+    /// <summary>A string field, or null when it is missing or not a string (never an exception).</summary>
+    static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
     static JsonObject Text(string text, bool isError = false) =>
         new() { ["content"] = new JsonArray((JsonNode)new JsonObject { ["type"] = "text", ["text"] = text }), ["isError"] = isError };

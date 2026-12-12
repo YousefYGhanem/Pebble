@@ -50,7 +50,11 @@ export class Extras extends EventEmitter {
     this.remind()
     try {
       const v = JSON.parse(fs.readFileSync(this.file('shelf'), 'utf8'))
-      if (Array.isArray(v)) void this.addToShelf(v.filter(f => typeof f?.path === 'string').map(f => f.path), v.map(f => f.addedAt))
+      // the file lists newest first and each add goes on top: added back oldest first, the order stays
+      if (Array.isArray(v)) {
+        const files = v.filter(f => typeof f?.path === 'string').reverse()
+        void this.addToShelf(files.map(f => f.path), files.map(f => f.addedAt))
+      }
     } catch {}
   }
 

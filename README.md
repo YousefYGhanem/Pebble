@@ -8,7 +8,7 @@ screen. Free and open source (MIT). **Website:** [yousefyghanem.github.io/Pebble
 | ![](docs/screens/open.png) | ![](docs/screens/question.png) | ![](docs/screens/plan.png) | ![](docs/screens/reply.png) |
 
 **Install:** get it from the [Microsoft Store](https://apps.microsoft.com/detail/9PJNR7CT4ZN7) (listed as Pebble Pet; the
-Store keeps it up to date), or download `Pebble Setup <version>.exe` from
+Store keeps it up to date), or download `Pebble-Setup-<version>.exe` from
 [Releases](https://github.com/YousefYGhanem/Pebble/releases) (Windows 10/11, no admin rights). It updates itself; the
 installer is not signed yet, so Windows asks once (More info → Run anyway). Uninstalling takes Pebble out of every agent
 and shell again. Releasing: [docs/RELEASING.md](docs/RELEASING.md).
@@ -84,7 +84,7 @@ Pip lives in the island. His eyes take the colour of what your agent does, and h
 | Mood | When |
 | --- | --- |
 | focused / asks you / sad | an agent works / needs you / stopped with an error |
-| worried | a CLI just passed 80% or 95% of its session or weekly limit |
+| worried | a CLI just passed 75%, 90% or 100% of its session or weekly limit |
 | happy (+ confetti after long tasks) | a task just finished |
 | love (+ hearts) | you answered or replied from the island |
 | curious, eyes follow your mouse | you point at the island (Settings → Pip → Eyes follow my mouse) |
@@ -204,7 +204,7 @@ pebble ask "Deploy to production?" --options Yes,No  # waits; prints your answer
 
 ## The native helper
 
-`pebble-native.exe` ([native/](native), C#, NativeAOT, ~8 MB, no .NET install needed) does what Electron cannot:
+`pebble-native.exe` ([native/](native), C#, NativeAOT, ~9 MB, no .NET install needed) does what Electron cannot:
 
 | Mode | Used for |
 | --- | --- |

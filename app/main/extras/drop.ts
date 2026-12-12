@@ -30,7 +30,9 @@ export function lanAddress(nets = os.networkInterfaces()): string | null {
 export function safeName(name: string): string {
   // the last part after any slash (not path.basename: on Windows it reads "a:" as a drive and drops it)
   const base = (name.split(/[\\/]/).pop() ?? '').replace(/[<>:"|?*\u0000-\u001f]/g, '_').replace(/^\.+/, '').trim()
-  return base.slice(0, 180) || 'file'
+    .slice(0, 180).replace(/[. ]+$/, '') // Windows drops a trailing dot or space: such a file can't be opened or deleted
+  // a device name (CON, NUL, COM1…), with or without an extension, is not a file Windows can make
+  return (/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(base) ? '_' + base : base) || 'file'
 }
 
 function uniquePath(dir: string, name: string): string {

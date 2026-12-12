@@ -515,6 +515,7 @@
         </section>
         <p class="muted small">{t('strip.fps')}</p>
       {:else if tab === 'day'}
+        <h1>{t('tab.day')}</h1>
         <h2>{t('well.title', { pip })} <span class="muted">· {t('well.hint')}</span></h2>
         <section>
           <label class="row"><span>{t('well.water')}<small>{t('well.every')}</small></span>
