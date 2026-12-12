@@ -601,7 +601,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Phone button on the Files page starts the drop; it runs only while the page is open, at most an hour | M6 | wip | built; not checked live yet (port 47912) |
+| Phone button on the Files page starts the drop; it runs until Stop, another page or an hour (closing the island keeps it) | M6 | wip | built; not checked live yet (port 47912) |
 | QR code for the phone's camera; random key in the code | M6 | wip | built; not checked live yet (same Wi-Fi) |
 | Phone can save what is on the shelf | M6 | wip | built; not checked live yet |
 | "Send to PC": photos and files land in Downloads and on the shelf | M6 | wip | built; not checked live yet |

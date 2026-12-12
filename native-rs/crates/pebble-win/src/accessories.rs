@@ -173,7 +173,10 @@ fn bluetooth() -> Vec<(String, String, Option<Kind>, i32)> {
 
 fn controllers() -> Vec<(String, String, i32, bool)> {
     let Ok(all) = RawGameController::RawGameControllers() else { return vec![] }; // no game controller support
-    all.into_iter().filter_map(|c| {
+    // by index up to the size read once: the list's own iterator runs until GetAt fails, and while a game set up
+    // its controllers it never did, filling memory at ~1 GB per 15 s (11 Dec 2026)
+    let n = all.Size().unwrap_or(0).min(16);
+    (0..n).filter_map(|i| all.GetAt(i).ok()).filter_map(|c| {
         let b = c.TryGetBatteryReport().ok()?;
         let full = b.FullChargeCapacityInMilliwattHours().ok()?.Value().ok()?;
         let left = b.RemainingCapacityInMilliwattHours().ok()?.Value().ok()?;

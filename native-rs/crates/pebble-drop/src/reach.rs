@@ -115,7 +115,10 @@ fn check_script(exe: &str) -> String {
 /// Outer script: starts an elevated PowerShell (Windows' prompt) that adds the rule. The rule itself travels encoded,
 /// so the path cannot break out of its quotes.
 fn elevate_script(exe: &str) -> String {
-    let rule = format!("New-NetFirewallRule -DisplayName 'Pebble phone drop' -Direction Inbound -Action Allow -Profile Private -Program {}", ps_quote(exe));
+    // first the rules this name holds for this exe or for one that is gone, so Allow twice never piles up rules
+    // (Electron Pebble's own rule, of the same name, stays)
+    let q = ps_quote(exe);
+    let rule = format!("Get-NetFirewallRule -DisplayName 'Pebble phone drop' -ErrorAction SilentlyContinue | Where-Object {{ $p = ($_ | Get-NetFirewallApplicationFilter).Program; $p -ieq {q} -or -not (Test-Path -LiteralPath $p) }} | Remove-NetFirewallRule\nNew-NetFirewallRule -DisplayName 'Pebble phone drop' -Direction Inbound -Action Allow -Profile Private -Program {q}");
     format!("Start-Process powershell -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand','{}'", encode(&rule))
 }
 

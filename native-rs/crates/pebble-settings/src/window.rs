@@ -132,8 +132,8 @@ impl Window {
         Ok(Window(rc))
     }
 
-    pub fn alive(&self) -> bool { let h = self.0.borrow().hwnd; unsafe { IsWindow(Some(h)).as_bool() } }
-    pub fn hwnd(&self) -> HWND { self.0.borrow().hwnd }
+    /// Busy (the colour dialog's modal loop runs inside this window's click, with its state borrowed) counts as alive.
+    pub fn alive(&self) -> bool { self.0.try_borrow().map_or(true, |i| unsafe { IsWindow(Some(i.hwnd)).as_bool() }) }
 
     /// What is saved now (after each change); shows it.
     pub fn set_view(&self, view: View) {
@@ -154,7 +154,7 @@ impl Window {
         i.redraw();
     }
 
-    pub fn close(&self) { let h = self.0.borrow().hwnd; unsafe { let _ = DestroyWindow(h); } }
+    pub fn close(&self) { if let Ok(h) = self.0.try_borrow().map(|i| i.hwnd) { unsafe { let _ = DestroyWindow(h); } } }
 
     /// The welcome tour's demo: you did this on the real island ("open", "close", "tuck", "back"); it gets a tick.
     pub fn island_did(&self, what: &str) {
@@ -441,7 +441,7 @@ impl Inner {
                 if let (Some(f), Some((x, y))) = (self.st.fields.get_mut(&id), at) { f.click_at(&self.gfx, x, y, false); }
                 self.t0 = Instant::now();
             }
-            On::Select(id) => self.st.select = if self.st.select.as_deref() == Some(&id) { None } else { Some(id) },
+            On::Select(id) => { self.st.select = if self.st.select.as_deref() == Some(&id) { None } else { Some(id) }; self.st.list_scroll = None; }
             On::Record(name) => self.st.recording = if self.st.recording.as_deref() == Some(&name) { None } else { Some(name) },
             On::Slider(id) => {
                 let v = at.and_then(|(x, _)| self.slider_value(&id, x, h.frame));
@@ -601,6 +601,20 @@ impl Inner {
                         return true;
                     }
             }
+            VK_UP | VK_DOWN if self.st.select.is_some() => {
+                // the open list: the next or previous choice, scrolling a row at its edge
+                let items: Vec<u64> = self.hits.iter().filter(|h| h.role == Role::ListItem).map(Hit::id).collect();
+                let at = self.focus.and_then(|f| items.iter().position(|&i| i == f));
+                let down = vk == VK_DOWN.0;
+                match at {
+                    None => self.focus = if down { items.first() } else { items.last() }.copied(),
+                    Some(i) if down && i + 1 < items.len() => self.focus = Some(items[i + 1]),
+                    Some(i) if !down && i > 0 => self.focus = Some(items[i - 1]),
+                    _ => self.st.list_scroll = self.st.list_scroll.map(|s| s + if down { 30.0 } else { -30.0 }),
+                }
+                self.redraw();
+                return true;
+            }
             VK_NEXT => { let (_, h) = self.client(); self.scroll_by(h * 0.8); return true }
             VK_PRIOR => { let (_, h) = self.client(); self.scroll_by(-h * 0.8); return true }
             VK_HOME => { self.scroll_by(-1e6); return true }
@@ -616,7 +630,11 @@ impl Inner {
             self.st.local.remove("clearing");
             self.act(Act::ClearHistory);
         }
-        if self.kind != Kind::Settings && !self.still { return self.redraw() }
+        // the tour and gallery move all the time, but not while paused or minimised (nothing to see: no frames)
+        if self.kind != Kind::Settings && !self.still {
+            if self.paused || unsafe { IsIconic(self.hwnd) }.as_bool() { return }
+            return self.redraw();
+        }
         if self.st.editing.is_some() || self.found.as_ref().is_some_and(|f| f.1.elapsed().as_secs_f32() < 2.0) || self.clearing.is_some() { self.redraw(); }
     }
 }
@@ -693,7 +711,12 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             }
             LRESULT(0)
         }
-        WM_MOUSEWHEEL => { let d = (wp.0 >> 16) as i16 as f32 / 120.0; i.scroll_by(-d * 56.0); LRESULT(0) }
+        WM_MOUSEWHEEL => {
+            let d = (wp.0 >> 16) as i16 as f32 / 120.0;
+            // an open list of choices scrolls itself (drawing clamps it); the page scrolls otherwise
+            if i.st.select.is_some() { i.st.list_scroll = Some(i.st.list_scroll.unwrap_or(0.0) - d * 60.0); i.redraw(); } else { i.scroll_by(-d * 56.0); }
+            LRESULT(0)
+        }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             i.keys = true;
             if i.key(wp.0 as u16, msg, wp, lp) { LRESULT(0) } else { drop(i); unsafe { DefWindowProcW(hwnd, msg, wp, lp) } }

@@ -24,11 +24,18 @@ static BLOCKS: LazyLock<[Regex; 2]> = LazyLock::new(|| ["item", "entry"].map(|t|
 static TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<title[^>]*>(.*?)</title>").unwrap());
 static HREF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"<link[^>]*href="([^"]+)""#).unwrap());
 static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<link[^>]*>(.*?)</link>").unwrap());
+static NUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)&#(x[0-9a-f]+|[0-9]+);").unwrap());
 static ID: LazyLock<[Regex; 2]> = LazyLock::new(|| ["guid", "id"].map(|t| Regex::new(&format!(r"(?s)<{t}[^>]*>(.*?)</{t}>")).unwrap()));
 
 fn decode(s: &str) -> String {
     // tags go after the entities are decoded (an escaped <b> in a title is a tag too), &amp; last ("&amp;lt;" is "&lt;")
-    let mut t = CDATA.replace_all(s, "$1").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'");
+    let t = CDATA.replace_all(s, "$1");
+    // numeric entities (&#8217; &#x2014;) before &amp; is decoded, so "&amp;#38;" stays the text "&#38;"
+    let t = NUM.replace_all(&t, |c: &regex::Captures| {
+        let n = c[1].strip_prefix(['x', 'X']).map_or_else(|| c[1].parse().ok(), |h| u32::from_str_radix(h, 16).ok());
+        n.and_then(char::from_u32).filter(|ch| *ch != '\0').map_or_else(|| c[0].to_string(), String::from)
+    });
+    let mut t = t.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'");
     // until none is left: removing one tag can join the pieces of another ("<scr<b>ipt>")
     loop {
         let next = TAG.replace_all(&t, "").into_owned();
@@ -67,7 +74,13 @@ impl Connector for Rss {
         if let Some(seen) = cx.stored("seen").and_then(Value::as_array).cloned() && cx.flag("notifyNew", true) {
             for i in all.iter().filter(|i| !seen.contains(&json!(i.id))).take(3) { cx.notify("New in your feeds", &i.title, Some(i.link.clone())) }
         }
-        cx.set_stored("seen", json!(all.iter().take(300).map(|i| i.id.clone()).collect::<Vec<_>>()));
+        // added to, not replaced: a feed that failed this time keeps its items as seen (no "new" flood when it's back)
+        let mut seen: Vec<String> = all.iter().map(|i| i.id.clone()).collect();
+        for old in cx.stored("seen").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            if !seen.iter().any(|s| s == old) { seen.push(old.to_string()); }
+        }
+        seen.truncate(300);
+        cx.set_stored("seen", json!(seen));
         if let Some(top) = all.first() {
             let items = all.iter().skip(1).take(3).map(|i| crate::Item { text: i.title.clone(), link: Some(i.link.clone()) }).collect();
             cx.show("card", Widget { items, link: Some(top.link.clone()), ..widget(Kind::Card, "News", top.title.clone(), "notes", Tone::Plain) });
@@ -92,6 +105,7 @@ mod tests {
     #[test]
     fn entities_tags_and_missing_ids() {
         assert_eq!(decode("&lt;b&gt;Bold&lt;/b&gt; &amp;lt;"), "Bold &lt;");
+        assert_eq!(decode("It&#8217;s &#038; &#x2014; &amp;#38; &#0;"), "It’s & — &#38; &#0;");
         let e = parse_feed("<item><title>No id</title><link>https://z.io/9</link></item><item><description>no title</description></item>");
         assert_eq!(e, [Entry { title: "No id".into(), link: "https://z.io/9".into(), id: "https://z.io/9".into() }]);
     }

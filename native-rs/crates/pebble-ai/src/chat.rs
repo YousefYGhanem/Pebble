@@ -14,6 +14,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// How an answer is asked for: `providers::ask`, or a fake in tests.
 pub type AskFn = Box<dyn Fn(&Ask, &mut dyn FnMut(&str)) -> Result<(), AiError> + Send + Sync>;
 
+/// A stream that ended with no text and no error: never shown as nothing at all.
+const COMPLETE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
+const NO_ANSWER: &str = "The AI sent no answer. Try again, or pick another model.";
+
 /// What the island shows of the conversation.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,6 +100,9 @@ impl Chat {
         let stopped = stop.load(Ordering::Relaxed);
         let answer = {
             let mut i = self.lock();
+            // a stream that ended with no text and no error: never shown as nothing at all
+            let empty = i.messages.last().is_some_and(|m| m.role == Role::Assistant && m.text.is_empty());
+            let result = if result.is_ok() && empty { Err(AiError::Provider(NO_ANSWER.into())) } else { result };
             if let Err(e) = result && !stopped {
                 pebble_core::warn!("chat", "{}: {e}", p.id);
                 i.sign_in = matches!(e, AiError::SignIn(_));
@@ -114,14 +121,34 @@ impl Chat {
     pub fn attach(&self, look: Option<Look>) { self.lock().look = look; }
 
     /// One whole answer outside the conversation (Fix in Word). Blocking.
-    pub fn complete(&self, s: &settings::Chat, system: &str, text: &str) -> Result<String, AiError> {
+    /// `stop` ends it early (its CLI too); it gives up after 3 minutes.
+    pub fn complete(&self, s: &settings::Chat, system: &str, text: &str, stop: &AtomicBool) -> Result<String, AiError> {
+        self.complete_within(s, system, text, stop, COMPLETE_TIMEOUT)
+    }
+
+    fn complete_within(&self, s: &settings::Chat, system: &str, text: &str, stop: &AtomicBool, limit: std::time::Duration) -> Result<String, AiError> {
         let p = provider(&s.provider);
         let key = self.keys().get(p.id);
         if p.key && key.is_none() { return Err(AiError::NeedsKey(p.name)) }
-        let (stop, mut out) = (AtomicBool::new(false), String::new());
+        let (ended, done, mut out) = (AtomicBool::new(false), AtomicBool::new(false), String::new());
         let messages = [Message::user(text)];
         let model = if s.model.is_empty() { p.model } else { &s.model };
-        (self.ask)(&Ask { provider: p.id, model, key: key.as_deref(), system, messages: &messages, sandbox: &self.sandbox, stop: &stop }, &mut |t| out += t)?;
+        let start = std::time::Instant::now();
+        let r = std::thread::scope(|sc| {
+            // stopped, or too long: the provider is told to end (between lines of its answer)
+            sc.spawn(|| while !done.load(Ordering::Relaxed) {
+                if stop.load(Ordering::Relaxed) || start.elapsed() >= limit { ended.store(true, Ordering::Relaxed); break }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            });
+            let r = (self.ask)(&Ask { provider: p.id, model, key: key.as_deref(), system, messages: &messages, sandbox: &self.sandbox, stop: &ended }, &mut |t| out += t);
+            done.store(true, Ordering::Relaxed);
+            r
+        });
+        if ended.load(Ordering::Relaxed) {
+            return Err(AiError::Provider(if stop.load(Ordering::Relaxed) { "Stopped.".into() } else { "The AI took too long to answer (3 minutes). Try again, or pick another model.".into() }))
+        }
+        r?;
+        if out.trim().is_empty() { return Err(AiError::Provider(NO_ANSWER.into())) }
         Ok(out)
     }
 
@@ -158,6 +185,20 @@ mod tests {
     fn settings(provider: &str) -> settings::Chat { settings::Chat { provider: provider.into(), model: String::new(), read_aloud: false, voice: "windows".into() } }
 
     fn roles(c: &Chat, s: &settings::Chat) -> Vec<(Role, String)> { c.state(s).messages.into_iter().map(|m| (m.role, m.text)).collect() }
+
+    #[test]
+    fn a_question_that_hangs_is_stopped_or_times_out_and_an_empty_answer_is_an_error() {
+        let d = tempfile::tempdir().unwrap();
+        // a provider that never answers until it is told to stop (as a CLI ends when killed)
+        let chat = Chat::with_ask(d.path(), Box::new(|a, _| { while !a.stop.load(Ordering::Relaxed) { std::thread::sleep(std::time::Duration::from_millis(10)) } Ok(()) }));
+        let s = settings("claude-cli");
+        let stop = AtomicBool::new(true);
+        assert_eq!(chat.complete(&s, "sys", "hi", &stop).unwrap_err().to_string(), "Stopped.");
+        let err = chat.complete_within(&s, "sys", "hi", &AtomicBool::new(false), std::time::Duration::from_millis(200)).unwrap_err().to_string();
+        assert!(err.contains("took too long"), "{err}");
+        let empty = Chat::with_ask(d.path(), Box::new(|_, _| Ok(())));
+        assert!(empty.complete(&s, "sys", "hi", &AtomicBool::new(false)).unwrap_err().to_string().contains("sent no answer"));
+    }
 
     #[test]
     fn an_answer_streams_in_the_key_is_stored_encrypted_and_handed_only_to_its_provider() {
@@ -240,6 +281,6 @@ mod tests {
         assert_eq!(chat.send(&s, "", "hi", &|| {}), None);
         assert_eq!(chat.state(&s).error.as_deref(), Some("OpenAI API needs a key (Settings)"));
         assert_eq!(chat.models(&s), Err(AiError::NeedsKey("OpenAI API")));
-        assert_eq!(chat.complete(&settings("free"), "sys", "x").as_deref(), Ok("?"));
+        assert_eq!(chat.complete(&settings("free"), "sys", "x", &AtomicBool::new(false)).as_deref(), Ok("?"));
     }
 }

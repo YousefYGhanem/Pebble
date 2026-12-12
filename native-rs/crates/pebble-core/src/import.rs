@@ -23,9 +23,12 @@ pub struct Imported {
     pub skipped: Vec<String>,
 }
 
-/// %APPDATA%\Pebble, Electron Pebble's data folder.
+/// Electron Pebble's data folder: %APPDATA%\Pebble, or %USERPROFILE%\.pebble for the Microsoft Store version (its
+/// %APPDATA% is the package's own); the one that holds a settings.json.
 pub fn pebble_dir() -> PathBuf {
-    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Pebble")
+    let roaming = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Pebble");
+    let store = std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".pebble"));
+    match store { Some(s) if !roaming.join("settings.json").exists() && s.join("settings.json").exists() => s, _ => roaming }
 }
 
 /// Whether the import has run (once is enough; it is offered, never repeated).

@@ -74,6 +74,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_broken_notes_file_is_kept_aside_before_anything_saves_over_it() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("notes.json"), "[{\"id\":\"1\",\"text\":\"keep me\",").unwrap();
+        let n = Notes::load(d.path());
+        assert!(n.list.is_empty());
+        let aside = std::fs::read_dir(d.path()).unwrap().flatten().find(|e| e.file_name().to_string_lossy().starts_with("notes.broken-")).unwrap();
+        assert!(std::fs::read_to_string(aside.path()).unwrap().contains("keep me"));
+    }
+
+    #[test]
     fn create_edit_delete_undo_and_the_file_shape() {
         let d = tempfile::tempdir().unwrap();
         let mut n = Notes::load(d.path());

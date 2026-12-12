@@ -294,8 +294,11 @@ impl Bridge {
 }
 
 /// The desktop watcher: every 2 s, the followed apps' windows, read through UI Automation. Ends when nothing is followed.
+/// Reading a whole UI tree costs both apps: a window is read every 2 s only while it's in front or answering, else every
+/// 10 s, and not at all while minimised.
 fn watch(weak: Weak<Inner>) {
     uia::init_thread();
+    let mut seen: HashMap<isize, (std::time::Instant, bool)> = HashMap::new();
     loop {
         std::thread::sleep(DESKTOP_POLL);
         let Some(inner) = weak.upgrade() else { return };
@@ -310,11 +313,16 @@ fn watch(weak: Weak<Inner>) {
             let Some((process, app)) = DESKTOP_APPS.iter().find(|(p, _)| w.process.eq_ignore_ascii_case(p) && wanted.contains(p)) else { continue };
             let id = format!("desk:{}", w.hwnd);
             live.push(id.clone());
+            let (front, min) = uia::shown(w.hwnd);
+            let quiet = seen.get(&w.hwnd).is_some_and(|(at, streaming)| !streaming && at.elapsed() < Duration::from_secs(10));
+            if min || (!front && quiet) { continue }
             let Ok(items) = uia::read(w.hwnd) else { continue };
             let (streaming, answer) = read_chat(&items);
+            seen.insert(w.hwnd, (std::time::Instant::now(), streaming));
             let u = ChatUpdate { app: (*app).into(), title: w.title.clone(), streaming, answer };
             inner.with(|st, ev| if st.desktop.contains(process) { st.update(ev, &id, &u, now_ms(), Target::Desktop { hwnd: w.hwnd, pid: w.pid, process }) });
         }
+        seen.retain(|h, _| live.contains(&format!("desk:{h}")));
         inner.with(|st, ev| st.end(ev, |id, c| !matches!(c.to, Target::Desktop { .. }) || live.iter().any(|l| l == id)));
     }
 }

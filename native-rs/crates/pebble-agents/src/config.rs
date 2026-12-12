@@ -29,11 +29,20 @@ pub fn read_config(file: &Path) -> Result<Obj, String> {
     }
 }
 
-/// Two-space JSON and a final newline, like JSON.stringify(v, null, 2).
+/// JSON in the file's own style (its indent, line ends and BOM; two spaces and LF for a new file), and no write at all
+/// when nothing changed, so connect then disconnect gives back the file as it was.
 pub fn write_config(file: &Path, value: &Obj) -> Result<(), String> {
+    let old = fs::read_to_string(file).ok();
+    if let Some(o) = &old && serde_json::from_str::<Value>(o.trim_start_matches('\u{feff}')).ok().as_ref().and_then(Value::as_object) == Some(value) { return Ok(()) }
+    let old = old.unwrap_or_default();
+    let eol = if old.contains("\r\n") { "\r\n" } else { "\n" };
+    let indent = old.lines().find_map(|l| { let w = &l[..l.len() - l.trim_start_matches([' ', '\t']).len()]; (!w.is_empty() && l.len() > w.len()).then_some(w) }).unwrap_or("  ");
+    let mut buf = Vec::new();
+    let mut ser = serde_json::Serializer::with_formatter(&mut buf, serde_json::ser::PrettyFormatter::with_indent(indent.as_bytes()));
+    serde::Serialize::serialize(value, &mut ser).map_err(|e| e.to_string())?;
+    let text = String::from_utf8(buf).map_err(|e| e.to_string())?.replace('\n', eol);
     backup(file);
-    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    write_text(file, &(text + "\n"))
+    write_text(file, &format!("{}{text}{eol}", if old.starts_with('\u{feff}') { "\u{feff}" } else { "" }))
 }
 
 pub fn backup(file: &Path) {
@@ -77,7 +86,13 @@ pub fn read_block(file: &Path) -> Option<String> {
 
 /// Puts `body` between the markers (replacing an older block), or removes the block when body is None.
 pub fn set_block(file: &Path, body: Option<&str>, note: &str) -> Result<(), String> {
-    let mut text = fs::read_to_string(file).unwrap_or_default();
+    // only a missing file is empty: one we can't read as UTF-8 (a UTF-16 or ANSI profile) would be written over
+    let mut text = match fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) if body.is_none() => return Ok(()), // nothing of ours can be in a file we can't read
+        Err(e) => return Err(format!("Can't read {} ({e}); save it as UTF-8 and try again", file.display())),
+    };
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     if let Some((a, b)) = block_range(&text) {
         let after = &text[b..];
@@ -147,6 +162,25 @@ pub fn relay(exe: &Path, agent: &str, port: u16, token: &str, reply_continue: bo
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_config_keeps_its_own_style_and_an_unchanged_one_is_not_written() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("settings.json");
+        let original = "\u{feff}{\r\n\t\"theme\": \"dark\",\r\n\t\"hooks\": {}\r\n}\r\n";
+        fs::write(&file, original).unwrap();
+        let v = read_config(&file).unwrap();
+        let mut changed = v.clone();
+        changed.insert("hooks".into(), serde_json::json!({ "Stop": [] }));
+        write_config(&file, &changed).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "\u{feff}{\r\n\t\"theme\": \"dark\",\r\n\t\"hooks\": {\r\n\t\t\"Stop\": []\r\n\t}\r\n}\r\n");
+        write_config(&file, &v).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), original);
+        assert!(!with_suffix(&file, ".tmp").exists());
+        fs::remove_file(with_suffix(&file, ".pebble-native-backup")).unwrap();
+        write_config(&file, &v).unwrap(); // nothing to change: no write, so no backup either
+        assert!(!with_suffix(&file, ".pebble-native-backup").exists());
+    }
+
     use super::*;
 
     #[test]
@@ -162,6 +196,17 @@ mod tests {
         assert!(text.contains("\r\ntwo\r\n"));
         set_block(&file, None, "n").unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "Set-Alias ll ls\r\n");
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_is_never_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("profile.ps1");
+        let utf16 = b"\xff\xfeS\0e\0t\0-\0A\0l\0i\0a\0s\0 \0l\0l\0 \0l\0s\0".to_vec();
+        fs::write(&file, &utf16).unwrap();
+        assert!(set_block(&file, Some("one"), "n").is_err());
+        set_block(&file, None, "n").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), utf16);
     }
 
     #[test]

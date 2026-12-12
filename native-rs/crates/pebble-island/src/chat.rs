@@ -97,7 +97,7 @@ fn word(ui: &mut Ui, wd: &Word, name: &str, x: f32, y: f32, w: f32) -> Result<f3
         ui.text(&f.why, &pal.font(0.78), x + 24.0, cy + 21.0, w - 24.0, pal.muted)?;
         cy += 42.0;
     }
-    if wd.fixes.len() > 6 { ui.text(&format!("+{}", wd.fixes.len() - 6), &pal.font(0.8), x + 24.0, cy, 80.0, pal.muted)?; cy += 20.0; }
+    if wd.fixes.len() > 6 { ui.text(&format!("+{} more, not ticked (apply these, then check again)", wd.fixes.len() - 6), &pal.font(0.8), x + 24.0, cy, w - 24.0, pal.muted)?; cy += 20.0; }
     let bw = ui.button(&t("i.common.close", &[]), None, x, cy + 4.0, 0.0, Style::Ghost, Action::Do(Do::WordClose))?;
     if !wd.fixes.is_empty() && !wd.busy && wd.fixes.iter().any(|f| f.on) {
         ui.button(&t("i.word.apply", &[]), Some("check"), x + bw + 8.0, cy, 0.0, Style::Likely, Action::Do(Do::WordApply))?;

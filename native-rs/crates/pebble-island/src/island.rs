@@ -392,6 +392,8 @@ impl Island {
     }
 
     fn page_for_open(&self) -> PageId {
+        // a phone drop still runs: back to its QR code (opening another page would stop it)
+        if self.day.drop.is_some() { return PageId::Files }
         // working, asking, or done/stopped and not looked at yet (as Electron)
         if self.sessions.iter().any(|s| matches!(s.status, Status::Running | Status::Question) || matches!(s.status, Status::Done | Status::Error) && s.seen_at.is_none()) { return PageId::Agents }
         if self.day.music_on && self.day.media.as_ref().is_some_and(|m| m.playing) { return PageId::Music }
@@ -536,7 +538,8 @@ impl Island {
         let springs = [&self.top, &self.eyes, &self.eye_dx, &self.eye_y, &self.split, &self.look_x, &self.look_y];
         !self.rect.settled() || springs.iter().any(|s| !s.settled()) || self.kick_at.is_some()
             || matches!(self.phase, Phase::Hello | Phase::Bye) || self.hover_since.is_some() || self.left_at.is_some() || self.peek.is_some()
-            || (!self.reduced() && matches!(self.mood(), Mood::Dizzy | Mood::Dancing))
+            // Pip moves only where it's drawn (a tucked island has no Pip to dance)
+            || (!self.reduced() && self.mode() != Mode::Tucked && matches!(self.mood(), Mood::Dizzy | Mood::Dancing))
             || self.slide.is_some_and(|(at, _)| t - at < 0.24)
             || self.press.is_some()
             || self.particles.alive()
@@ -1091,7 +1094,7 @@ impl Island {
                             agents::page(&mut ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked },
                                 ox, top - 10.0, target.w, &shown, &self.usage, &self.history, self.now_ms, &self.settings)? - 10.0
                         } else {
-                            let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced, chat: &self.chat };
+                            let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced, chat: &self.chat, page: &mut self.page };
                             pages::draw(&mut ui, &mut cx, self.page_id, ox, top, target.w, &shown)? + 8.0
                         }
                     }

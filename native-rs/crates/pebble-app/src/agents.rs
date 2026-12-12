@@ -224,6 +224,9 @@ impl App {
         self.island.set_state(sessions, h.usage(), self.agents.history.clone(), pebble_core::time::now_ms());
     }
 
+    /// Explorer restarted: the tray icon again, as it was.
+    pub fn tray_again(&mut self) { crate::tray::add(self.win.hwnd, &self.store.settings.general.icon, &self.agents.tip) }
+
     /// The tray's tooltip follows the sessions and the tuck (NIM_MODIFY only when the words change).
     pub fn tray_tip(&mut self) {
         let tip = crate::tray::tip(self.agents.counts.0, self.agents.counts.1, self.island.tucked);
