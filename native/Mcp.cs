@@ -58,6 +58,9 @@ static class Mcp
             try { await output.WriteAsync(bytes); await output.FlushAsync(); } finally { gate.Release(); }
         }
         var pending = new List<Task>();
+        // per request id: cancelled when the client sends notifications/cancelled (ask_user stops waiting, which closes
+        // /ask, and the island takes the question away)
+        var running = new System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource>();
         string? line;
         while ((line = await input.ReadLineAsync()) != null)
         {
@@ -66,15 +69,27 @@ static class Mcp
             try { req = JsonNode.Parse(line)?.AsObject(); } catch { await Send(Error(null, -32700, "parse error")); continue; }
             if (req == null) continue;
             var id = req["id"]?.DeepClone();
-            if (id == null) continue; // a notification (e.g. notifications/initialized): no answer
+            if (id == null) // a notification (e.g. notifications/initialized): no answer
+            {
+                if (req["method"]?.GetValue<string>() == "notifications/cancelled" && req["params"]?["requestId"] is { } rid && running.TryGetValue(rid.ToJsonString(), out var c)) c.Cancel();
+                continue;
+            }
             pending.RemoveAll(t => t.IsCompleted); // a long session must not keep every finished call
-            pending.Add(Task.Run(async () => await Send(await Handle(req, id)))); // ask_user waits; other calls go on meanwhile
+            var key = id.ToJsonString();
+            var cts = new CancellationTokenSource();
+            running[key] = cts;
+            pending.Add(Task.Run(async () =>
+            {
+                try { var reply = await Handle(req, id, cts.Token); if (!cts.IsCancellationRequested) await Send(reply); } // a cancelled request gets no answer
+                catch (OperationCanceledException) { }
+                finally { running.TryRemove(key, out _); cts.Dispose(); }
+            })); // ask_user waits; other calls go on meanwhile
         }
         await Task.WhenAll(pending); // the client closed stdin: finish what it asked for first
         return 0;
     }
 
-    static async Task<JsonObject> Handle(JsonObject req, JsonNode id)
+    static async Task<JsonObject> Handle(JsonObject req, JsonNode id, CancellationToken ct)
     {
         var method = req["method"]?.GetValue<string>();
         var p = req["params"] as JsonObject ?? [];
@@ -91,13 +106,14 @@ static class Mcp
             case "tools/list": return Result(id, (JsonObject)Tools.DeepClone());
             case "tools/call":
                 var args = p["arguments"] as JsonObject ?? [];
-                try { return Result(id, Text(await Call(p["name"]?.GetValue<string>() ?? "", args))); }
+                try { return Result(id, Text(await Call(p["name"]?.GetValue<string>() ?? "", args, ct))); }
+                catch (OperationCanceledException) { throw; }
                 catch (Exception e) { return Result(id, Text(e.Message, isError: true)); }
             default: return Error(id, -32601, "method not found: " + method);
         }
     }
 
-    static async Task<string> Call(string tool, JsonObject a)
+    static async Task<string> Call(string tool, JsonObject a, CancellationToken ct)
     {
         if (Hooks.Pebble() is not { } cfg) throw new Exception("Pebble is not set up on this PC.");
         var (port, token) = cfg;
@@ -113,7 +129,7 @@ static class Mcp
                 case "ask_user":
                     if (S("question").Length == 0) throw new Exception("question is required");
                     var options = (a["options"] as JsonArray)?.Select(o => o?.GetValue<string>() ?? "").Where(o => o.Length > 0) ?? [];
-                    var answer = await Hooks.Ask(port, token, S("question"), options, S("title") is { Length: > 0 } ti ? ti : "Agent");
+                    var answer = await Hooks.Ask(port, token, S("question"), options, S("title") is { Length: > 0 } ti ? ti : "Agent", ct);
                     return answer ?? "The user did not answer (they may be away). Continue with your best judgement or ask again later.";
                 default: throw new Exception("unknown tool " + tool);
             }

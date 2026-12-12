@@ -188,14 +188,14 @@ static class Hooks
     }
 
     /// <summary>Asks in the island and waits up to 10 minutes; null when nobody answered.</summary>
-    public static async Task<string?> Ask(int port, string token, string question, IEnumerable<string> options, string title)
+    public static async Task<string?> Ask(int port, string token, string question, IEnumerable<string> options, string title, CancellationToken ct = default)
     {
         using var wait = Client(token, TimeSpan.FromSeconds(600));
         var list = new JsonArray();
         foreach (var x in options) list.Add((JsonNode)JsonValue.Create(x));
         var ask = new JsonObject { ["question"] = question, ["options"] = list, ["title"] = title };
-        var res = await wait.PostAsync($"http://127.0.0.1:{port}/ask", new StringContent(ask.ToJsonString(), Encoding.UTF8, "application/json"));
-        var answer = JsonNode.Parse(await res.Content.ReadAsStringAsync())?["answer"]?.GetValue<string>();
+        var res = await wait.PostAsync($"http://127.0.0.1:{port}/ask", new StringContent(ask.ToJsonString(), Encoding.UTF8, "application/json"), ct);
+        var answer = JsonNode.Parse(await res.Content.ReadAsStringAsync(ct))?["answer"]?.GetValue<string>();
         return string.IsNullOrEmpty(answer) ? null : answer;
     }
 

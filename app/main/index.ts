@@ -862,6 +862,14 @@ app.whenReady().then(async () => {
   catch (err) { log.error(`port ${store.settings.server.port} is in use; agents cannot reach Pebble`, err) }
   // connect every agent found on this PC that you have not switched off (and bring older installs up to date)
   for (const a of agents()) if (store.settings.agents[a.id].enabled && a.available() && !connected(a)) setConnected(a, true)
+  // terminals added earlier run the helper from where Pebble is now (it may have moved, or the Store copy changed version)
+  const docs = documents(), hook = { nativeExe: hookExe(), minSeconds: store.settings.terminals.minSeconds }
+  for (const sh of terminals.shells(docs)) try { if (terminals.refresh(sh, hook, docs)) log.info(`terminal ${sh}: brought up to date`) } catch (err) { log.warn(`terminal ${sh}:`, (err as Error).message) }
+  // the Store keeps one helper copy per version: older ones go once the terminals point at this one
+  if (process.windowsStore) try {
+    const dir = path.join(userData, 'native')
+    for (const v of fs.readdirSync(dir)) if (v !== app.getVersion()) fs.rmSync(path.join(dir, v), { recursive: true, force: true })
+  } catch {}
 
   island = createIsland(store.settings)
   island.once('ready-to-show', () => { placeIsland(island!, store.settings); island!.showInactive() })

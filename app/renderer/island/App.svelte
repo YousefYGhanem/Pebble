@@ -399,8 +399,10 @@
     const moving = !rect.settled || [top0, splitW, eyes, eyeDx, eyeY, lookX, lookY].some(sp => !sp.settled)
     const blinking = t - blinkAt < 160
     // what moves by itself: some moods and the split pill's running line (held still with reduced motion), particles
-    const lively = !reduced && (mood === 'dizzy' || mood === 'dancing' || (splitW.value > 0.5 && top?.status !== 'done')) || particlesAlive()
-    if (moving || blinking || lively || kickAt >= 0 || phase === 'hello' || phase === 'bye') next()
+    const lively = !reduced && (mood === 'dizzy' || mood === 'dancing' || (splitW.value > 0.5 && top?.status !== 'done'))
+    if (moving || blinking || particlesAlive() || kickAt >= 0 || phase === 'hello' || phase === 'bye') next()
+    // only the dance or the running line moves: 20 fps is enough for them, for hours of music or a long agent run
+    else if (lively) setTimeout(() => requestAnimationFrame(frame), 50)
     else running = false
   }
 

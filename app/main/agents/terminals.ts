@@ -82,3 +82,14 @@ export function snippet(shell: Shell, o: Install): string {
 export function install(shell: Shell, o: Install, documents: string, file = profileFile(shell, documents)) { setBlock(file, snippet(shell, o), NOTE) }
 export function remove(shell: Shell, documents: string, file = profileFile(shell, documents)) { if (readBlock(file)) setBlock(file, null, NOTE) }
 export function installed(shell: Shell, documents: string, file = profileFile(shell, documents)) { return readBlock(file) !== null }
+
+/**
+ * A block already in the profile, written for another helper path (Pebble moved: a reinstall to another folder, a Store
+ * update) or other settings, is written again as it is now; true when it was. A profile without the block is left alone.
+ */
+export function refresh(shell: Shell, o: Install, documents: string, file = profileFile(shell, documents)): boolean {
+  const block = readBlock(file)
+  if (block === null || block.split(/\r?\n/).slice(1, -1).join('\n') === snippet(shell, o)) return false
+  install(shell, o, documents, file)
+  return true
+}
