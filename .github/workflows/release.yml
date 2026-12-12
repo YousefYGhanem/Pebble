@@ -42,6 +42,8 @@ jobs:
           PEBBLE_UPDATE_SIGNING_KEY: ${{ secrets.PEBBLE_UPDATE_SIGNING_KEY }}
         run: |
           $v = '${{ github.ref_name }}'.TrimStart('v')
+          # electron-builder keeps spaces in the local file ("Pebble Setup 0.5.5.exe") and uploads it with hyphens
+          Copy-Item "dist/Pebble Setup $v.exe" "dist/Pebble-Setup-$v.exe"
           node build/update-sign.cjs sign "dist/Pebble-Setup-$v.exe" $v
           if ($LASTEXITCODE) { exit 1 }
           node build/update-sign.cjs verify "dist/Pebble-Setup-$v.exe" $v
