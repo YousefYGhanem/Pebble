@@ -17,6 +17,10 @@ const system = (name: string) => `You are ${name}, a small friendly helper who l
  * Pip's chat. The conversation lives in memory only (never on disk); API keys are kept encrypted in keys.secrets.
  * Emits 'change' as the answer streams in.
  */
+// a stream that ended with no text and no error: never shown as nothing at all
+export const COMPLETE_TIMEOUT_MS = 180_000
+const NO_ANSWER = 'The AI sent no answer. Try again, or pick another model.'
+
 export class Chat extends EventEmitter {
   messages: ChatMessage[] = []
   /** the window that goes with your next message (screen buddy) */
@@ -87,6 +91,7 @@ export class Chat extends EventEmitter {
         system: system(s.name ?? 'Pip'), messages: history, sandbox: this.sandbox, signal: this.stopper.signal,
         onText: t => { answer.text += t; this.emit('change') }
       })
+      if (!answer.text && !this.stopper.signal.aborted) throw new Error(NO_ANSWER)
     } catch (err) {
       if (!this.stopper.signal.aborted) {
         this.error = (err as Error).message
@@ -110,14 +115,20 @@ export class Chat extends EventEmitter {
   get folder() { return this.sandbox }
 
   /** One whole answer from the chosen provider, outside the conversation (Fix in Word). */
-  async complete(system: string, text: string): Promise<string> {
+  /** One question with no conversation (Translate, Fix in Word). `stop` ends it early; it gives up after 3 minutes. */
+  async complete(system: string, text: string, stop?: AbortSignal): Promise<string> {
     const s = this.settings(), p = this.provider()
     if (p.key && !this.hasKey(p.id)) throw new Error(`${p.name} needs a key (Settings)`)
     let out = ''
-    await this.ask({
-      provider: p.id, model: s.model || p.model, key: this.key(p.id),
-      system, messages: [{ role: 'user', text, at: Date.now() }], sandbox: this.sandbox, signal: new AbortController().signal, onText: t => { out += t }
-    })
+    const signal = AbortSignal.any([stop ?? new AbortController().signal, AbortSignal.timeout(COMPLETE_TIMEOUT_MS)])
+    try {
+      await this.ask({
+        provider: p.id, model: s.model || p.model, key: this.key(p.id),
+        system, messages: [{ role: 'user', text, at: Date.now() }], sandbox: this.sandbox, signal, onText: t => { out += t }
+      })
+    } catch (err) { if (!signal.aborted) throw err }
+    if (signal.aborted) throw new Error(stop?.aborted ? 'Stopped.' : 'The AI took too long to answer (3 minutes). Try again, or pick another model.')
+    if (!out.trim()) throw new Error(NO_ANSWER)
     return out
   }
 

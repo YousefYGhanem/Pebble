@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test, expect } from 'vitest'
 import { Chat } from '../app/main/ai/chat'
-import { cliError, transcript, type Ask } from '../app/main/ai/providers'
+import { cliError, geminiEvent, openaiEvent, transcript, type Ask } from '../app/main/ai/providers'
 import type { ProviderId } from '../app/shared/chat'
 
 const vault = { encrypt: (s: string) => 'enc:' + Buffer.from(s).toString('base64'), decrypt: (s: string) => Buffer.from(s.slice(4), 'base64').toString() }
@@ -59,4 +59,23 @@ test('a CLI that is not installed says so, not half a sentence', () => {
   expect(cliError('codex', 1, "'codex' is not recognized as an internal or external command,\r\noperable program or batch file.")).toBe('The codex command was not found: install it, or pick another provider.')
   expect(cliError('claude', 9009, '')).toContain('claude command was not found')
   expect(cliError('claude', 1, 'warn\nrate limited')).toBe('rate limited')
+})
+
+test('an error or a block inside a 200 stream is an error, not an empty answer', () => {
+  expect(openaiEvent('{"choices":[{"delta":{"content":"Hi"}}]}')).toBe('Hi')
+  expect(() => openaiEvent('{"error":{"message":"Rate limit reached"}}')).toThrow('Rate limit reached')
+  expect(geminiEvent('{"candidates":[{"content":{"parts":[{"text":"a"},{"text":"b"}]}}]}')).toBe('ab')
+  expect(() => geminiEvent('{"promptFeedback":{"blockReason":"SAFETY"}}')).toThrow(/would not answer this \(SAFETY\)/)
+  expect(() => geminiEvent('{"candidates":[{"finishReason":"PROHIBITED_CONTENT"}]}')).toThrow(/stopped its answer/)
+})
+
+test('a question that hangs can be stopped, and an empty answer is an error', async () => {
+  // a provider that never answers until it is told to stop (as a CLI resolves when ended)
+  const { chat } = setup('claude-cli', a => new Promise(r => a.signal.addEventListener('abort', () => r())))
+  const stop = new AbortController()
+  const asked = chat.complete('sys', 'hello', stop.signal)
+  stop.abort()
+  await expect(asked).rejects.toThrow('Stopped.')
+  const { chat: empty } = setup('claude-cli', async () => {})
+  await expect(empty.complete('sys', 'hello')).rejects.toThrow(/sent no answer/)
 })

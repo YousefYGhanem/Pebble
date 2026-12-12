@@ -185,6 +185,8 @@ function hookExe(): string {
   try { if (!fs.existsSync(copy)) { fs.mkdirSync(path.dirname(copy), { recursive: true }); fs.copyFileSync(exe, copy) } return (hookExePath = copy) }
   catch (err) { log.warn('helper copy for hooks:', (err as Error).message); return exe }
 }
+// the Translate and Fix in Word questions still running (a newer one, or closing the panel, ends them)
+let translateJob: AbortController | undefined, wordJob: AbortController | undefined
 const agents = () => adapters({ port: store.settings.server.port, token, nativeExe: hookExe() })
 const documents = () => app.getPath('documents')
 let shownAnyway = false // you opened the island yourself while a game runs: it stays until the game ends
@@ -687,7 +689,10 @@ ipcMain.on(CH.act, (e, a: unknown) => {
     if (extras.state.translated?.key === job.key && extras.state.translated.text) return
     extras.state.translated = { key: job.key }
     push()
-    chat.complete(job.system, job.text)
+    // a newer text to translate ends the one still running
+    translateJob?.abort()
+    const ctl = (translateJob = new AbortController())
+    chat.complete(job.system, job.text, ctl.signal)
       .then(text => ({ key: job.key, text: text.trim() }), (err: Error) => ({ key: job.key, error: err.message }))
       .then(r => { if (extras.state.translated?.key === job.key) { extras.state.translated = r; push() } })
     return
@@ -719,15 +724,19 @@ ipcMain.on(CH.act, (e, a: unknown) => {
       .then(ws => look(ws.find(w => w.hwnd === a.hwnd) ?? null)).then(() => showPage('chat')).catch(() => {})
     return
   }
-  if (a.do === 'word.close') { chat.setWord(undefined); return }
+  // closing the panel, or checking again, ends the check still running (its CLI or request too)
+  if (a.do === 'word.close') { wordJob?.abort(); chat.setWord(undefined); return }
   if (a.do === 'word.check') {
+    wordJob?.abort()
+    const ctl = (wordJob = new AbortController())
     chat.setWord({ doc: '', fixes: [], busy: true })
     void (async () => {
       try {
         const d = await readWord()
+        if (ctl.signal.aborted) return
         chat.setWord({ doc: d.name, fixes: [], busy: true })
-        chat.setWord({ doc: d.name, fixes: parseFixes(await chat.complete(FIX_PROMPT, d.text), d.text), busy: false })
-      } catch (err) { chat.setWord({ doc: chat.word?.doc ?? '', fixes: [], busy: false, error: (err as Error).message }) }
+        chat.setWord({ doc: d.name, fixes: parseFixes(await chat.complete(FIX_PROMPT, d.text, ctl.signal), d.text), busy: false })
+      } catch (err) { if (!ctl.signal.aborted) chat.setWord({ doc: chat.word?.doc ?? '', fixes: [], busy: false, error: (err as Error).message }) }
     })()
     return
   }

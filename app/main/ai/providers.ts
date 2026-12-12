@@ -64,8 +64,26 @@ async function sse(res: Response, on: (data: string) => void) {
     buf += value
     const lines = buf.split('\n')
     buf = lines.pop()!
-    for (const l of lines) if (l.startsWith('data:')) { const d = l.slice(5).trim(); if (d && d !== '[DONE]') on(d) }
+    try { for (const l of lines) if (l.startsWith('data:')) { const d = l.slice(5).trim(); if (d && d !== '[DONE]') on(d) } }
+    catch (err) { reader.cancel().catch(() => {}); throw err } // an error in the stream ends it
   }
+}
+
+/** An error sent inside a 200 stream (rate limits, quotas: the free AI, DeepSeek, OpenRouter), as the error it is. */
+export function openaiEvent(d: string): string {
+  const j = JSON.parse(d)
+  if (j.error) throw new Error(typeof j.error === 'string' ? j.error : j.error.message ?? JSON.stringify(j.error))
+  return j.choices?.[0]?.delta?.content ?? ''
+}
+
+const BLOCKED = ['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'RECITATION']
+/** Gemini's text in one event; a blocked question or answer is an error, not silence. */
+export function geminiEvent(d: string): string {
+  const j = JSON.parse(d), c = j.candidates?.[0]
+  if (j.error) throw new Error(j.error.message ?? JSON.stringify(j.error))
+  if (j.promptFeedback?.blockReason) throw new Error(`Gemini would not answer this (${j.promptFeedback.blockReason}).`)
+  if (BLOCKED.includes(c?.finishReason)) throw new Error(`Gemini stopped its answer (${c.finishReason}).`)
+  return (c?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('')
 }
 
 const FREE_URL = 'https://text.pollinations.ai/openai'
@@ -81,7 +99,7 @@ async function openaiCompatible(a: Ask, base: string, vision: boolean) {
   })
   // the free service, busy or limited: say so plainly, with the way out
   if (base === FREE_URL && (res.status === 402 || res.status === 429 || res.status >= 500)) throw new Error('The free AI is busy right now. Try again in a few seconds, or pick your own Claude, ChatGPT or an API key in Settings → Pip\'s chat.')
-  await sse(res, d => { const t = JSON.parse(d).choices?.[0]?.delta?.content; if (t) a.onText(t) })
+  await sse(res, d => { const t = openaiEvent(d); if (t) a.onText(t) })
 }
 
 async function gemini(a: Ask) {
@@ -93,7 +111,7 @@ async function gemini(a: Ask) {
       contents: a.messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: m.look ? [{ inlineData: { mimeType: 'image/png', data: png(a, m) } }, { text: textOf(m) }] : [{ text: m.text }] }))
     })
   })
-  await sse(res, d => { for (const p of JSON.parse(d).candidates?.[0]?.content?.parts ?? []) if (p.text) a.onText(p.text) })
+  await sse(res, d => { const t = geminiEvent(d); if (t) a.onText(t) })
 }
 
 /** The CLIs take one prompt: the conversation so far, written out. */
