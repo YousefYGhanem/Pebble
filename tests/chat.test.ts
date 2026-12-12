@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test, expect } from 'vitest'
 import { Chat } from '../app/main/ai/chat'
-import { transcript, type Ask } from '../app/main/ai/providers'
+import { cliError, transcript, type Ask } from '../app/main/ai/providers'
 import type { ProviderId } from '../app/shared/chat'
 
 const vault = { encrypt: (s: string) => 'enc:' + Buffer.from(s).toString('base64'), decrypt: (s: string) => Buffer.from(s.slice(4), 'base64').toString() }
@@ -53,4 +53,10 @@ test('the CLI not being signed in offers its sign-in; other failures do not', as
   api.chat.setKey('deepseek', 'sk-1')
   await api.chat.send('hi')
   expect(api.chat.state().signIn).toBe(false)
+})
+
+test('a CLI that is not installed says so, not half a sentence', () => {
+  expect(cliError('codex', 1, "'codex' is not recognized as an internal or external command,\r\noperable program or batch file.")).toBe('The codex command was not found: install it, or pick another provider.')
+  expect(cliError('claude', 9009, '')).toContain('claude command was not found')
+  expect(cliError('claude', 1, 'warn\nrate limited')).toBe('rate limited')
 })

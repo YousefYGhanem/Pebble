@@ -13,6 +13,8 @@ function ports(list) {
 
 module.exports = pebble => {
   const watch = ports(pebble.settings.ports)
+  // what answered at the last look, since Pebble started (not kept: after a reboot every server is gone, and you know)
+  let was = null
   pebble.every('15s', async () => {
     const up = []
     for (const port of watch) {
@@ -28,9 +30,8 @@ module.exports = pebble => {
       link: up.length ? `http://localhost:${up[0]}/` : undefined
     })
     // one that was up and stopped answering
-    const was = pebble.store.get('up') || []
-    if (pebble.settings.stopped !== false) for (const p of was) if (!up.includes(p)) pebble.notify({ title: 'A local server stopped', body: `localhost:${p} is not answering any more` })
-    if (JSON.stringify(was) !== JSON.stringify(up)) pebble.store.set('up', up)
+    if (was && pebble.settings.stopped !== false) for (const p of was) if (!up.includes(p)) pebble.notify({ title: 'A local server stopped', body: `localhost:${p} is not answering any more` })
+    was = up
   })
 }
 module.exports.ports = ports

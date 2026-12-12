@@ -102,6 +102,12 @@ export function transcript(a: Pick<Ask, 'system' | 'messages'>, note = ''): stri
   return `${a.system}\n\n${turns}\n\nYou:`
 }
 
+/** Why a CLI stopped: its last error line, or that it isn't installed (cmd's 9009, "…is not recognized as…"). */
+export function cliError(cmd: string, code: number | null, err: string): string {
+  if (code === 9009 || /is not recognized as an internal or external command/i.test(err)) return `The ${cmd} command was not found: install it, or pick another provider.`
+  return err.trim().split('\n').pop() || `${cmd} stopped (${code})`
+}
+
 /** Runs a CLI with the prompt on stdin, handing each stdout line to onLine. */
 function run(a: Ask, cmd: string, args: string[], onLine: (l: string) => void, note = ''): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -111,7 +117,7 @@ function run(a: Ask, cmd: string, args: string[], onLine: (l: string) => void, n
     p.stdout.setEncoding('utf8').on('data', (c: string) => { buf += c; const ls = buf.split('\n'); buf = ls.pop()!; ls.forEach(l => l.trim() && onLine(l)) })
     p.stderr.setEncoding('utf8').on('data', (c: string) => { err = (err + c).slice(-2000) })
     p.on('error', reject)
-    p.on('close', code => { if (buf.trim()) onLine(buf); code === 0 || a.signal.aborted ? resolve() : reject(new Error(err.trim().split('\n').pop() || `${cmd} stopped (${code})`)) })
+    p.on('close', code => { if (buf.trim()) onLine(buf); code === 0 || a.signal.aborted ? resolve() : reject(new Error(cliError(cmd, code, err))) })
     // with shell:true p is cmd.exe and the CLI its child: end the whole tree, and stop waiting for its pipe to close
     a.signal.addEventListener('abort', () => {
       p.stdout.removeAllListeners('data')
