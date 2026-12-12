@@ -169,8 +169,28 @@ fn config(dir: &Path) -> Option<(u16, String)> {
 /// Why a script's call did not go through.
 enum Fail { Down, Refused(u16) }
 
+/// The /ask connections of MCP calls still waiting, by request id, and the ids cancelled so far: a cancelled request
+/// shuts its connection (even one that opens after the cancel came), so the island takes the question away.
+type Waiting = (Vec<(String, std::net::TcpStream)>, Vec<String>);
+static WAITING: Mutex<Waiting> = Mutex::new((Vec::new(), Vec::new()));
+thread_local! { static REQUEST: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) }; }
+
+fn give_up(key: &str) {
+    let mut w = WAITING.lock().unwrap_or_else(|e| e.into_inner());
+    for (_, s) in w.0.iter().filter(|(k, _)| k == key) { let _ = s.shutdown(std::net::Shutdown::Both); }
+    w.0.retain(|(k, _)| k != key);
+    w.1.push(key.to_string());
+}
+
 fn post(port: u16, token: &str, path: &str, body: &Value, timeout: Duration) -> Result<String, Fail> {
-    match http::call(port, token, "POST", path, &body.to_string(), timeout) {
+    let key = REQUEST.with(|r| r.borrow().clone());
+    let opened = |s: &std::net::TcpStream| if let (Some(k), Ok(c)) = (&key, s.try_clone()) {
+        let mut w = WAITING.lock().unwrap_or_else(|e| e.into_inner());
+        if w.1.contains(k) { let _ = c.shutdown(std::net::Shutdown::Both); } else { w.0.push((k.clone(), c)); }
+    };
+    let r = http::call_with(port, token, "POST", path, &body.to_string(), timeout, opened);
+    if let Some(k) = &key { WAITING.lock().unwrap_or_else(|e| e.into_inner()).0.retain(|(x, _)| x != k); }
+    match r {
         Ok((200, body)) => Ok(body),
         Ok((code, _)) => Err(Fail::Refused(code)),
         Err(_) => Err(Fail::Down),
@@ -258,11 +278,17 @@ fn mcp(input: impl BufRead, out: impl Write + Send + 'static, dir: &Path) -> i32
         let Ok(line) = line else { break };
         if line.trim().is_empty() { continue; }
         let Ok(req) = serde_json::from_str::<Value>(&line) else { send(&out, &error(Value::Null, -32700, "parse error")); continue };
-        // a notification (e.g. notifications/initialized): no answer
-        let Some(id) = req.get("id").filter(|i| !i.is_null()).cloned() else { continue };
+        // a notification (e.g. notifications/initialized): no answer; notifications/cancelled stops that call waiting
+        let Some(id) = req.get("id").filter(|i| !i.is_null()).cloned() else {
+            if req["method"] == "notifications/cancelled" { give_up(&req["params"]["requestId"].to_string()); }
+            continue;
+        };
         pending.retain(|t| !t.is_finished()); // a long session must not keep every finished call
         let (out, dir) = (out.clone(), dir.to_path_buf());
-        pending.push(std::thread::spawn(move || send(&out, &handle(&req, id, &dir))));
+        pending.push(std::thread::spawn(move || {
+            REQUEST.with(|r| *r.borrow_mut() = Some(id.to_string()));
+            send(&out, &handle(&req, id, &dir));
+        }));
     }
     // the client closed stdin: finish what it asked for first
     for t in pending { let _ = t.join(); }

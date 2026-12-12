@@ -104,7 +104,13 @@ pub fn respond(w: &mut impl Write, status: u16, content_type: Option<&str>, body
 
 /// A request to the hub on 127.0.0.1; (status, body). timeout: how long any one read may take.
 pub fn call(port: u16, token: &str, method: &str, path: &str, body: &str, timeout: Duration) -> io::Result<(u16, String)> {
+    call_with(port, token, method, path, body, timeout, |_| {})
+}
+
+/// `call`, handing the connection to `opened` first (a clone another thread can shut down to give up waiting).
+pub fn call_with(port: u16, token: &str, method: &str, path: &str, body: &str, timeout: Duration, opened: impl FnOnce(&TcpStream)) -> io::Result<(u16, String)> {
     let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), timeout.min(Duration::from_secs(2)))?;
+    opened(&s);
     s.set_read_timeout(Some(timeout))?;
     s.set_write_timeout(Some(timeout))?;
     write!(s, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{}: {token}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
