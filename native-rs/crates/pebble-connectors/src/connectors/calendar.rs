@@ -1,7 +1,9 @@
 // Calendar (plugins/calendar): the next events from an iCal (.ics) link. The address itself is a secret (anyone who
 // has it can read your calendar), so it is kept encrypted.
-// shortcut: a repeating event (RRULE) shows only its first date, and named time zones are read as this PC's local
-// time, as in Electron; a full iCal engine would handle both.
+// shortcut: repeating events (RRULE) expand for DAILY, WEEKLY (with BYDAY), MONTHLY and YEARLY with INTERVAL, COUNT,
+// UNTIL and EXDATE; other rules (BYMONTHDAY, BYSETPOS, monthly BYDAY) show their first date, a moved single meeting
+// (RECURRENCE-ID) shows next to its series, and named time zones are read as this PC's local time, as in Electron. A
+// full iCal engine would handle all of it.
 use super::*;
 use crate::api::{js_round, local_to_utc};
 use regex::Regex;
@@ -54,21 +56,84 @@ fn value_after_params(rest: &str) -> Option<&str> {
 /// Still worth showing: an all-day event all its day, others until a minute after they start.
 fn live(e: &Ev, now: i64) -> bool { e.start > now - if e.all_day { 86_400_000 } else { 60_000 } }
 
-pub(crate) fn parse_ics(text: &str) -> Vec<Ev> {
+/// A moment as this PC's local (days since 1970, ms into the day).
+fn local_parts(ms: i64) -> (i64, i64) {
+    let l = ms + i64::from(pebble_core::time::utc_offset_minutes(ms)) * 60_000;
+    (l.div_euclid(86_400_000), l.rem_euclid(86_400_000))
+}
+
+/// The first time a repeating event happens after `after`, from its first `start`; None when the series has ended.
+/// Local dates, so a 9:00 meeting stays at 9:00 across a daylight-saving change.
+fn next_of(start: i64, rrule: &str, exdates: &[i64], after: i64) -> Option<i64> {
+    let r: std::collections::HashMap<&str, &str> = rrule.split(';').filter_map(|p| p.split_once('=')).collect();
+    let step = r.get("INTERVAL").and_then(|v| v.parse::<i64>().ok()).unwrap_or(1).max(1);
+    let count = r.get("COUNT").and_then(|v| v.parse::<u32>().ok()).unwrap_or(u32::MAX);
+    let until = r.get("UNTIL").and_then(|v| when(v));
+    let freq = r.get("FREQ").copied().unwrap_or("");
+    const DAYS: [&str; 7] = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+    let byday: Option<Vec<i64>> = r.get("BYDAY").map(|v| v.split(',').filter_map(|d| DAYS.iter().position(|x| d.ends_with(x)).map(|i| i as i64)).collect());
+    if ["BYMONTHDAY", "BYSETPOS", "BYMONTH"].iter().any(|k| r.contains_key(k)) || (byday.is_some() && freq != "WEEKLY")
+        || !["DAILY", "WEEKLY", "MONTHLY", "YEARLY"].contains(&freq) { return Some(start) }
+    let (day0, tod) = local_parts(start);
+    let (y0, m0, d0) = pebble_core::time::civil(day0);
+    let weekday = |day: i64| (day + 4).rem_euclid(7); // 1970-01-01 was a Thursday; 0 = Sunday
+    let week0 = day0 - weekday(day0);
+    let at = |y: i64, m: u32, d: u32| crate::api::local_to_utc(y, m, d, (tod / 3_600_000) as u32, (tod / 60_000 % 60) as u32, (tod / 1000 % 60) as u32);
+    let mut seen = 0u32;
+    for i in 0..20_000i64 {
+        let (y, m, d) = match freq {
+            "DAILY" => pebble_core::time::civil(day0 + i * step),
+            "WEEKLY" if byday.is_some() => {
+                let day = day0 + i;
+                if ((day - week0) / 7) % step != 0 || !byday.as_ref().is_some_and(|b| b.contains(&weekday(day))) { continue }
+                pebble_core::time::civil(day)
+            }
+            "WEEKLY" => pebble_core::time::civil(day0 + i * 7 * step),
+            "MONTHLY" => {
+                let months = i64::from(m0) - 1 + i * step;
+                let (y, m) = (y0 + months.div_euclid(12), (months.rem_euclid(12) + 1) as u32);
+                if pebble_core::time::civil(pebble_core::time::days_from_civil(y, m, d0)).2 != d0 { continue } // no 31 February
+                (y, m, d0)
+            }
+            _ => {
+                let y = y0 + i * step;
+                if pebble_core::time::civil(pebble_core::time::days_from_civil(y, m0, d0)).1 != m0 { continue }
+                (y, m0, d0)
+            }
+        };
+        let t = at(y, m, d);
+        seen += 1;
+        if until.is_some_and(|u| t > u) || seen > count { return None }
+        if t > after && !exdates.contains(&t) { return Some(t) }
+    }
+    None
+}
+
+/// The events of an .ics file; a repeating one at its next time after `now` (one still worth showing: today's all-day
+/// event, a meeting you may still join).
+pub(crate) fn parse_ics(text: &str, now: i64) -> Vec<Ev> {
     let text = FOLD.replace_all(text, "");
     EVENT.find_iter(&text).filter_map(|m| {
         let b = m.as_str();
-        let get = |k: &str| b.lines().find_map(|l| {
+        let all = |k: &str| b.lines().filter_map(|l| {
             let rest = l.strip_prefix(k)?;
             // the value starts at the first ':' outside quotes (Outlook: DTSTART;TZID="(UTC+01:00) Amsterdam":2026…)
             let value = if rest.starts_with(';') { value_after_params(rest)? } else { rest.strip_prefix(':')? };
             Some(value.trim().to_string())
-        }).unwrap_or_default();
+        }).collect::<Vec<_>>();
+        let get = |k: &str| all(k).into_iter().next().unwrap_or_default();
         let title = get("SUMMARY").replace("\\,", ",").replace("\\n", " ");
+        let all_day = b.contains("DTSTART;VALUE=DATE:");
+        let mut start = when(&get("DTSTART"))?;
+        let rule = get("RRULE");
+        if !rule.is_empty() {
+            let ex: Vec<i64> = all("EXDATE").iter().flat_map(|v| v.split(',').filter_map(when).collect::<Vec<_>>()).collect();
+            start = next_of(start, &rule, &ex, now - if all_day { 86_400_000 } else { 600_000 })?;
+        }
         Some(Ev {
             title: if title.is_empty() { "(no title)".into() } else { title },
-            start: when(&get("DTSTART"))?,
-            all_day: b.contains("DTSTART;VALUE=DATE:"),
+            start,
+            all_day,
             join: join_link(b),
         })
     }).collect()
@@ -109,7 +174,7 @@ impl Connector for Calendar {
             let url = match secret.get(..7) { Some(p) if p.eq_ignore_ascii_case("webcal:") => format!("https:{}", &secret[7..]), _ => secret.clone() };
             // the address never shows in an error (it is the secret)
             let text = cx.text(&url, &[]).map_err(|e| format!("could not read the calendar: {}", e.replace(&url, "(its address)")))?;
-            let mut events: Vec<Ev> = parse_ics(&text).into_iter().filter(|e| live(e, now) || (!e.join.is_empty() && e.start > now - 600_000)).collect();
+            let mut events: Vec<Ev> = parse_ics(&text, now).into_iter().filter(|e| live(e, now) || (!e.join.is_empty() && e.start > now - 600_000)).collect();
             events.sort_by_key(|e| e.start);
             self.events = events;
             self.fetched = now;
@@ -143,7 +208,7 @@ mod tests {
 
     #[test]
     fn utc_local_and_all_day_starts_folded_lines() {
-        let ev = parse_ics("BEGIN:VEVENT\r\nSUMMARY:Design\r\n  review\r\nDTSTART:20261103T090000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:Holiday\r\nDTSTART;VALUE=DATE:20261224\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:Local\r\nDTSTART;TZID=Europe/Amsterdam:20261103T143000\r\nEND:VEVENT");
+        let ev = parse_ics("BEGIN:VEVENT\r\nSUMMARY:Design\r\n  review\r\nDTSTART:20261103T090000Z\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:Holiday\r\nDTSTART;VALUE=DATE:20261224\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:Local\r\nDTSTART;TZID=Europe/Amsterdam:20261103T143000\r\nEND:VEVENT", 0);
         assert_eq!(ev[0].title, "Design review");
         assert_eq!(pebble_core::time::iso(ev[0].start), "2026-11-03T09:00:00.000Z");
         assert_eq!((ev[1].title.as_str(), ev[1].all_day), ("Holiday", true));
@@ -151,7 +216,7 @@ mod tests {
         assert_eq!(ev[2].start, local_to_utc(2026, 11, 3, 14, 30, 0), "a named zone is read as local time");
         assert!(!ev[2].all_day);
         // Outlook quotes a zone name with a colon in it
-        let outlook = parse_ics("BEGIN:VEVENT\nSUMMARY:Sync\nDTSTART;TZID=\"(UTC+01:00) Amsterdam, Berlin\":20261103T143000\nEND:VEVENT");
+        let outlook = parse_ics("BEGIN:VEVENT\nSUMMARY:Sync\nDTSTART;TZID=\"(UTC+01:00) Amsterdam, Berlin\":20261103T143000\nEND:VEVENT", 0);
         assert_eq!(outlook[0].start, local_to_utc(2026, 11, 3, 14, 30, 0));
         // an all-day event stays all its day
         let day = Ev { title: "Holiday".into(), start: 0, all_day: true, join: String::new() };
@@ -160,10 +225,27 @@ mod tests {
 
     #[test]
     fn recurring_shows_its_first_date_and_a_bad_start_is_left_out() {
-        let ev = parse_ics("BEGIN:VEVENT\nSUMMARY:Weekly\nRRULE:FREQ=WEEKLY\nDTSTART:20260105T080000Z\nEND:VEVENT\nBEGIN:VEVENT\nSUMMARY:Broken\nDTSTART:soon\nEND:VEVENT\nBEGIN:VEVENT\nDTSTART:20260105T080000Z\nEND:VEVENT");
+        let ev = parse_ics("BEGIN:VEVENT\nSUMMARY:Weekly\nRRULE:FREQ=WEEKLY\nDTSTART:20260105T080000Z\nEND:VEVENT\nBEGIN:VEVENT\nSUMMARY:Broken\nDTSTART:soon\nEND:VEVENT\nBEGIN:VEVENT\nDTSTART:20260105T080000Z\nEND:VEVENT", 0);
         assert_eq!(ev.len(), 2);
         assert_eq!(pebble_core::time::iso(ev[0].start), "2026-01-05T08:00:00.000Z");
         assert_eq!(ev[1].title, "(no title)");
+    }
+
+    #[test]
+    fn a_repeating_meeting_shows_its_next_time() {
+        use crate::api::local_to_utc;
+        // first on Monday 5 Jan 2026 at 9:00; now is Wednesday 21 Jan at noon
+        let now = local_to_utc(2026, 1, 21, 12, 0, 0);
+        let next = |rule: &str, extra: &str| parse_ics(&format!("BEGIN:VEVENT\nSUMMARY:Stand-up\nDTSTART:20260105T090000\nRRULE:{rule}\n{extra}END:VEVENT"), now).first().map(|e| e.start);
+        let day = |m, d| Some(local_to_utc(2026, m, d, 9, 0, 0));
+        assert_eq!(next("FREQ=DAILY", ""), day(1, 22));
+        assert_eq!(next("FREQ=WEEKLY", ""), day(1, 26));
+        assert_eq!(next("FREQ=WEEKLY;BYDAY=MO,WE,FR", ""), day(1, 23));
+        assert_eq!(next("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO", ""), day(2, 2));
+        assert_eq!(next("FREQ=DAILY", "EXDATE:20260122T090000\n"), day(1, 23));
+        assert_eq!(next("FREQ=MONTHLY", ""), day(2, 5));
+        assert_eq!(next("FREQ=WEEKLY;COUNT=2", ""), None); // ended
+        assert_eq!(next("FREQ=DAILY;UNTIL=20260110T000000Z", ""), None);
     }
 
     #[test]
@@ -172,7 +254,7 @@ mod tests {
             "DESCRIPTION:Join: https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0?context=y\\nBye", "END:VEVENT",
             "BEGIN:VEVENT", "SUMMARY:Call", "DTSTART:20261103T100000Z", "LOCATION:https://us02web.zoom.us/j/123?pwd=abc", "END:VEVENT",
             "BEGIN:VEVENT", "SUMMARY:Lunch", "DTSTART:20261103T120000Z", "END:VEVENT"].join("\r\n");
-        let joins: Vec<String> = parse_ics(&ics).into_iter().map(|e| e.join).collect();
+        let joins: Vec<String> = parse_ics(&ics, 0).into_iter().map(|e| e.join).collect();
         assert_eq!(joins, ["https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0?context=y", "https://us02web.zoom.us/j/123?pwd=abc", ""]);
         assert_eq!(join_link("LOCATION:https://meet.google.com/abc-defg-hij"), "https://meet.google.com/abc-defg-hij");
         assert_eq!(join_link("URL:https://acme.webex.com/meet/sam"), "https://acme.webex.com/meet/sam");
