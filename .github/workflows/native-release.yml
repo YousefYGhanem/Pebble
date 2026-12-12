@@ -43,8 +43,10 @@ jobs:
         env:
           PEBBLE_NATIVE_SIGNING_KEY: ${{ secrets.PEBBLE_NATIVE_SIGNING_KEY }}
         run: |
-          cargo run --release -q -p pebble-sign -- sign "target/PebbleNative-Setup-$VERSION.exe"
-          cargo run --release -q -p pebble-sign -- verify "target/PebbleNative-Setup-$VERSION.exe" crates/pebble-update/update-key.pub
+          # .sig2 (version + hash) is what updates check; .sig is for copies from before 0.7.1. Both are checked with
+          # the public key before anything is uploaded, so a release never goes out that updates would refuse.
+          cargo run --release -q -p pebble-sign -- sign "target/PebbleNative-Setup-$VERSION.exe" "$VERSION"
+          cargo run --release -q -p pebble-sign -- verify "target/PebbleNative-Setup-$VERSION.exe" "$VERSION" crates/pebble-update/update-key.pub
       - name: Create the pre-release
         working-directory: .
         env:
@@ -54,4 +56,5 @@ jobs:
             --title "Pebble Native $VERSION (experimental)" \
             --notes-file "native-rs/release-notes/$VERSION.md" \
             "native-rs/target/PebbleNative-Setup-$VERSION.exe" \
-            "native-rs/target/PebbleNative-Setup-$VERSION.exe.sig"
+            "native-rs/target/PebbleNative-Setup-$VERSION.exe.sig" \
+            "native-rs/target/PebbleNative-Setup-$VERSION.exe.sig2"

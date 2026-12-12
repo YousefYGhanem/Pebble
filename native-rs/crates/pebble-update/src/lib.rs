@@ -1,10 +1,13 @@
 // Updates for Pebble Native: find a newer `native-v*` GitHub pre-release, download its installer, check the ed25519
 // signature, and run the installer once the app has quit.
 //
-// Signature format: `PebbleNative-Setup-<version>.exe.sig` holds the 64-byte ed25519 signature of the installer file,
-// as 128 hex characters (like the keys, so everything is plain text). The public key is compiled in from
+// Signature format: `PebbleNative-Setup-<version>.exe.sig2` holds the 64-byte ed25519 signature of `release_message`
+// (the product, the version and the installer's SHA-256), as 128 hex characters (like the keys, so everything is plain
+// text): an older signed installer can't pass for a newer release. The `.sig` next to it signs the bytes alone; it is
+// only for copies from before 0.7.1 and is no longer read here. The public key is compiled in from
 // `update-key.pub`, so updates are verified even before the installer is code-signed.
 use ed25519_dalek::{Signature, VerifyingKey};
+use sha2::{Digest, Sha256};
 use std::fmt;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -12,6 +15,13 @@ use std::path::{Path, PathBuf};
 const RELEASES_URL: &str = "https://api.github.com/repos/YousefYGhanem/Pebble/releases?per_page=30";
 const TAG_PREFIX: &str = "native-v";
 const PUBLIC_KEY: &str = include_str!("../update-key.pub");
+pub const PRODUCT: &str = "pebble-native";
+
+/// What a `.sig2` signs: never a valid installer (those start with "MZ"), so the two kinds of signature can't stand
+/// in for each other.
+pub fn release_message(product: &str, version: &str, installer: &[u8]) -> Vec<u8> {
+    format!("pebble-update\n{product}\n{version}\n{}", hex_encode(&Sha256::digest(installer))).into_bytes()
+}
 
 #[derive(Debug)]
 pub struct Error(String);
@@ -74,7 +84,7 @@ pub fn latest(current: &str) -> Result<Option<Release>> {
 }
 
 /// The pure half of `latest`: pick the highest `native-v` release above `current` from the API's JSON. Releases
-/// without both assets are skipped, so a half-uploaded release never offers a broken update.
+/// without both the installer and its `.sig2` are skipped, so a half-uploaded release never offers a broken update.
 pub fn parse_latest(json: &str, current: &str) -> Result<Option<Release>> {
     let current = semver::Version::parse(current).map_err(|e| Error(format!("bad current version {current}: {e}")))?;
     let releases: Vec<GhRelease> = serde_json::from_str(json).map_err(|e| Error(format!("bad releases JSON: {e}")))?;
@@ -87,7 +97,7 @@ pub fn parse_latest(json: &str, current: &str) -> Result<Option<Release>> {
         }
         let find = |name: &str| r.assets.iter().find(|a| a.name == name).map(|a| a.browser_download_url.clone());
         let installer = format!("PebbleNative-Setup-{tag}.exe");
-        let (Some(installer_url), Some(sig_url)) = (find(&installer), find(&format!("{installer}.sig"))) else {
+        let (Some(installer_url), Some(sig_url)) = (find(&installer), find(&format!("{installer}.sig2"))) else {
             continue;
         };
         let release = Release { version: tag.to_string(), notes: r.body.unwrap_or_default(), installer_url, sig_url };
@@ -121,12 +131,12 @@ fn download_with_key(release: &Release, dir: &Path, key: &VerifyingKey, progress
     // the installer is tens of MB at most; ureq's 10 MB default read limit doesn't apply to a streaming reader
     let reader = resp.body_mut().with_config().limit(u64::MAX).reader();
     let path = dir.join(format!("PebbleNative-Setup-{}.exe", release.version));
-    save_verified(reader, total, &path, &sig, key, progress)?;
+    save_verified(reader, total, &path, &release.version, &sig, key, progress)?;
     Ok(path)
 }
 
 /// Stream `reader` to `path`, verifying before it appears under its final name; a bad file is deleted.
-fn save_verified(mut reader: impl Read, total: Option<u64>, path: &Path, sig: &str, key: &VerifyingKey, mut progress: impl FnMut(u64, Option<u64>)) -> Result<()> {
+fn save_verified(mut reader: impl Read, total: Option<u64>, path: &Path, version: &str, sig: &str, key: &VerifyingKey, mut progress: impl FnMut(u64, Option<u64>)) -> Result<()> {
     let part = path.with_extension("exe.part");
     let result = (|| {
         let mut out = std::fs::File::create(&part)?;
@@ -141,7 +151,7 @@ fn save_verified(mut reader: impl Read, total: Option<u64>, path: &Path, sig: &s
             progress(done, total);
         }
         drop(out);
-        verify(&std::fs::read(&part)?, sig, key)?;
+        verify(&release_message(PRODUCT, version, &std::fs::read(&part)?), sig, key)?;
         std::fs::rename(&part, path)?;
         Ok(())
     })();
@@ -210,11 +220,12 @@ mod tests {
     #[test]
     fn picks_the_highest_native_release_above_current() {
         let r = parse_latest(FIXTURE, "0.1.0").unwrap().unwrap();
-        // 0.3.0-rc.1 < 0.3.0, the draft 0.9.0 and the Electron v0.5.3 are ignored, 0.4.0 has no .sig
+        // 0.3.0-rc.1 < 0.3.0, the draft 0.9.0 and the Electron v0.5.3 are ignored, 0.4.0 has no signature and 0.5.0
+        // only the old one
         assert_eq!(r.version, "0.3.0");
         assert_eq!(r.notes, "Third.");
         assert!(r.installer_url.ends_with("/PebbleNative-Setup-0.3.0.exe"));
-        assert!(r.sig_url.ends_with("/PebbleNative-Setup-0.3.0.exe.sig"));
+        assert!(r.sig_url.ends_with("/PebbleNative-Setup-0.3.0.exe.sig2"));
     }
 
     #[test]
@@ -272,9 +283,9 @@ mod tests {
         let dir = temp("good");
         let path = dir.join("PebbleNative-Setup-1.exe");
         let data = vec![5u8; 200_000];
-        let sig = hex_encode(&key().sign(&data).to_bytes());
+        let sig = hex_encode(&key().sign(&release_message(PRODUCT, "1.0.0", &data)).to_bytes());
         let mut last = (0, None);
-        save_verified(&data[..], Some(200_000), &path, &sig, &key().verifying_key(), |d, t| last = (d, t)).unwrap();
+        save_verified(&data[..], Some(200_000), &path, "1.0.0", &sig, &key().verifying_key(), |d, t| last = (d, t)).unwrap();
         assert_eq!(last, (200_000, Some(200_000)));
         assert_eq!(std::fs::read(&path).unwrap(), data);
         assert!(!path.with_extension("exe.part").exists());
@@ -285,9 +296,15 @@ mod tests {
     fn save_verified_deletes_a_bad_file() {
         let dir = temp("bad");
         let path = dir.join("PebbleNative-Setup-1.exe");
-        let sig = hex_encode(&key().sign(b"the real installer").to_bytes());
-        assert!(save_verified(&b"tampered"[..], None, &path, &sig, &key().verifying_key(), |_, _| {}).is_err());
+        let sig = hex_encode(&key().sign(&release_message(PRODUCT, "1.0.0", b"the real installer")).to_bytes());
+        assert!(save_verified(&b"tampered"[..], None, &path, "1.0.0", &sig, &key().verifying_key(), |_, _| {}).is_err());
         assert!(!path.exists() && !path.with_extension("exe.part").exists());
+        // the right installer, offered as another version (an old signed installer passed off as new): refused
+        assert!(save_verified(&b"the real installer"[..], None, &path, "2.0.0", &sig, &key().verifying_key(), |_, _| {}).is_err());
+        assert!(!path.exists());
+        // a signature over the bytes alone (the old .sig) doesn't pass either
+        let old = hex_encode(&key().sign(b"the real installer").to_bytes());
+        assert!(save_verified(&b"the real installer"[..], None, &path, "1.0.0", &old, &key().verifying_key(), |_, _| {}).is_err());
         std::fs::remove_dir_all(dir).ok();
     }
 
