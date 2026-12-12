@@ -10,7 +10,7 @@ module.exports = async pebble => {
 
   pebble.every('15m', async () => {
     const w = await pebble.fetchJSON(`https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}` +
-      `&current=temperature_2m,weather_code&minutely_15=precipitation&forecast_hours=2&temperature_unit=${f}&timezone=auto`)
+      `&current=temperature_2m,weather_code&minutely_15=precipitation&forecast_minutely_15=4&temperature_unit=${f}&timezone=auto`)
     const t = Math.round(w.current.temperature_2m), icon = ICON(w.current.weather_code)
     pebble.widget('now', { kind: 'chip', text: `${icon} ${t}°` })
     const rainSoon = (w.minutely_15?.precipitation ?? []).slice(0, 4).some(p => p >= 0.2)

@@ -55,6 +55,18 @@ test('a key press becomes an Electron shortcut', () => {
   expect(k(' ', 'Space', { metaKey: true })).toBe('Super+Space')
 })
 
+test('store: a change made while settings.json is broken keeps every other setting (and the broken file aside)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-broken-'))
+  const store = new Store(dir)
+  store.update({ theme: 'mist', general: { welcomed: true } })
+  fs.writeFileSync(store.file, fs.readFileSync(store.file, 'utf8').replace(/}\s*$/, ',}'))
+  store.load()
+  store.update({ features: { sound: false } })
+  const saved = JSON.parse(fs.readFileSync(store.file, 'utf8'))
+  expect(saved).toMatchObject({ theme: 'mist', general: { welcomed: true }, features: { sound: false } })
+  expect(fs.existsSync(store.file + '.broken')).toBe(true)
+})
+
 test("Pip's look: theme colours by default, an icon's, or your own (only real colours)", async () => {
   const { pipColors } = await import('../app/shared/pip')
   const tok = { pipBody: '#111111', pipVisor: '#222222' }

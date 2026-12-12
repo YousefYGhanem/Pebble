@@ -112,7 +112,13 @@ function run(a: Ask, cmd: string, args: string[], onLine: (l: string) => void, n
     p.stderr.setEncoding('utf8').on('data', (c: string) => { err = (err + c).slice(-2000) })
     p.on('error', reject)
     p.on('close', code => { if (buf.trim()) onLine(buf); code === 0 || a.signal.aborted ? resolve() : reject(new Error(err.trim().split('\n').pop() || `${cmd} stopped (${code})`)) })
-    a.signal.addEventListener('abort', () => p.kill())
+    // with shell:true p is cmd.exe and the CLI its child: end the whole tree, and stop waiting for its pipe to close
+    a.signal.addEventListener('abort', () => {
+      p.stdout.removeAllListeners('data')
+      if (p.pid) spawn('taskkill', ['/T', '/F', '/PID', String(p.pid)], { windowsHide: true }).on('error', () => p.kill())
+      else p.kill()
+      resolve()
+    })
     p.stdin.end(transcript(a, note))
   })
 }

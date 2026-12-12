@@ -35,6 +35,8 @@ export class Store extends EventEmitter {
   /** Windows is in dark mode (theme "auto" follows it: Default when dark, Mist when light); index.ts sets it */
   prefersDark = () => true
   private timer?: NodeJS.Timeout
+  /** the file's contents the last time it parsed and passed: update() builds on these when a hand edit broke the file */
+  private lastUser: unknown = {}
 
   constructor(dir: string) {
     super()
@@ -64,6 +66,7 @@ export class Store extends EventEmitter {
     const r = parseSettings(user)
     if (!r.ok) { log.warn('settings.json has problems, keeping the last good settings:', r.problems.join('; ')); return }
     this.settings = r.value
+    this.lastUser = user
     const themes = this.themes()
     const id = r.value.theme === 'auto' ? (this.prefersDark() ? 'default' : 'mist') : r.value.theme
     this.theme = themes[id] ?? BUILT_IN.default!
@@ -73,7 +76,15 @@ export class Store extends EventEmitter {
   /** Saves a partial change (only what differs from the defaults is kept on disk). */
   update(patch: unknown) {
     let user: unknown = {}
-    try { user = JSON.parse(fs.readFileSync(this.file, 'utf8')) } catch {}
+    try { user = JSON.parse(fs.readFileSync(this.file, 'utf8')) }
+    catch (err) {
+      // a broken hand edit: keep it aside and build on the last good settings, never on {} (that would save only the patch)
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        try { fs.copyFileSync(this.file, this.file + '.broken') } catch {}
+        log.warn('settings.json unreadable; saved it as settings.json.broken and kept the last good settings')
+        user = this.lastUser
+      }
+    }
     const next = merge(user, patch)
     const r = parseSettings(next)
     if (!r.ok) throw new Error(r.problems.join('; '))
