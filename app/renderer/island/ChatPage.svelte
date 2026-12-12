@@ -55,7 +55,7 @@
 
 <div class="page">
   <div class="page-head">
-    <span class="page-title">{t('i.page.chat')}</span>
+    <span class="page-title">{t('i.page.chat', { pip: name })}</span>
     <span class="muted who">{chat.provider}</span>
     {#if chat.messages.length}<button class="ghost" onclick={() => act({ do: 'chat.clear' })}><Icon name="trash" size={12} />{t('i.common.clear')}</button>{/if}
     <span class="page-time"></span><span class="pip-room"></span>

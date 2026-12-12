@@ -115,18 +115,21 @@ export class DropServer extends EventEmitter {
       try { fs.mkdirSync(this.downloads, { recursive: true }); target = uniquePath(this.downloads, safeName(url.searchParams.get('name') ?? 'file')) }
       catch (err) { log.warn('upload:', (err as Error).message); res.writeHead(507).end(); return }
       this.taken += size
+      // a failed or cancelled upload gives its room back (once, whichever way it failed)
+      let undone = false
+      const undo = () => { if (undone) return; undone = true; fs.rm(target, () => {}); this.taken -= size }
       const out = fs.createWriteStream(target)
       // the disk is full or Downloads can't be written: the phone hears so, and Pebble keeps running
       out.on('error', err => {
         log.warn('upload:', err.message)
-        req.destroy(); fs.rm(target, () => {}); this.taken -= size
+        req.destroy(); undo()
         if (!res.headersSent) res.writeHead(507).end()
       })
       let got = 0
       req.on('data', c => { got += c.length; if (got > MAX_UPLOAD) req.destroy() })
       req.pipe(out)
       out.on('finish', () => {
-        if (got !== size) { fs.rm(target, () => {}); this.taken -= size; res.writeHead(400).end(); return }
+        if (got !== size) { undo(); res.writeHead(400).end(); return }
         // Mark of the Web: a program sent from the phone gets Windows' "are you sure" before it runs
         try { fs.writeFileSync(`${target}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n') } catch { /* not NTFS */ }
         this.state!.received++
@@ -134,7 +137,8 @@ export class DropServer extends EventEmitter {
         this.emit('change')
         res.writeHead(200).end('ok')
       })
-      req.on('error', () => { out.destroy(); fs.rm(target, () => {}); this.taken -= size })
+      req.on('error', () => { out.destroy(); undo() })
+      req.on('close', () => { if (!req.complete) { out.destroy(); undo() } }) // the phone gave up mid-way
       return
     }
     res.writeHead(404).end()

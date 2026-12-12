@@ -166,7 +166,7 @@
       <div class="brand">Pebble <span class="muted">{v.version}</span></div>
       <input class="search" type="search" bind:this={searchBox} bind:value={query} placeholder={t('search.placeholder')} aria-label={t('search.placeholder')} />
       {#each TABS as id}
-        <button class:active={tab === id && !query} aria-current={tab === id ? 'page' : undefined} onclick={() => { query = ''; tab = id }}>{t(`tab.${id}`)}</button>
+        <button class:active={tab === id && !query} aria-current={tab === id ? 'page' : undefined} onclick={() => { query = ''; tab = id }}>{t(`tab.${id}`, { pip })}</button>
       {/each}
     </nav>
 
@@ -177,7 +177,7 @@
         <h1>{t('search.results', { q: query.trim() })}</h1>
         <section>
           {#each results as r (r.tab + r.label)}
-            <button class="result" onclick={() => go(r)}><span>{r.label}<small>{t(`tab.${r.tab}`)}{#if r.hint} · {r.hint}{/if}</small></span><span class="chev" aria-hidden="true">›</span></button>
+            <button class="result" onclick={() => go(r)}><span>{r.label}<small>{t(`tab.${r.tab}`, { pip })}{#if r.hint} · {r.hint}{/if}</small></span><span class="chev" aria-hidden="true">›</span></button>
           {:else}
             <div class="row"><span class="muted">{t('search.none')}</span></div>
           {/each}
@@ -274,7 +274,7 @@
         <h2>{t('island.pages')} <span class="muted">· {t('island.pagesHint')}</span></h2>
         <section>
           {#each ['chat', 'music', 'files', 'clipboard', 'notes', 'focus', 'widgets'] as const as id}
-            <label class="row"><span>{t(`i.page.${id}`)}</span>
+            <label class="row"><span>{t(`i.page.${id}`, { pip })}</span>
               <input type="checkbox" class="switch" checked={!s.island.hiddenPages.includes(id)}
                 onchange={() => set('island.hiddenPages', s.island.hiddenPages.includes(id) ? s.island.hiddenPages.filter(x => x !== id) : [...s.island.hiddenPages, id])} /></label>
           {/each}
@@ -344,9 +344,9 @@
 
       {:else if tab === 'pip'}
         <h1>{pip} <span class="muted">· {t('pip.done', { count: v.pip.done })}</span></h1>
-        <h2>{t('pipLook.title', { name: pip })} <span class="muted">· {t('pipLook.hint')}</span></h2>
+        <h2>{t('pipLook.title', { pip })} <span class="muted">· {t('pipLook.hint')}</span></h2>
         <section>
-          <div class="icons" role="radiogroup" aria-label={t('pipLook.title', { name: pip })}>
+          <div class="icons" role="radiogroup" aria-label={t('pipLook.title', { pip })}>
             {#each PIP_LOOKS as id}
               <button class="icon" class:on={s.pip.look === id} role="radio" aria-checked={s.pip.look === id} onclick={() => set('pip.look', id)}>
                 <canvas width="112" height="96" style:width="56px" style:height="48px" use:paintPip={{ ...s.pip, look: id, tok: v.theme.tokens }}></canvas>
@@ -360,7 +360,7 @@
               <input type="color" value={s.pip.visor} onchange={e => set('pip.visor', text(e))} /></label>
           {/if}
         </section>
-        <h2>{t('pip.about', { name: pip })}</h2>
+        <h2>{t('pip.about', { pip })}</h2>
         <section>
           <label class="row"><span>{t('pip.name')}<small>{t('pip.nameHint')}</small></span>
             <input type="text" maxlength="24" value={s.pip.name} onchange={e => set('pip.name', text(e).trim() || 'Pip')} /></label>
@@ -401,7 +401,7 @@
       {:else if tab === 'chat'}
         {@const p = PROVIDERS.find(x => x.id === s.chat.provider)!}
         {@const models = v.chatModels?.provider === s.chat.provider ? v.chatModels : undefined}
-        <h1>{t('tab.chat')}</h1>
+        <h1>{t('tab.chat', { pip })}</h1>
         <section>
           <label class="row"><span>{t('chat.who')}<small>{s.chat.provider === 'free' ? t('chat.freeHint') : t('chat.whoHint')}</small></span>
             <select value={s.chat.provider} onchange={e => set('chat', { provider: text(e), model: '' })}>

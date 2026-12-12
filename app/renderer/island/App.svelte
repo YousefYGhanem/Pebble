@@ -19,7 +19,7 @@
   import Wave from './Wave.svelte'
   import { fly } from 'svelte/transition'
   import { emitPeak } from './peak'
-  import { PAGES, albumColor, clock, hhmm, type Page } from './pages'
+  import { PAGES, albumColor, clock, detailText, hhmm, type Page } from './pages'
   import { BATTERY_LOW, focusLeft, lyricIndex, positionNow, type Action, type ExtrasState } from '../../shared/extras'
   import type { Widget } from '../../shared/connectors'
   import type { ChatState } from '../../shared/chat'
@@ -203,7 +203,7 @@
         cheer('done')
         if (x.startedAt && Date.now() - x.startedAt > 120_000) celebrate() // a long task
       }
-      if (x.ask && before !== 'question') { alerted = t('i.sr.asks', { project: x.project, text: x.ask.kind === 'permission' ? x.ask.summary : x.detail }); kick(); say('question') }
+      if (x.ask && before !== 'question') { alerted = t('i.sr.asks', { project: x.project, text: x.ask.kind === 'permission' ? x.ask.summary : detailText(x.detail) }); kick(); say('question') }
       if (x.status === 'error' && before && before !== 'error') said = t('i.sr.stopped', { project: x.project })
     }
     lastStatus = Object.fromEntries(list.map(x => [x.id, x.status]))
@@ -730,7 +730,7 @@
       {:else if mode === 'medium' && top}
         <div class="line" style:height="{view.settings.island.height}px">
           <StatusMark status={top.status} />
-          <span class="title">{top.project} · {top.detail || t(`i.status.${top.status}`)}</span>
+          <span class="title">{top.project} · {detailText(top.detail) || t(`i.status.${top.status}`)}</span>
           {#if shown.length > 1}<span class="count">+{shown.length - 1}</span>{/if}
         </div>
       {:else if mode === 'ask' && asking?.ask}
@@ -764,7 +764,7 @@
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="pages" onclick={e => e.stopPropagation()}>
           <!-- the page tabs on top, where the pointer comes in; the page you are on shows its name -->
-          <PageNav bind:page hidden={view.settings.island.hiddenPages} badges={{ agents: shown.some(x => x.ask || x.status === 'error') }} />
+          <PageNav bind:page name={view.settings.pip.name} hidden={view.settings.island.hiddenPages} badges={{ agents: shown.some(x => x.ask || x.status === 'error') }} />
           {#key page}
             <div in:fly={{ x: reduced ? 0 : 24 * pageDir, duration: reduced ? 0 : 240, opacity: 0.15 }}>
               {#if page === 'agents'}

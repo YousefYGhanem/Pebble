@@ -226,7 +226,12 @@ export class ConnectorHost extends EventEmitter {
   private onMessage(id: string, m: ToMain) {
     const name = this.found.get(id)?.manifest.name ?? id
     switch (m.type) {
-      case 'ready': this.restarts.set(id, 0); log.info(`${name} started`); return
+      case 'ready': {
+        // the crash count starts over only once it has stayed up a minute: one that crashes right after starting stops
+        const child = this.running.get(id)
+        setTimeout(() => { if (this.running.get(id) === child) this.restarts.set(id, 0) }, 60_000).unref()
+        log.info(`${name} started`); return
+      }
       case 'widget': this.widgets.set(`${id}/${m.widget.id}`, { ...m.widget, plugin: id, at: Date.now() }); this.emit('change'); return
       case 'remove': this.widgets.delete(`${id}/${m.id}`); this.emit('change'); return
       case 'notify': this.emit('notify', { title: m.title, body: m.body, link: m.link }); return

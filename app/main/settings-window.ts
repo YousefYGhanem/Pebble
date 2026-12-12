@@ -18,7 +18,7 @@ export interface SettingsDeps {
   findCity(name: string): Promise<string | undefined>
   /** your own colours (themes/custom.json); the problem in words when refused */
   editTheme(tokens: Record<string, string | number>): string | undefined
-  toggleAgent(id: string): void
+  toggleAgent(id: string): string | undefined
   toggleTerminal(id: string): void
   toggleConnector(id: string): Promise<void>
   setConnector(id: string, key: string, value: unknown): Promise<void>
@@ -119,7 +119,7 @@ export class SettingsWindow {
       switch (a.do) {
         case 'update': this.error = this.d.update(a.patch); break
         case 'theme.edit': this.error = this.d.editTheme(a.tokens); break
-        case 'agent': this.d.toggleAgent(a.id); break
+        case 'agent': this.error = this.d.toggleAgent(a.id); break
         case 'terminal': this.d.toggleTerminal(a.id); break
         case 'connector': await this.d.toggleConnector(a.id); break
         case 'connector.set': await this.d.setConnector(a.id, a.key, a.value); if (this.pick?.id === a.id && this.pick.key === a.key) this.pick = undefined; break

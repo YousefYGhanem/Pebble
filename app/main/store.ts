@@ -89,9 +89,13 @@ export class Store extends EventEmitter {
     const r = parseSettings(next)
     if (!r.ok) throw new Error(r.problems.join('; '))
     writeJsonAtomic(this.file, next)
+    try { this.wrote = fs.readFileSync(this.file, 'utf8') } catch {}
     this.load()
     this.emit('change')
   }
+
+  /** settings.json as update() last wrote it: the watcher skips that change (it was already applied). */
+  private wrote = ''
 
   /**
    * Your own colours (Settings → Look): themes/custom.json, started from the theme in use, and selected.
@@ -108,7 +112,11 @@ export class Store extends EventEmitter {
   /** Watches settings.json and the themes folder (Windows fires several events per save: settle for 150 ms). */
   watch() {
     const reload = () => { clearTimeout(this.timer); this.timer = setTimeout(() => { this.load(); this.emit('change') }, 150) }
-    fs.watch(path.dirname(this.file), (_e, name) => { if (name === 'settings.json') reload() })
+    fs.watch(path.dirname(this.file), (_e, name) => {
+      if (name !== 'settings.json') return
+      try { if (fs.readFileSync(this.file, 'utf8') === this.wrote) return } catch {}
+      reload()
+    })
     fs.watch(this.themesDir, reload)
   }
 }

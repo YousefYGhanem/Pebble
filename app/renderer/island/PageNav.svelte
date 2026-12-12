@@ -4,7 +4,8 @@
   import Icon from './Icon.svelte'
   import { PAGES, type Page } from './pages'
   import { t } from '../i18n.svelte'
-  let { page = $bindable(), badges = {}, hidden = [] }: { page: Page; badges?: Partial<Record<Page, boolean>>; hidden?: string[] } = $props()
+  let { page = $bindable(), badges = {}, hidden = [], name = 'Pip' }: { page: Page; badges?: Partial<Record<Page, boolean>>; hidden?: string[]; name?: string } = $props()
+  const label = (id: Page) => t(`i.page.${id}`, { pip: name })
   // the pages you keep (Settings → Island → Pages); the one you are on always shows
   const pages = $derived(PAGES.filter(p => !hidden.includes(p.id) || p.id === page))
 
@@ -25,9 +26,9 @@
   {#each pages as p (p.id)}
     <!-- three groups (Hick, Gestalt proximity): you and the agents · what you play and keep · your own things -->
     <button role="tab" aria-selected={p.id === page} tabindex={p.id === page ? 0 : -1} class:group={p.id === 'music' || p.id === 'notes'}
-      aria-label={badges[p.id] ? `${t(`i.page.${p.id}`)} · ${t('i.page.attention')}` : t(`i.page.${p.id}`)} title={t(`i.page.${p.id}`)} class:on={p.id === page} onclick={e => { e.stopPropagation(); page = p.id }}>
+      aria-label={badges[p.id] ? `${label(p.id)} · ${t('i.page.attention')}` : label(p.id)} title={label(p.id)} class:on={p.id === page} onclick={e => { e.stopPropagation(); page = p.id }}>
       <Icon name={p.icon} size={15} />
-      {#if p.id === page}<span>{t(`i.page.${p.id}`)}</span>{/if}
+      {#if p.id === page}<span>{label(p.id)}</span>{/if}
       {#if badges[p.id]}<i class="badge"></i>{/if}
     </button>
   {/each}

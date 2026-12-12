@@ -360,14 +360,22 @@ function connected(a: Adapter) {
   try { return a.installed() } catch (err) { log.error(a.name, err); return false }
 }
 
-function setConnected(a: Adapter, on: boolean) {
+/** Connects or disconnects an agent; a config file that can't be read or written comes back as the message to show. */
+/** Terminals added earlier, rewritten when their block is out of date (Pebble moved, or 'Notify after' changed). */
+function refreshTerminals() {
+  const docs = documents(), hook = { nativeExe: hookExe(), minSeconds: store.settings.terminals.minSeconds }
+  for (const sh of terminals.shells(docs)) try { if (terminals.refresh(sh, hook, docs)) log.info(`terminal ${sh}: brought up to date`) } catch (err) { log.warn(`terminal ${sh}:`, (err as Error).message) }
+}
+
+function setConnected(a: Adapter, on: boolean): string | undefined {
   try {
     if (!on) a.remove()
     else if (a.install() === false) log.info(`${a.name}: you set this up yourself, Pebble leaves it alone`)
     log.info(`${a.name} ${on ? 'connected' : 'disconnected'}`)
-  } catch (err) { log.error(`${a.name}:`, err) }
+  } catch (err) { log.error(`${a.name}:`, err); return `${a.name}: ${(err as Error).message}` }
   save({ agents: { [a.id]: { enabled: on } } }) // remembered: an agent you switched off stays off
   refreshTray()
+  return undefined
 }
 
 function setTerminal(sh: terminals.Shell, on: boolean) {
@@ -490,7 +498,7 @@ const settingsWin = new SettingsWindow({
     save({ prayer: { city: c.city, lat: c.lat, lng: c.lng } })
   },
   editTheme: tokens => { try { store.editTheme(tokens) } catch (err) { return (err as Error).message } },
-  toggleAgent: id => { const a = agents().find(x => x.id === id); if (a) setConnected(a, !connected(a)) },
+  toggleAgent: id => { const a = agents().find(x => x.id === id); return a && setConnected(a, !connected(a)) },
   toggleTerminal: id => { const sh = terminals.shells(documents()).find(x => x === id); if (sh) setTerminal(sh, !terminals.installed(sh, documents())) },
   toggleConnector: id => connectors.setEnabled(id, !connectors.list().find(c => c.id === id)?.enabled),
   setConnector: (id, key, value) => connectors.setSetting(id, key, value),
@@ -878,8 +886,7 @@ app.whenReady().then(async () => {
   // connect every agent found on this PC that you have not switched off (and bring older installs up to date)
   for (const a of agents()) if (store.settings.agents[a.id].enabled && a.available() && !connected(a)) setConnected(a, true)
   // terminals added earlier run the helper from where Pebble is now (it may have moved, or the Store copy changed version)
-  const docs = documents(), hook = { nativeExe: hookExe(), minSeconds: store.settings.terminals.minSeconds }
-  for (const sh of terminals.shells(docs)) try { if (terminals.refresh(sh, hook, docs)) log.info(`terminal ${sh}: brought up to date`) } catch (err) { log.warn(`terminal ${sh}:`, (err as Error).message) }
+  refreshTerminals()
   // the Store keeps one helper copy per version: older ones go once the terminals point at this one
   if (process.windowsStore) try {
     const dir = path.join(userData, 'native')
@@ -1051,9 +1058,13 @@ app.whenReady().then(async () => {
     updateVisibility()
     applyRest()
   })
+  let voice = store.settings.chat.voice, minSeconds = store.settings.terminals.minSeconds
   store.on('change', () => {
     applySettings(); refreshTray(); schedulePrayer(); applyScreen(); push()
-    if (store.settings.chat.voice === 'natural' && (voices.state === 'missing' || voices.state === 'failed')) void voices.install() // you chose them: they download
+    if (store.settings.terminals.minSeconds !== minSeconds) { minSeconds = store.settings.terminals.minSeconds; refreshTerminals() }
+    // you just chose them: they download (a failed download is retried when you choose them again, not at every change)
+    if (store.settings.chat.voice !== voice && store.settings.chat.voice === 'natural' && (voices.state === 'missing' || voices.state === 'failed')) void voices.install()
+    voice = store.settings.chat.voice
   })
   updater.on('change', (s: { state: string; version?: string }) => {
     refreshTray()

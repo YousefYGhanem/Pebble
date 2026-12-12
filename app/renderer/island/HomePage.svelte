@@ -5,7 +5,7 @@
   import { BATTERY_LOW, focusLeft, nextDue, todayProgress } from '../../shared/extras'
   import type { Session } from '../../shared/state'
   import Icon from './Icon.svelte'
-  import { clock, hhmm, type Page } from './pages'
+  import { clock, detailText, hhmm, type Page } from './pages'
   import type { Widget } from '../../shared/connectors'
   import WidgetCard from './WidgetCard.svelte'
   import { locale, t } from '../i18n.svelte'
@@ -49,7 +49,7 @@
   <div class="tiles">
     <button class="tile" onclick={() => go('agents')}>
       <span class="label"><Icon name="agents" size={13} />{t('i.page.agents')}</span>
-      {#if busy.length}<span class="value">{t('i.home.working', { n: busy.length })}</span><span class="muted line">{busy[0]!.project} · {busy[0]!.detail}</span>
+      {#if busy.length}<span class="value">{t('i.home.working', { n: busy.length })}</span><span class="muted line">{busy[0]!.project} · {detailText(busy[0]!.detail)}</span>
       {:else if sessions.length}<span class="value">{t('i.home.allDone')}</span><span class="muted line">{sessions[0]!.project}</span>
       {:else}<span class="value muted">{t('i.home.quiet')}</span>{/if}
     </button>
