@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant as Clock};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub enum Ev {
     /// the conversation moved on (a chunk, an answer, an error)
@@ -53,6 +54,9 @@ pub struct Talk {
     fetching: bool,
     /// the newest translation asked for, and its result once back
     translating: Arc<std::sync::Mutex<String>>,
+    /// ends the Translate or Fix in Word question still running (a newer one, or closing the panel)
+    translate_stop: Arc<AtomicBool>,
+    word_stop: Arc<AtomicBool>,
     translated: Option<(String, Result<String, String>)>,
     /// "Copied" shows until then
     copied: Option<Clock>,
@@ -69,7 +73,7 @@ impl Talk {
             ai: Arc::new(Ai::new(dir)),
             voices: Arc::new(Voices::new(&dir.join("voices"), || {})),
             windows: None, speaking: None, set_box: None, hid: false, typed: String::new(), clip: None, rates: None, fetching: false,
-            translating: Default::default(), translated: None, copied: None, picking: None, look_hwnd: 0, word: None,
+            translating: Default::default(), translate_stop: Default::default(), word_stop: Default::default(), translated: None, copied: None, picking: None, look_hwnd: 0, word: None,
         }
     }
 }
@@ -150,14 +154,18 @@ impl App {
             }
             Do::WordCheck => {
                 self.talk.word = Some(Word { busy: true, ..Word::default() });
+                self.talk.word_stop.store(true, Ordering::Relaxed);
+                let stop = Arc::new(AtomicBool::new(false));
+                self.talk.word_stop = stop.clone();
                 let (hwnd, ai, s) = (self.talk.look_hwnd, self.talk.ai.clone(), self.store.settings.chat.clone());
                 let _ = std::thread::Builder::new().name("word".into()).spawn(move || {
-                    let tell = |e| post(Msg::Talk(Ev::Word(e)));
+                    // a check that was ended (closed, or checked again) tells nothing: the panel is someone else's now
+                    let tell = |e| if !stop.load(Ordering::Relaxed) { post(Msg::Talk(Ev::Word(e))) };
                     match pebble_win::word::read(hwnd) {
                         Err(e) => tell(WordEv::Failed(e)),
                         Ok(d) => {
                             tell(WordEv::Read(d.name));
-                            tell(match pebble_ai::word::fixes_for(&ai, &s, &d.text) { Ok(f) => WordEv::Fixes(f), Err(e) => WordEv::Failed(e.to_string()) });
+                            tell(match pebble_ai::word::fixes_for(&ai, &s, &d.text, &stop) { Ok(f) => WordEv::Fixes(f), Err(e) => WordEv::Failed(e.to_string()) });
                         }
                     }
                 });
@@ -173,7 +181,7 @@ impl App {
                     post(Msg::Talk(Ev::Word(e)));
                 });
             },
-            Do::WordClose => self.talk.word = None,
+            Do::WordClose => { self.talk.word_stop.store(true, Ordering::Relaxed); self.talk.word = None }
             Do::ChatDictate => { if let Err(e) = pebble_win::dictate::dictate() { warn!("dictate", "{e}"); } }
             Do::ChatSignIn => {
                 // its own sign-in, in a console window you can see (it opens the browser to log in)
@@ -335,6 +343,9 @@ impl App {
                 let key = translate_key(&text, &to);
                 if self.talk.translated.as_ref().is_some_and(|(k, _)| *k == key) { return }
                 *self.talk.translating.lock().unwrap_or_else(|e| e.into_inner()) = key.clone();
+                self.talk.translate_stop.store(true, Ordering::Relaxed);
+                let stop = Arc::new(AtomicBool::new(false));
+                self.talk.translate_stop = stop.clone();
                 let (ai, s, latest) = (self.talk.ai.clone(), self.store.settings.chat.clone(), self.talk.translating.clone());
                 let lang = pebble_quick::LANG_NAMES.iter().find(|(c, _)| *c == to).map_or(to.as_str(), |(_, n)| n).to_string();
                 let _ = std::thread::Builder::new().name("translate".into()).spawn(move || {
@@ -342,7 +353,7 @@ impl App {
                     std::thread::sleep(Duration::from_millis(500));
                     if *latest.lock().unwrap_or_else(|e| e.into_inner()) != key { return }
                     let system = format!("Translate the user's text into {lang}. Reply with the translation only: no quotes, notes or explanations.");
-                    let r = ai.complete(&s, &system, &text).map(|t| t.trim().to_string()).map_err(|e| e.to_string());
+                    let r = ai.complete(&s, &system, &text, &stop).map(|t| t.trim().to_string()).map_err(|e| e.to_string());
                     post(Msg::Talk(Ev::Translated(key, r)));
                 });
             }

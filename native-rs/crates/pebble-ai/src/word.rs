@@ -64,9 +64,9 @@ pub fn read_answer(answer: &str, text: &str) -> Result<Vec<Fix>, String> {
 }
 
 /// Asks the chosen provider for fixes of `text` (cut at `MAX_TEXT`). Blocking.
-pub fn fixes_for(chat: &Chat, s: &settings::Chat, text: &str) -> Result<Vec<Fix>, AiError> {
+pub fn fixes_for(chat: &Chat, s: &settings::Chat, text: &str, stop: &std::sync::atomic::AtomicBool) -> Result<Vec<Fix>, AiError> {
     let text = limit(text);
-    read_answer(&chat.complete(s, FIX_PROMPT, text)?, text).map_err(AiError::Provider)
+    read_answer(&chat.complete(s, FIX_PROMPT, text, stop)?, text).map_err(AiError::Provider)
 }
 
 #[cfg(test)]
@@ -131,7 +131,7 @@ mod tests {
             on("[{\"find\":\"aa\",\"replace\":\"bb\",\"why\":\"w\"}]");
             Ok(())
         }));
-        let f = fixes_for(&chat, &settings::Chat { provider: "free".into(), model: String::new(), read_aloud: false, voice: String::new() }, &"aa".repeat(MAX_TEXT)).unwrap();
+        let f = fixes_for(&chat, &settings::Chat { provider: "free".into(), model: String::new(), read_aloud: false, voice: String::new() }, &"aa".repeat(MAX_TEXT), &Default::default()).unwrap();
         assert_eq!(f.len(), 1);
     }
 }

@@ -135,16 +135,32 @@ pub(crate) fn openai_compatible(a: &Ask, base: &str, vision: bool, on_text: &mut
     // the free service, busy or limited: say so plainly, with the way out
     let s = res.status().as_u16();
     if base == FREE_URL && (s == 402 || s == 429 || s >= 500) { return Err(AiError::Provider(FREE_BUSY.into())) }
-    sse(res, a.stop, |e| { if let Some(t) = e["choices"][0]["delta"]["content"].as_str() { on_text(t) } Ok(()) })
+    sse(res, a.stop, |e| { let t = openai_event(&e)?; if !t.is_empty() { on_text(&t) } Ok(()) })
+}
+
+/// An error sent inside a 200 stream (rate limits, quotas: the free AI, DeepSeek, OpenRouter), as the error it is.
+fn openai_event(e: &Value) -> Result<String, AiError> {
+    if !e["error"].is_null() {
+        return Err(AiError::Provider(e["error"]["message"].as_str().or(e["error"].as_str()).map_or_else(|| e["error"].to_string(), str::to_string)))
+    }
+    Ok(e["choices"][0]["delta"]["content"].as_str().unwrap_or("").to_string())
+}
+
+/// Gemini's text in one event; a blocked question or answer is an error, not silence.
+fn gemini_event(e: &Value) -> Result<String, AiError> {
+    if let Some(m) = e["error"]["message"].as_str() { return Err(AiError::Provider(m.into())) }
+    if let Some(r) = e["promptFeedback"]["blockReason"].as_str() { return Err(AiError::Provider(format!("Gemini would not answer this ({r})."))) }
+    let c = &e["candidates"][0];
+    if let Some(r) = c["finishReason"].as_str().filter(|r| ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION"].contains(r)) {
+        return Err(AiError::Provider(format!("Gemini stopped its answer ({r}).")))
+    }
+    Ok(c["content"]["parts"].as_array().into_iter().flatten().filter_map(|p| p["text"].as_str()).collect())
 }
 
 pub(crate) fn gemini(a: &Ask, base: &str, on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
     let model: String = a.model.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
     let res = post(&format!("{base}/v1beta/models/{model}:streamGenerateContent?alt=sse"), &[("x-goog-api-key", a.key.unwrap_or(""))], &gemini_body(a)?)?;
-    sse(res, a.stop, |e| {
-        for p in e["candidates"][0]["content"]["parts"].as_array().into_iter().flatten() { if let Some(t) = p["text"].as_str() { on_text(t) } }
-        Ok(())
-    })
+    sse(res, a.stop, |e| { let t = gemini_event(&e)?; if !t.is_empty() { on_text(&t) } Ok(()) })
 }
 
 /// The model name goes on a command line: only what Settings allows.
@@ -232,6 +248,16 @@ fn codex_cli(a: &Ask, on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[test]
+    fn an_error_or_a_block_inside_a_200_stream_is_an_error() {
+        use serde_json::json;
+        assert_eq!(super::openai_event(&json!({ "choices": [{ "delta": { "content": "Hi" } }] })).unwrap(), "Hi");
+        assert!(super::openai_event(&json!({ "error": { "message": "Rate limit reached" } })).unwrap_err().to_string().contains("Rate limit reached"));
+        assert_eq!(super::gemini_event(&json!({ "candidates": [{ "content": { "parts": [{ "text": "a" }, { "text": "b" }] } }] })).unwrap(), "ab");
+        assert!(super::gemini_event(&json!({ "promptFeedback": { "blockReason": "SAFETY" } })).unwrap_err().to_string().contains("would not answer this (SAFETY)"));
+        assert!(super::gemini_event(&json!({ "candidates": [{ "finishReason": "PROHIBITED_CONTENT" }] })).is_err());
+    }
+
     #[test]
     fn a_cli_that_is_not_installed_says_so() {
         assert_eq!(super::cli_error("codex", Some(1), "'codex' is not recognized as an internal or external command,\r\noperable program or batch file."), "The codex command was not found: install it, or pick another provider.");
