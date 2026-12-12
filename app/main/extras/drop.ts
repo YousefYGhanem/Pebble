@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import QRCode from 'qrcode'
 import type { Drop, ShelfFile } from '../../shared/extras'
@@ -15,6 +15,8 @@ const MAX_SESSION = 4 * 1024 ** 3
 const LIFETIME = 60 * 60 * 1000
 /** the same port every time (easy to type, and to allow in a firewall); another one if it is taken */
 const PORT = 47902
+/** a shelf file's link: by its path, so a file added meanwhile doesn't turn an open page's links into other files */
+const fileId = (p: string) => createHash('sha1').update(p).digest('hex').slice(0, 16)
 
 /** This PC's address on the local network (Wi-Fi or cable), or null. */
 export function lanAddress(nets = os.networkInterfaces()): string | null {
@@ -98,24 +100,31 @@ export class DropServer extends EventEmitter {
 
     if (req.method === 'GET' && !what) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(this.page()); return }
     if (req.method === 'GET' && what === 'file') {
-      const f = this.shelf()[Number(arg)]
+      const f = this.shelf().find(x => fileId(x.path) === arg)
       if (!f || !fs.existsSync(f.path)) { res.writeHead(404).end(); return }
       res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': fs.statSync(f.path).size, 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}` })
-      fs.createReadStream(f.path).pipe(res)
+      fs.createReadStream(f.path).on('error', () => res.destroy()).pipe(res)
       return
     }
     if (req.method === 'PUT' && what === 'upload') {
       const size = Number(req.headers['content-length'] ?? 0)
       if (!size || size > MAX_UPLOAD || this.taken + size > MAX_SESSION) { res.writeHead(413).end(); return }
+      let target: string
+      try { fs.mkdirSync(this.downloads, { recursive: true }); target = uniquePath(this.downloads, safeName(url.searchParams.get('name') ?? 'file')) }
+      catch (err) { log.warn('upload:', (err as Error).message); res.writeHead(507).end(); return }
       this.taken += size
-      fs.mkdirSync(this.downloads, { recursive: true })
-      const target = uniquePath(this.downloads, safeName(url.searchParams.get('name') ?? 'file'))
       const out = fs.createWriteStream(target)
+      // the disk is full or Downloads can't be written: the phone hears so, and Pebble keeps running
+      out.on('error', err => {
+        log.warn('upload:', err.message)
+        req.destroy(); fs.rm(target, () => {}); this.taken -= size
+        if (!res.headersSent) res.writeHead(507).end()
+      })
       let got = 0
       req.on('data', c => { got += c.length; if (got > MAX_UPLOAD) req.destroy() })
       req.pipe(out)
       out.on('finish', () => {
-        if (got !== size) { fs.rm(target, () => {}); res.writeHead(400).end(); return }
+        if (got !== size) { fs.rm(target, () => {}); this.taken -= size; res.writeHead(400).end(); return }
         // Mark of the Web: a program sent from the phone gets Windows' "are you sure" before it runs
         try { fs.writeFileSync(`${target}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n') } catch { /* not NTFS */ }
         this.state!.received++
@@ -123,7 +132,7 @@ export class DropServer extends EventEmitter {
         this.emit('change')
         res.writeHead(200).end('ok')
       })
-      req.on('error', () => { out.destroy(); fs.rm(target, () => {}) })
+      req.on('error', () => { out.destroy(); fs.rm(target, () => {}); this.taken -= size })
       return
     }
     res.writeHead(404).end()
@@ -132,7 +141,7 @@ export class DropServer extends EventEmitter {
   /** The phone's page: plain HTML, no outside scripts or fonts. */
   private page(): string {
     const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
-    const files = this.shelf().map((f, i) => `<a class="f" href="${this.key}/file/${i}" download="${esc(f.name)}">${esc(f.name)}<small>${(f.size / 1048576).toFixed(1)} MB</small></a>`).join('')
+    const files = this.shelf().map(f => `<a class="f" href="${this.key}/file/${fileId(f.path)}" download="${esc(f.name)}">${esc(f.name)}<small>${(f.size / 1048576).toFixed(1)} MB</small></a>`).join('')
     return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pebble</title>
 <style>body{margin:0;font:16px system-ui,sans-serif;background:#0d0d12;color:#f3f3f6;padding:20px}h1{font-size:20px}a.f{display:flex;justify-content:space-between;gap:12px;padding:14px;margin:8px 0;border-radius:14px;background:#1d1d26;color:inherit;text-decoration:none;word-break:break-all}small{color:#8b8b98;white-space:nowrap}label{display:block;margin-top:24px;padding:18px;border-radius:14px;background:#7c5cff;text-align:center;font-weight:600}input{display:none}#s{color:#8b8b98;margin-top:12px}</style></head>
 <body><h1>Pebble</h1>${files || '<p style="color:#8b8b98">Nothing on the shelf yet.</p>'}

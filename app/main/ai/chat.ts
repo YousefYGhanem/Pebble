@@ -38,6 +38,14 @@ export class Chat extends EventEmitter {
     this.sandbox = path.join(dataDir, 'chat')
     fs.mkdirSync(this.sandbox, { recursive: true })
     try { this.keys = JSON.parse(fs.readFileSync(this.keysFile, 'utf8')) } catch {}
+    this.sweep() // a fresh start is a fresh conversation: last time's screenshots go
+  }
+
+  /** Deletes the screenshots no message (or the next one) holds: they live only as long as the conversation. */
+  private sweep() {
+    const kept = new Set([this.look?.image, ...this.messages.map(m => m.look?.image)])
+    try { for (const f of fs.readdirSync(this.sandbox)) if (/^look-\d+\.png$/.test(f) && !kept.has(f)) fs.rmSync(path.join(this.sandbox, f), { force: true }) }
+    catch (err) { log.warn('screenshots not removed:', (err as Error).message) }
   }
 
   hasKey = (p: string) => !!this.keys[p]
@@ -65,6 +73,7 @@ export class Chat extends EventEmitter {
     this.look = undefined
     const answer: ChatMessage = { role: 'assistant', text: '', at: Date.now() }
     this.messages = this.messages.slice(-40)
+    this.sweep() // the trimmed messages' screenshots
     const history = [...this.messages]
     this.messages.push(answer)
     this.busy = true
@@ -93,7 +102,7 @@ export class Chat extends EventEmitter {
   }
 
   /** Shows Pip a window: it goes with your next message. image: a PNG file name in the chat folder. */
-  attach(look: Look | undefined) { this.look = look; this.windows = undefined; this.emit('change') }
+  attach(look: Look | undefined) { this.look = look; this.windows = undefined; this.sweep(); this.emit('change') }
 
   pick(windows: Chat['windows']) { this.windows = windows; this.emit('change') }
 
@@ -128,8 +137,7 @@ export class Chat extends EventEmitter {
     this.messages = []
     this.look = undefined
     this.error = undefined
-    // the screenshots go with the conversation
-    for (const f of fs.readdirSync(this.sandbox)) if (/^look-\d+\.png$/.test(f)) fs.rmSync(path.join(this.sandbox, f), { force: true })
+    this.sweep() // the screenshots go with the conversation
     this.emit('change')
   }
 }

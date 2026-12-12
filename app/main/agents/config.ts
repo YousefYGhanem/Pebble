@@ -41,17 +41,28 @@ export const fwd = (p: string) => p.replace(/\\/g, '/') // works in Git Bash, cm
 // found, updated and removed again without touching anything else. '#' starts a comment in all of them.
 const START = '# >>> pebble >>>', END = '# <<< pebble <<<'
 
+/** A file you own as text: '' when it's missing; throws for one that isn't UTF-8 (a UTF-16 PowerShell profile, an ANSI file), which must never be rewritten. */
+function readOwn(file: string): string {
+  let bytes: Buffer
+  try { bytes = fs.readFileSync(file) }
+  catch (err) { if ((err as NodeJS.ErrnoException).code === 'ENOENT') return ''; throw err }
+  const utf16 = bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff))
+  try { if (utf16) throw new Error('UTF-16'); return new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
+  catch { throw new Error(`Cannot read ${file}: it isn't saved as UTF-8 (save it as UTF-8 and try again)`) }
+}
+
 export function readBlock(file: string): string | null {
   let text: string
-  try { text = fs.readFileSync(file, 'utf8') } catch { return null }
+  try { text = readOwn(file) } catch { return null }
   const a = text.indexOf(START), b = text.indexOf(END)
   return a >= 0 && b > a ? text.slice(a, b + END.length) : null
 }
 
 /** Puts `body` between the markers (replacing an older block), or removes the block when body is null. */
 export function setBlock(file: string, body: string | null, note: string) {
-  let text = ''
-  try { text = fs.readFileSync(file, 'utf8') } catch {}
+  let text: string
+  try { text = readOwn(file) }
+  catch (err) { if (body === null) return; throw err } // nothing of ours can be in a file we can't read
   const eol = text.includes('\r\n') ? '\r\n' : '\n'
   const a = text.indexOf(START), b = text.indexOf(END)
   if (a >= 0 && b > a) text = text.slice(0, a).replace(/(\r?\n)+$/, '') + text.slice(b + END.length).replace(/^\r?\n/, eol)
@@ -71,7 +82,10 @@ type Groups = Record<string, { hooks?: Hook[]; [k: string]: unknown }[]>
 export function stripGroups(hooks: Groups | undefined, ours: (h: Hook) => boolean): Groups | undefined {
   if (!hooks) return undefined
   for (const event of Object.keys(hooks)) {
-    const groups = hooks[event]!.map(g => ({ ...g, hooks: (g.hooks ?? []).filter(h => !ours(h)) })).filter(g => g.hooks.length)
+    // only event lists of groups are hooks: anything else (Gemini's `disabled` list, an `enabled` flag) stays as it is
+    if (!Array.isArray(hooks[event])) continue
+    const groups = hooks[event]!.map(g => g && typeof g === 'object' && Array.isArray(g.hooks) ? { ...g, hooks: g.hooks.filter(h => !ours(h)) } : g)
+      .filter(g => !(g && typeof g === 'object' && Array.isArray(g.hooks)) || g.hooks!.length)
     if (groups.length) hooks[event] = groups
     else delete hooks[event]
   }

@@ -122,6 +122,11 @@ const store = new Store(userData)
 // theme "auto": Windows' light or dark mode, also when it changes
 store.prefersDark = () => nativeTheme.shouldUseDarkColors
 store.load()
+/** A change from a click (tray, shortcut, island): settings.json that fails its checks can't take it, so say so instead of throwing. */
+function save(patch: unknown) {
+  try { store.update(patch) }
+  catch (err) { log.warn('setting not saved:', (err as Error).message); toast(tr('m.settingsBroken'), (err as Error).message, undefined, undefined, { settings: 'advanced' }) }
+}
 // 0.5.0: the chat's default became the free AI. Someone who already used Pebble keeps Claude Code (the old default),
 // so nothing they type starts going to a new service without them choosing it.
 try {
@@ -359,7 +364,7 @@ function setConnected(a: Adapter, on: boolean) {
     else if (a.install() === false) log.info(`${a.name}: you set this up yourself, Pebble leaves it alone`)
     log.info(`${a.name} ${on ? 'connected' : 'disconnected'}`)
   } catch (err) { log.error(`${a.name}:`, err) }
-  store.update({ agents: { [a.id]: { enabled: on } } }) // remembered: an agent you switched off stays off
+  save({ agents: { [a.id]: { enabled: on } } }) // remembered: an agent you switched off stays off
   refreshTray()
 }
 
@@ -398,7 +403,7 @@ function applySettings() {
   bindShortcut('tuck', s.general.tuckShortcut, toggleTuck)
   bindShortcut('buddy', s.general.buddyShortcut, () => void buddy())
   bindShortcut('voice', s.general.voiceShortcut, () => showPage('chat', true))
-  bindShortcut('strip', s.general.stripShortcut, () => store.update({ island: { gameStrip: !store.settings.island.gameStrip } })) // the game strip on or off
+  bindShortcut('strip', s.general.stripShortcut, () => save({ island: { gameStrip: !store.settings.island.gameStrip } })) // the game strip on or off
   bindShortcut('quick', s.general.quickShortcut, () => showPage('chat')) // Pip's page, ready to type
   bindShortcut('mic', s.general.micShortcut, toggleMic)
   // answer an agent from anywhere, without the mouse
@@ -480,7 +485,7 @@ const settingsWin = new SettingsWindow({
   findCity: async name => {
     const c = await findCity(name, store.settings.general.language).catch(() => null)
     if (!c) return tr('prayer.notFound', { name })
-    store.update({ prayer: { city: c.city, lat: c.lat, lng: c.lng } })
+    save({ prayer: { city: c.city, lat: c.lat, lng: c.lng } })
   },
   editTheme: tokens => { try { store.editTheme(tokens) } catch (err) { return (err as Error).message } },
   toggleAgent: id => { const a = agents().find(x => x.id === id); if (a) setConnected(a, !connected(a)) },
@@ -518,8 +523,8 @@ function refreshTray() {
     toggleIsland, toggleTuck, openSettings: () => settingsWin.open(), reportProblem: () => settingsWin.open(false, 'report'), t: tr, tucked,
     update: u.state === 'ready' ? { version: u.version, install: () => updater.install() } : undefined,
     switches: [
-      { label: tr('m.tray.notifications'), checked: f.toasts, click: () => store.update({ features: { toasts: !f.toasts } }) },
-      { label: tr('m.tray.sounds'), checked: f.sound, click: () => store.update({ features: { sound: !f.sound } }) }
+      { label: tr('m.tray.notifications'), checked: f.toasts, click: () => save({ features: { toasts: !f.toasts } }) },
+      { label: tr('m.tray.sounds'), checked: f.sound, click: () => save({ features: { sound: !f.sound } }) }
     ]
   }, iconFile(`${store.settings.general.icon}-tray.ico`))
   updateTrayStatus()
@@ -691,8 +696,8 @@ ipcMain.on(CH.act, (e, a: unknown) => {
   if (a.do === 'wellness') { wellnessAnswerHandler(a.what, a.done); return }
   if (a.do === 'mic.toggle') { toggleMic(); return }
   if (a.do === 'power') { native.request('power.set', { mode: a.mode }).then(() => extras.readPower()).catch(err => log.warn('power:', err.message)); return }
-  if (a.do === 'focus.sound') { store.update({ music: { focusSound: a.sound } }); return }
-  if (a.do === 'tip.seen') { const seen = store.settings.general.tipsSeen; if (!seen.includes(a.id)) store.update({ general: { tipsSeen: [...seen, a.id] } }); return }
+  if (a.do === 'focus.sound') { save({ music: { focusSound: a.sound } }); return }
+  if (a.do === 'tip.seen') { const seen = store.settings.general.tipsSeen; if (!seen.includes(a.id)) save({ general: { tipsSeen: [...seen, a.id] } }); return }
   if (a.do === 'chat.send') { void chat.send(a.text); return }
   if (a.do === 'chat.stop') { chat.stop(); return }
   if (a.do === 'chat.clear') { chat.clear(); return }

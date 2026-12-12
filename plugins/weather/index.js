@@ -1,14 +1,17 @@
-// Weather from Open-Meteo: the city's coordinates once, then the weather every 15 minutes.
+// Weather from Open-Meteo: the city's coordinates once (in the first run that works), then the weather every 15 minutes.
 const ICON = code => code === 0 ? '☀️' : code <= 3 ? '⛅' : code <= 48 ? '🌫️' : code <= 67 ? '🌧️' : code <= 77 ? '❄️' : code <= 82 ? '🌦️' : '⛈️'
 
 module.exports = async pebble => {
   const { city, unit, rainAlert } = pebble.settings
-  const geo = await pebble.fetchJSON(`https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(city)}`)
-  const place = geo.results && geo.results[0]
-  if (!place) throw new Error(`Open-Meteo does not know the city "${city}"`)
   const f = unit === 'fahrenheit' ? 'fahrenheit' : 'celsius'
+  let place // looked up in the first run that has a network, so starting offline is one failed run, not a dead connector
 
   pebble.every('15m', async () => {
+    if (!place) {
+      const geo = await pebble.fetchJSON(`https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(city)}`)
+      place = geo.results && geo.results[0]
+      if (!place) throw new Error(`Open-Meteo does not know the city "${city}"`)
+    }
     const w = await pebble.fetchJSON(`https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}` +
       `&current=temperature_2m,weather_code&minutely_15=precipitation&forecast_minutely_15=4&temperature_unit=${f}&timezone=auto`)
     const t = Math.round(w.current.temperature_2m), icon = ICON(w.current.weather_code)

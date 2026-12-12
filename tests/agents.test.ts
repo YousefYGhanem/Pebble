@@ -9,7 +9,7 @@ import * as cursor from '../app/main/agents/cursor'
 import * as opencode from '../app/main/agents/opencode'
 import * as aider from '../app/main/agents/aider'
 import * as terminals from '../app/main/agents/terminals'
-import { readBlock, setBlock } from '../app/main/agents/config'
+import { readBlock, setBlock, stripGroups } from '../app/main/agents/config'
 import { apply, providerOf } from '../app/shared/state'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-agents-'))
@@ -110,6 +110,21 @@ describe('installers keep your own config exactly', () => {
     expect(text.includes('\r\ntwo\r\n')).toBe(true)
     setBlock(file, null, 'n')
     expect(fs.readFileSync(file, 'utf8')).toBe('Set-Alias ll ls\r\n')
+  })
+
+  test('a file that is not UTF-8 (a UTF-16 profile, ANSI accents) is never rewritten', () => {
+    for (const bytes of [Buffer.from('\ufeffSet-Alias ll ls', 'utf16le'), Buffer.from([0x23, 0x20, 0x63, 0x61, 0x66, 0xe9, 0x0a])]) {
+      const file = path.join(tmp(), 'profile.ps1')
+      fs.writeFileSync(file, bytes)
+      expect(() => setBlock(file, 'one', 'n')).toThrow(/UTF-8/)
+      setBlock(file, null, 'n')
+      expect(fs.readFileSync(file).equals(bytes)).toBe(true)
+    }
+  })
+
+  test("Gemini's hooks.disabled list and enabled flag survive removing Pebble's hooks", () => {
+    const hooks = { disabled: ['x'], enabled: true, Stop: [{ hooks: [{ command: 'pebble' }, { command: 'mine' }] }] } as never
+    expect(stripGroups(hooks, h => h.command === 'pebble')).toEqual({ disabled: ['x'], enabled: true, Stop: [{ hooks: [{ command: 'mine' }] }] })
   })
 })
 

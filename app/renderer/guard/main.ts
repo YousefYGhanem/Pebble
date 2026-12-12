@@ -2,10 +2,15 @@
 // middle, blinking. After one breath the two choices appear: go back (the window is minimised) or open it anyway.
 import { drawPip } from '../island/pip'
 import theme from '../../../themes/default.json'
+import { translate, WORDS } from '../../shared/i18n'
 
 declare global { interface Window { guard: { choose(c: 'back' | 'anyway'): void } } }
 
-const site = decodeURIComponent(location.hash.slice(1)) || 'this'
+const [rawSite = '', lang = 'en'] = location.hash.slice(1).split('&')
+const site = decodeURIComponent(rawSite) || 'this'
+const tr = (key: string, vars?: Record<string, string>) => translate(lang, key, vars)
+document.documentElement.lang = lang
+document.documentElement.dir = WORDS[lang]?.['language.dir'] ?? 'ltr'
 const tok = theme.tokens as unknown as Record<string, string>
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -31,26 +36,26 @@ document.body.innerHTML = `
 <div class="dim">
   <div class="box">
     <div class="ring"><canvas width="160" height="160" style="width:80px;height:80px"></canvas></div>
-    <h1>A breath first.</h1>
-    <div class="hint" id="hint">Breathe in…</div>
+    <h1>${tr('guard.title')}</h1>
+    <div class="hint" id="hint">${tr('guard.in')}</div>
     <div class="choices" id="choices">
-      <button class="likely" id="back">Go back</button>
+      <button class="likely" id="back">${tr('guard.back')}</button>
       <button id="anyway"></button>
     </div>
   </div>
 </div>`
 
 const anyway = document.getElementById('anyway')!
-anyway.textContent = `Open ${site} anyway`
+anyway.textContent = tr('guard.anyway', { site })
 document.getElementById('back')!.onclick = () => window.guard.choose('back')
 anyway.onclick = () => window.guard.choose('anyway')
 addEventListener('keydown', e => { if (e.key === 'Escape') window.guard.choose('back') })
 
 const hint = document.getElementById('hint')!
 const start = performance.now()
-setTimeout(() => (hint.textContent = 'and out…'), reduced ? 0 : 4000)
+setTimeout(() => (hint.textContent = tr('guard.out')), reduced ? 0 : 4000)
 setTimeout(() => {
-  hint.textContent = `You opened ${site}. Still want to?`
+  hint.textContent = tr('guard.still', { site })
   document.getElementById('choices')!.classList.add('on')
   ;(document.getElementById('back') as HTMLButtonElement).focus()
 }, reduced ? 0 : 8000)

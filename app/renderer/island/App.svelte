@@ -270,8 +270,8 @@
   const act = (a: Action) => { if (!scene) window.pebble.act(a) }
   window.pebble.onExpand(id => { tucked = false; open = true; if (id) { selected = id; queueMicrotask(() => (page = 'agents')) } })
   // a shortcut opened a page (voice: start listening in the chat's message box)
-  let listen = $state(0)
-  window.pebble.onPage((p, l) => { tucked = false; open = true; queueMicrotask(() => (page = p as Page)); if (l) listen++ })
+  let listen = $state(false)
+  window.pebble.onPage((p, l) => { tucked = false; open = true; queueMicrotask(() => (page = p as Page)); if (l) listen = true })
   let voice: HTMLAudioElement | undefined
   window.pebble.onWorry(() => { worriedAt = Date.now(); kick(); say('question'); later(4100) })
   window.pebble.onPlay(url => { voice?.pause(); voice = url ? new Audio(url) : undefined; void voice?.play() })
@@ -774,7 +774,7 @@
               {:else if page === 'clipboard' && extras}<ClipboardPage {extras} {now} {act} enabled={view.settings.clipboard.enabled} />
               {:else if page === 'notes' && extras}<NotesPage notes={extras.notes} todos={extras.todos} {now} {act} />
               {:else if page === 'focus' && extras}<FocusPage focus={extras.focus} done={extras.focusDone} sound={view.settings.music.focusSound} {now} {act} />
-              {:else if page === 'chat' && (sceneChat ?? view.chat)}<ChatPage chat={(sceneChat ?? view.chat)!} {act} {listen} name={view.settings.pip.name} {extras} quick={view.settings.quick} />
+              {:else if page === 'chat' && (sceneChat ?? view.chat)}<ChatPage chat={(sceneChat ?? view.chat)!} {act} {listen} heard={() => (listen = false)} name={view.settings.pip.name} {extras} quick={view.settings.quick} />
               {:else if page === 'widgets'}<WidgetsPage {widgets} connectors={view.connectors} {now} {act} />
               {/if}
             </div>

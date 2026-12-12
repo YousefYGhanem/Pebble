@@ -11,8 +11,8 @@
   import Instant from './Instant.svelte'
   import { t } from '../i18n.svelte'
 
-  let { chat, act, listen = 0, name = 'Pip', extras, quick }: {
-    chat: ChatState; act: (a: Action) => void; listen?: number; name?: string; extras?: ExtrasState | null; quick: Settings['quick']
+  let { chat, act, listen = false, heard = () => {}, name = 'Pip', extras, quick }: {
+    chat: ChatState; act: (a: Action) => void; listen?: boolean; heard?: () => void; name?: string; extras?: ExtrasState | null; quick: Settings['quick']
   } = $props()
   let instant = $state<Instant>()
   const EXAMPLES = ['15% of 80', 'how much is 100 dollars in euros', 'what time is it in Tokyo', 'translate good morning to French', 'set a timer for 10 minutes', '#53e4ff']
@@ -24,8 +24,8 @@
 
   // keep the newest words in view while the answer grows
   $effect(() => { void chat.messages.at(-1)?.text; list?.scrollTo({ top: list.scrollHeight }) })
-  // the voice shortcut: type here by voice
-  $effect(() => { if (listen && box) dictate() })
+  // the voice shortcut: type here by voice (once: opening the page later doesn't start it again)
+  $effect(() => { if (listen && box) { heard(); dictate() } })
 
   // the page opened (also by its shortcut): ready to type
   $effect(() => { box?.focus() })

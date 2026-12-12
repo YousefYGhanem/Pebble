@@ -103,7 +103,10 @@ describe.skipIf(!lanAddress())('phone drop server', () => {
       const page = await (await fetch(base)).text()
       expect(page).toContain('report.txt')
       expect(drop.state!.connected).toBe(true)
-      expect(await (await fetch(`${base}/file/0`)).text()).toBe('hello phone')
+      // links name the file, not its place on the shelf (a file added meanwhile must not change what a link gets)
+      const link = page.match(/href="[^"]*\/file\/([0-9a-f]+)"/)![1]
+      expect(await (await fetch(`${base}/file/${link}`)).text()).toBe('hello phone')
+      expect((await fetch(`${base}/file/0`)).status).toBe(404)
       const received = new Promise<string[]>(r => drop.once('received', r))
       expect((await fetch(`${base}/upload?name=${encodeURIComponent('../photo.jpg')}`, { method: 'PUT', body: 'jpegbytes' })).status).toBe(200)
       const [saved] = await received
