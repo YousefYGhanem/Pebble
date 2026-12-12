@@ -24,7 +24,7 @@ pub struct Page {
     pub usage: bool,
     /// how far the long card (an answer, a plan) is scrolled
     pub scroll: f32,
-    scroll_max: f32,
+    pub(crate) scroll_max: f32,
 }
 
 impl Page {

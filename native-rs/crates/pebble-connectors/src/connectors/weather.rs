@@ -59,7 +59,7 @@ impl Connector for Weather {
     fn run(&mut self, cx: &mut Cx) -> Result<(), String> {
         let place = self.place(cx)?;
         let unit = if cx.str("unit") == "fahrenheit" { "fahrenheit" } else { "celsius" };
-        let w = cx.json(&format!("https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}&current=temperature_2m,weather_code&minutely_15=precipitation&forecast_hours=2&temperature_unit={unit}&timezone=auto", place.lat, place.lon), &[])?;
+        let w = cx.json(&format!("https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}&current=temperature_2m,weather_code&minutely_15=precipitation&forecast_minutely_15=4&temperature_unit={unit}&timezone=auto", place.lat, place.lon), &[])?;
         let (t, code, rain) = read_forecast(&w).ok_or("Open-Meteo sent no temperature")?;
         let ic = icon(code);
         cx.show("now", Widget { value: Some(format!("{t}°")), ..widget(Kind::Chip, "", format!("{ic} {t}°"), ic, Tone::Plain) });
@@ -80,7 +80,7 @@ mod tests {
 
     const GEO: &str = r#"{"results":[{"name":"Amsterdam","latitude":52.37,"longitude":4.89}]}"#;
     fn forecast(rain: f64) -> String { format!(r#"{{"current":{{"temperature_2m":7.5,"weather_code":61}},"minutely_15":{{"precipitation":[0,{rain},0,0,1]}}}}"#) }
-    const FORECAST_URL: &str = "https://api.open-meteo.com/v1/forecast?latitude=52.37&longitude=4.89&current=temperature_2m,weather_code&minutely_15=precipitation&forecast_hours=2&temperature_unit=celsius&timezone=auto";
+    const FORECAST_URL: &str = "https://api.open-meteo.com/v1/forecast?latitude=52.37&longitude=4.89&current=temperature_2m,weather_code&minutely_15=precipitation&forecast_minutely_15=4&temperature_unit=celsius&timezone=auto";
 
     #[test]
     #[ignore = "network"]

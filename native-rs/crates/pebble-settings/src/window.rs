@@ -441,7 +441,7 @@ impl Inner {
                 if let (Some(f), Some((x, y))) = (self.st.fields.get_mut(&id), at) { f.click_at(&self.gfx, x, y, false); }
                 self.t0 = Instant::now();
             }
-            On::Select(id) => self.st.select = if self.st.select.as_deref() == Some(&id) { None } else { Some(id) },
+            On::Select(id) => { self.st.select = if self.st.select.as_deref() == Some(&id) { None } else { Some(id) }; self.st.list_scroll = None; }
             On::Record(name) => self.st.recording = if self.st.recording.as_deref() == Some(&name) { None } else { Some(name) },
             On::Slider(id) => {
                 let v = at.and_then(|(x, _)| self.slider_value(&id, x, h.frame));
@@ -601,6 +601,20 @@ impl Inner {
                         return true;
                     }
             }
+            VK_UP | VK_DOWN if self.st.select.is_some() => {
+                // the open list: the next or previous choice, scrolling a row at its edge
+                let items: Vec<u64> = self.hits.iter().filter(|h| h.role == Role::ListItem).map(Hit::id).collect();
+                let at = self.focus.and_then(|f| items.iter().position(|&i| i == f));
+                let down = vk == VK_DOWN.0;
+                match at {
+                    None => self.focus = if down { items.first() } else { items.last() }.copied(),
+                    Some(i) if down && i + 1 < items.len() => self.focus = Some(items[i + 1]),
+                    Some(i) if !down && i > 0 => self.focus = Some(items[i - 1]),
+                    _ => self.st.list_scroll = self.st.list_scroll.map(|s| s + if down { 30.0 } else { -30.0 }),
+                }
+                self.redraw();
+                return true;
+            }
             VK_NEXT => { let (_, h) = self.client(); self.scroll_by(h * 0.8); return true }
             VK_PRIOR => { let (_, h) = self.client(); self.scroll_by(-h * 0.8); return true }
             VK_HOME => { self.scroll_by(-1e6); return true }
@@ -693,7 +707,12 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             }
             LRESULT(0)
         }
-        WM_MOUSEWHEEL => { let d = (wp.0 >> 16) as i16 as f32 / 120.0; i.scroll_by(-d * 56.0); LRESULT(0) }
+        WM_MOUSEWHEEL => {
+            let d = (wp.0 >> 16) as i16 as f32 / 120.0;
+            // an open list of choices scrolls itself (drawing clamps it); the page scrolls otherwise
+            if i.st.select.is_some() { i.st.list_scroll = Some(i.st.list_scroll.unwrap_or(0.0) - d * 60.0); i.redraw(); } else { i.scroll_by(-d * 56.0); }
+            LRESULT(0)
+        }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             i.keys = true;
             if i.key(wp.0 as u16, msg, wp, lp) { LRESULT(0) } else { drop(i); unsafe { DefWindowProcW(hwnd, msg, wp, lp) } }

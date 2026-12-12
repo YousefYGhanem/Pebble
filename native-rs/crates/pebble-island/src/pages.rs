@@ -30,6 +30,34 @@ pub struct Ctx<'a> {
     pub t: f32,
     pub reduced: bool,
     pub chat: &'a crate::chat::Chat,
+    /// the page's scroll (the wheel moves it): the day pages' long lists use it
+    pub page: &'a mut crate::agents::Page,
+}
+
+/// A list that scrolls in a fixed height (wheel, thin bar), as the agents' questions do. Call `list_begin`, draw the
+/// rows from `top - scroll` and hand where they ended to `list_end`; it returns the height shown.
+fn list_begin(ui: &mut Ui, x: f32, top: f32, w: f32, h: f32) -> usize {
+    ui.c.push_clip(x - 6.0, top, w + 12.0, h);
+    ui.hits.len()
+}
+#[allow(clippy::too_many_arguments)]
+fn list_end(ui: &mut Ui, page: &mut crate::agents::Page, drawn: Result<f32>, x: f32, top: f32, w: f32, h: f32, first_hit: usize) -> Result<f32> {
+    ui.c.pop_clip(); // before any error leaves: the clip must be popped in the same frame
+    let content = drawn? + page.scroll - top;
+    page.scroll_max = (content - h).max(0.0);
+    page.scroll = page.scroll.min(page.scroll_max);
+    let shown = content.min(h);
+    // what scrolled out of the area can't be clicked or tabbed to
+    let mut i = first_hit;
+    while i < ui.hits.len() {
+        let f = ui.hits[i].frame;
+        if f.y + f.h / 2.0 < top || f.y + f.h / 2.0 > top + shown { ui.hits.remove(i); } else { i += 1; }
+    }
+    if page.scroll_max > 0.0 {
+        let bar = shown * shown / content;
+        ui.rect(x + w + 2.0, top + (shown - bar) * (page.scroll / page.scroll_max), 3.0, bar, 1.5, ui.pal.s3)?;
+    }
+    Ok(shown)
 }
 
 /// The pages in the row: all but the hidden ones (Home and Agents always stay), and the current one.
@@ -445,8 +473,12 @@ fn files(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     }
     let (fw, fh, gap) = (112.0, 104.0, 8.0);
     let per_row = ((w + gap) / (fw + gap)).floor().max(1.0) as usize;
-    for (i, f) in d.shelf.iter().take(per_row * 2).enumerate() {
-        let (fx, fy) = (x + (i % per_row) as f32 * (fw + gap), cy + (i / per_row) as f32 * (fh + gap));
+    // two rows show; more scroll
+    let (top, scroll) = (cy, cx.page.scroll);
+    let first = list_begin(ui, x, top, w, 2.0 * (fh + gap));
+    let drawn = (|| -> Result<f32> {
+    for (i, f) in d.shelf.iter().enumerate() {
+        let (fx, fy) = (x + (i % per_row) as f32 * (fw + gap), top - scroll + (i / per_row) as f32 * (fh + gap));
         let frame = Frame { x: fx, y: fy, w: fw, h: fh };
         let hover = ui.hovered(frame);
         ui.rect(fx, fy, fw, fh, 14.0, if hover { pal.s2 } else { pal.s1 })?;
@@ -469,8 +501,9 @@ fn files(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
             ui.icon_button("close", &t("i.files.remove", &[]), fx + fw - 28.0, fy + 4.0, 24.0, Style::Normal, Action::Do(Do::ShelfRemove(f.path.clone())))?;
         }
     }
-    let rows = d.shelf.len().min(per_row * 2).div_ceil(per_row);
-    cy += rows as f32 * (fh + gap);
+    Ok(top - scroll + d.shelf.len().div_ceil(per_row) as f32 * (fh + gap))
+    })();
+    cy += list_end(ui, cx.page, drawn, x, top, w, 2.0 * (fh + gap), first)?;
     Ok(cy - y + 4.0)
 }
 
@@ -547,7 +580,7 @@ fn clipboard(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
         let sw: f32 = items.iter().map(|(l, _, _)| ui.layout(l, &pal.font(0.86), 200.0).map_or(60.0, |t| t.width + 20.0)).sum::<f32>() + 4.0;
         ui.segmented(x + w - PIP_ROOM - sw, y, &items)?;
     }
-    let mut cy = y + 38.0;
+    let cy = y + 38.0;
     if !d.clipboard_on {
         let h = empty(ui, "clipboard", &t("i.clip.off", &[]), x, cy, w)?;
         let label = t("i.chat.openSettings", &[]);
@@ -558,8 +591,12 @@ fn clipboard(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     if d.clips.is_empty() { return Ok(cy - y + empty(ui, "clipboard", &t("i.clip.empty", &[]), x, cy, w)?) }
     let kind = cx.views.clip_kind;
     let shown = d.clips.iter().filter(|c| kind == 0 || (kind == 2) == c.text.is_none());
-    // shortcut: the newest seven fit; no scrolling list yet
-    for c in shown.take(7) {
+    // about seven show; more scroll
+    let (top, scroll) = (cy, cx.page.scroll);
+    let first = list_begin(ui, x, top, w, 280.0);
+    let drawn = (|| -> Result<f32> {
+    let mut cy = top - scroll;
+    for c in shown {
         let rh = if c.thumb.is_some() { 44.0 } else { 34.0 };
         let f = Frame { x, y: cy, w: w - 64.0, h: rh };
         ui.rect(x, cy, w, rh, 10.0, if ui.hovered(f) { pal.s2 } else { pal.s1 })?;
@@ -578,6 +615,9 @@ fn clipboard(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
         ui.icon_button("close", &t("i.clip.remove", &[]), x + w - 30.0, cy + (rh - 26.0) / 2.0, 26.0, Style::Ghost, Action::Do(Do::ClipRemove(c.id)))?;
         cy += rh + 4.0;
     }
+    Ok(cy)
+    })();
+    let cy = top + list_end(ui, cx.page, drawn, x, top, w, 280.0, first)?;
     Ok(cy - y + 4.0)
 }
 
@@ -601,8 +641,11 @@ fn notes(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     if d.notes.is_empty() { return Ok(cy - y + empty(ui, "notes", &t("i.notes.none", &[]), x, cy, w)?) }
     // the list on the left, the note on the right
     let (lw, h) = (190.0, 230.0);
-    let mut ly = cy;
-    for n in d.notes.iter().take(6) {
+    let scroll = cx.page.scroll;
+    let first = list_begin(ui, x, cy, lw, h);
+    let drawn = (|| -> Result<f32> {
+    let mut ly = cy - scroll;
+    for n in d.notes.iter() {
         let on = Some(&n.id) == current.as_ref();
         let f = Frame { x, y: ly, w: lw, h: 36.0 };
         if on || ui.hovered(f) { ui.rect(x, ly, lw, 36.0, 10.0, if on { pal.s2 } else { pal.s1 })?; }
@@ -613,6 +656,9 @@ fn notes(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
         ui.toggled(on);
         ly += 38.0;
     }
+    Ok(ly)
+    })();
+    let ly = cy + list_end(ui, cx.page, drawn, x, cy, lw, h, first)?;
     if let Some(id) = current {
         // the editor holds this note; a different note replaces its text
         if cx.views.editing.as_deref() != Some(id.as_str()) {
@@ -641,7 +687,12 @@ fn tasks(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     ui.icon_button("plus", &t("i.todo.add", &[]), x + w - bw, y, bw, Style::Likely, Action::View(View::Minutes(-1)))?;
     let mut cy = y + 42.0;
     if d.tasks.is_empty() { return Ok(cy + empty(ui, "check", &t("i.todo.none", &[]), x, cy, w)?) }
-    for task in d.tasks.iter().take(7) {
+    // seven show; more scroll
+    let (top, scroll) = (cy, cx.page.scroll);
+    let first = list_begin(ui, x, top, w, 7.0 * 32.0);
+    let drawn = (|| -> Result<f32> {
+    let mut cy = top - scroll;
+    for task in d.tasks.iter() {
         ui.checkbox(x + 4.0, cy + 4.0, task.done, &task.text, Action::Do(Do::TaskToggle(task.id.clone())))?;
         if let Some(due) = task.due.filter(|_| !task.done) {
             let mut when = pebble_core::time::clock_time(due);
@@ -652,6 +703,9 @@ fn tasks(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
         ui.icon_button("close", &t("i.common.delete", &[]), x + w - 28.0, cy + 2.0, 26.0, Style::Ghost, Action::Do(Do::TaskRemove(task.id.clone())))?;
         cy += 32.0;
     }
+    Ok(cy)
+    })();
+    cy = top + list_end(ui, cx.page, drawn, x, top, w, 7.0 * 32.0, first)?;
     Ok(cy + 4.0)
 }
 

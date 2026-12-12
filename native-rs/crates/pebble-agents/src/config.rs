@@ -77,7 +77,13 @@ pub fn read_block(file: &Path) -> Option<String> {
 
 /// Puts `body` between the markers (replacing an older block), or removes the block when body is None.
 pub fn set_block(file: &Path, body: Option<&str>, note: &str) -> Result<(), String> {
-    let mut text = fs::read_to_string(file).unwrap_or_default();
+    // only a missing file is empty: one we can't read as UTF-8 (a UTF-16 or ANSI profile) would be written over
+    let mut text = match fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) if body.is_none() => return Ok(()), // nothing of ours can be in a file we can't read
+        Err(e) => return Err(format!("Can't read {} ({e}); save it as UTF-8 and try again", file.display())),
+    };
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     if let Some((a, b)) = block_range(&text) {
         let after = &text[b..];
@@ -162,6 +168,17 @@ mod tests {
         assert!(text.contains("\r\ntwo\r\n"));
         set_block(&file, None, "n").unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "Set-Alias ll ls\r\n");
+    }
+
+    #[test]
+    fn a_file_that_is_not_utf8_is_never_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("profile.ps1");
+        let utf16 = b"\xff\xfeS\0e\0t\0-\0A\0l\0i\0a\0s\0 \0l\0l\0 \0l\0s\0".to_vec();
+        fs::write(&file, &utf16).unwrap();
+        assert!(set_block(&file, Some("one"), "n").is_err());
+        set_block(&file, None, "n").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), utf16);
     }
 
     #[test]

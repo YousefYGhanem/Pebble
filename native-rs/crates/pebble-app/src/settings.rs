@@ -36,10 +36,7 @@ pub enum Ev {
     Diag(Vec<(String, Option<bool>, String)>),
 }
 
-pub(crate) fn documents() -> PathBuf {
-    // shortcut: %USERPROFILE%\Documents; a folder moved elsewhere (OneDrive) needs SHGetKnownFolderPath
-    std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join("Documents")
-}
+pub(crate) fn documents() -> PathBuf { pebble_shell::open::documents() }
 
 fn shell_id(s: pebble_agents::terminals::Shell) -> &'static str {
     match s { pebble_agents::terminals::Shell::Powershell => "powershell", pebble_agents::terminals::Shell::Pwsh => "pwsh", pebble_agents::terminals::Shell::Bash => "bash" }

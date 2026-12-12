@@ -19,10 +19,7 @@ pub struct Phone {
 
 pub enum Ev { Received(PathBuf), Changed, Blocked(Option<&'static str>) }
 
-fn downloads() -> PathBuf {
-    // shortcut: %USERPROFILE%\Downloads; a moved Downloads folder needs SHGetKnownFolderPath
-    std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join("Downloads")
-}
+fn downloads() -> PathBuf { pebble_shell::open::downloads() }
 
 fn exe() -> String { std::env::current_exe().unwrap_or_default().display().to_string() }
 
@@ -98,8 +95,9 @@ impl App {
         self.push_day();
     }
 
-    /// It runs only while the Files page is open.
+    /// It stops when you open another page; the island closing on its own (the pointer left while you pick up
+    /// the phone) keeps it running, as in Pebble: Stop, the hour or quitting end it otherwise.
     pub(crate) fn phone_watch(&mut self) {
-        if self.phone.drop.is_some() && !(self.island.open && self.island.page_id == PageId::Files) { self.phone_stop(); self.push_day(); }
+        if self.phone.drop.is_some() && self.island.open && self.island.page_id != PageId::Files { self.phone_stop(); self.push_day(); }
     }
 }

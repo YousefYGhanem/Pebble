@@ -59,6 +59,8 @@ pub struct State {
     pub colors: HashMap<String, (Color, Box<dyn Fn(String) -> Act>)>,
     /// the list of choices that is open: its id
     pub select: Option<String>,
+    /// how far the open list is scrolled (None: just opened, the chosen one is put in view)
+    pub list_scroll: Option<f32>,
     pub recording: Option<String>,
     /// the field with the keyboard
     pub editing: Option<String>,
@@ -326,13 +328,16 @@ impl<'a, 'b> Ui<'a, 'b> {
         self.rect(x, y, w, h, 9.0, self.pal.bg.mix(self.pal.text, 0.06))?;
         // the chosen one in view when the list is long
         let chosen = o.options.iter().position(|(_, on, _)| *on).unwrap_or(0) as f32;
-        let skip = ((chosen + 1.0) * row - (h - 8.0)).max(0.0);
+        let most = (o.options.len() as f32 * row - (h - 8.0)).max(0.0);
+        let skip = self.st.list_scroll.unwrap_or((chosen + 1.0) * row - (h - 8.0)).clamp(0.0, most);
+        self.st.list_scroll = Some(skip); // the wheel and the arrow keys scroll on from here
         let clip = self.c.gfx.rrect(x, y + 4.0, w, h - 8.0, 0.0, 0.0)?;
         let mut hits = vec![];
         self.c.layer(&clip, 1.0, |c| -> Result<()> {
             for (i, (label, on, act)) in o.options.iter().enumerate() {
                 let r = Frame { x: x + 4.0, y: y + 4.0 + i as f32 * row - skip, w: w - 8.0, h: row };
-                if r.y + r.h < y || r.y > y + h { continue }
+                // only rows that show inside the box can be clicked or focused
+                if r.y + r.h / 2.0 < y + 4.0 || r.y + r.h / 2.0 > y + h - 4.0 { continue }
                 let hover = self.mouse.is_some_and(|(mx, my)| mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h);
                 if hover || *on { let p = c.gfx.rrect(r.x, r.y, r.w, r.h, 6.0, 6.0)?; c.fill(&p, if hover { self.pal.s3 } else { self.pal.s2 }); }
                 let t = c.gfx.text(label, &font, r.w - 24.0)?;

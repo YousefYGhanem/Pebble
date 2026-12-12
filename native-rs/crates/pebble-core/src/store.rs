@@ -13,6 +13,8 @@ pub struct Store {
     pub theme: Theme,
     /// Windows is in dark mode (theme "auto": Default when dark, Mist when light)
     pub prefers_dark: bool,
+    /// the file's contents the last time it parsed and passed: update() builds on these when a hand edit broke the file
+    last_user: Value,
 }
 
 pub fn write_json_atomic(file: &Path, value: &Value) -> std::io::Result<()> {
@@ -39,7 +41,7 @@ impl Store {
             write_json_atomic(&custom, &t)?;
         }
         if !file.exists() { write_json_atomic(&file, &json!({ "theme": "default" }))?; }
-        let mut s = Store { file, themes_dir, settings: Settings::default(), theme: theme::built_in("default").unwrap(), prefers_dark: true };
+        let mut s = Store { file, themes_dir, settings: Settings::default(), theme: theme::built_in("default").unwrap(), prefers_dark: true, last_user: json!({}) };
         s.load();
         Ok(s)
     }
@@ -69,7 +71,7 @@ impl Store {
             Err(e) => return crate::warn!("store", "settings.json unreadable, keeping the last good settings: {e}"),
         };
         match settings::parse(&user) {
-            Ok(s) => self.settings = s,
+            Ok(s) => { self.settings = s; self.last_user = user; }
             Err(p) => return crate::warn!("store", "settings.json has problems, keeping the last good settings: {}", p.join("; ")),
         }
         let id = match self.settings.theme.as_str() { "auto" if self.prefers_dark => "default", "auto" => "mist", id => id }.to_string();
@@ -82,7 +84,17 @@ impl Store {
 
     /// Saves a partial change (only what differs from the defaults is kept on disk).
     pub fn update(&mut self, patch: &Value) -> Result<(), String> {
-        let next = settings::merge(&self.user().unwrap_or(json!({})), patch);
+        // a broken hand edit: keep it aside and build on the last good settings, never on {} (that would save only the patch)
+        let user = match self.user() {
+            Ok(u) => u,
+            Err(_) if !self.file.exists() => json!({}),
+            Err(e) => {
+                let _ = std::fs::copy(&self.file, self.file.with_extension("json.broken"));
+                crate::warn!("store", "settings.json unreadable ({e}); saved it as settings.json.broken and kept the last good settings");
+                self.last_user.clone()
+            }
+        };
+        let next = settings::merge(&user, patch);
         settings::parse(&next).map_err(|p| p.join("; "))?;
         write_json_atomic(&self.file, &next).map_err(|e| e.to_string())?;
         self.load();
@@ -131,6 +143,11 @@ mod tests {
         assert_eq!(store.settings.theme, "custom");
 
         assert!(store.update(&json!({ "server": { "port": 1 } })).unwrap_err().contains("server.port"));
+        // a valid change while the file is broken keeps the rest and puts the broken file aside
+        store.update(&json!({ "features": { "sound": false } })).unwrap();
+        let on_disk: Value = serde_json::from_str(&std::fs::read_to_string(&store.file).unwrap()).unwrap();
+        assert_eq!(on_disk, json!({ "theme": "custom", "features": { "sound": false } }));
+        assert!(store.file.with_extension("json.broken").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

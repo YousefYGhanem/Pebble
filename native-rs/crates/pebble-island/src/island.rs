@@ -392,6 +392,8 @@ impl Island {
     }
 
     fn page_for_open(&self) -> PageId {
+        // a phone drop still runs: back to its QR code (opening another page would stop it)
+        if self.day.drop.is_some() { return PageId::Files }
         // working, asking, or done/stopped and not looked at yet (as Electron)
         if self.sessions.iter().any(|s| matches!(s.status, Status::Running | Status::Question) || matches!(s.status, Status::Done | Status::Error) && s.seen_at.is_none()) { return PageId::Agents }
         if self.day.music_on && self.day.media.as_ref().is_some_and(|m| m.playing) { return PageId::Music }
@@ -1091,7 +1093,7 @@ impl Island {
                             agents::page(&mut ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked },
                                 ox, top - 10.0, target.w, &shown, &self.usage, &self.history, self.now_ms, &self.settings)? - 10.0
                         } else {
-                            let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced, chat: &self.chat };
+                            let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced, chat: &self.chat, page: &mut self.page };
                             pages::draw(&mut ui, &mut cx, self.page_id, ox, top, target.w, &shown)? + 8.0
                         }
                     }
