@@ -13,8 +13,10 @@ function parse(lines) {
 }
 
 /** "today", "tomorrow", "in 12 days" (whole calendar days), or "in 3 h" on the day itself when a time was given. */
+/** The local calendar day a moment falls on (a whole number). */
+const day = d => { const x = new Date(d); return Date.UTC(x.getFullYear(), x.getMonth(), x.getDate()) / 86_400_000 }
+
 function left(at, now) {
-  const day = d => { const x = new Date(d); return Date.UTC(x.getFullYear(), x.getMonth(), x.getDate()) / 86_400_000 }
   const days = day(at) - day(now)
   if (days === 0 && at > now && new Date(at).getHours() + new Date(at).getMinutes() > 0) return `in ${Math.max(1, Math.round((at - now) / 3_600_000))} h`
   return days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`
@@ -24,7 +26,7 @@ module.exports = pebble => {
   const dates = parse(pebble.settings.dates)
   const show = () => {
     const now = Date.now()
-    const next = dates.filter(d => d.at >= now - 86_400_000) // a date stays "today" for its whole day
+    const next = dates.filter(d => day(d.at) >= day(now)) // a date stays "today" until its own day ends, not 24 h after its time
     if (!next.length) { pebble.remove('chip'); pebble.widget('card', { kind: 'card', title: 'Countdowns', icon: 'focus', text: 'Nothing ahead', lines: ['Add dates in Settings → Connectors'] }); return }
     const first = next[0]
     pebble.widget('chip', { kind: 'chip', text: `${first.name} · ${left(first.at, now)}`, tone: left(first.at, now) === 'today' ? 'ok' : 'info' })

@@ -129,6 +129,7 @@ describe('built-in connectors', () => {
       .toEqual([{ title: 'A & B', link: 'https://x.io/1', id: 'g1' }])
     expect(parseFeed('<feed><entry><title>Atom one</title><link href="https://y.io/a"/><id>urn:1</id></entry></feed>'))
       .toEqual([{ title: 'Atom one', link: 'https://y.io/a', id: 'urn:1' }])
+    expect((parseFeed('<item><title>It&#8217;s &#038; &#x2014; &amp;#38;</title><guid>n</guid></item>') as { title: string }[])[0]!.title).toBe('It’s & — &#38;')
   })
 
   test('iCal parsing: UTC, local and all-day starts, folded lines', () => {
@@ -137,6 +138,9 @@ describe('built-in connectors', () => {
     expect(ev[0]!.title).toBe('Design review')
     expect(ev[0]!.start.toISOString()).toBe('2026-11-03T09:00:00.000Z')
     expect(ev[1]).toMatchObject({ title: 'Holiday', allDay: true })
+    // Outlook quotes a zone name with a colon in it
+    const outlook = parseIcs('BEGIN:VEVENT\nSUMMARY:Sync\nDTSTART;TZID="(UTC+01:00) Amsterdam, Berlin":20261103T143000\nEND:VEVENT') as { start: Date }[]
+    expect(outlook[0]!.start.getTime()).toBe(new Date(2026, 10, 3, 14, 30).getTime())
   })
 
   test("iCal: an online meeting's address becomes its Join link (Teams, Zoom, Meet)", () => {

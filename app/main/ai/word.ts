@@ -41,14 +41,30 @@ export const FIX_PROMPT = 'You proofread documents. Find spelling, grammar and c
   '"find" must be copied exactly from the document, within one paragraph, short (a few words, at most 200 characters) and unique enough to locate. ' +
   'At most 25 fixes. Keep the author\'s meaning and voice. Answer [] when nothing needs fixing.'
 
-/** The fixes in an AI answer that can really be made: valid, found in the text, actually changing something. */
+// curly and straight quotes are the same letter here (an AI often writes ' where Word has ’); one character each, so places match
+const plain = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+
+/**
+ * The fixes in an AI answer that can really be made: valid, found in the text (quotes matched loosely, then the
+ * document's own spelling of them used), actually changing something. Throws when the answer can't be read, or when
+ * every fix it proposed was left out, so that is never shown as "nothing to fix".
+ */
 export function parseFixes(answer: string, text: string): Fix[] {
   const json = answer.slice(answer.indexOf('['), answer.lastIndexOf(']') + 1)
   let list: unknown
-  try { list = JSON.parse(json) } catch { return [] }
-  if (!Array.isArray(list)) return []
-  return list.filter((f): f is Fix => !!f && typeof f.find === 'string' && typeof f.replace === 'string' && typeof f.why === 'string'
-    && f.find.length > 0 && f.find.length <= 250 && !/[\r\n]/.test(f.find + f.replace) && f.replace.length <= 250 && f.find !== f.replace && text.includes(f.find)).slice(0, 25)
+  try { list = JSON.parse(json) } catch { throw new Error("The AI's answer could not be read. Try again.") }
+  if (!Array.isArray(list)) throw new Error("The AI's answer could not be read. Try again.")
+  const flat = plain(text)
+  const found = (f: Fix): Fix | null => {
+    if (text.includes(f.find)) return f
+    const at = flat.indexOf(plain(f.find))
+    return at >= 0 ? { ...f, find: text.slice(at, at + f.find.length) } : null
+  }
+  const fixes = list.filter((f): f is Fix => !!f && typeof f.find === 'string' && typeof f.replace === 'string' && typeof f.why === 'string'
+    && f.find.length > 0 && f.find.length <= 250 && !/[\r\n]/.test(f.find + f.replace) && f.replace.length <= 250 && f.find !== f.replace)
+    .map(found).filter((f): f is Fix => !!f).slice(0, 25)
+  if (list.length && !fixes.length) throw new Error("The AI's fixes didn't match the document's text. Try again.")
+  return fixes
 }
 
 /** Puts the fixes in as tracked changes (the document's own Track Changes setting is restored after). */

@@ -17,7 +17,8 @@ function joinLink(block) { const m = JOIN.exec(block.replace(/\\n/g, ' ').replac
 
 function parseIcs(text) {
   return (unfold(text).match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g) || []).map(b => {
-    const get = k => { const m = new RegExp(`^${k}(?:;[^:\\n]*)?:(.*)$`, 'm').exec(b); return m ? m[1].trim() : '' }
+    // the value starts at the first ':' outside quotes (Outlook: DTSTART;TZID="(UTC+01:00) Amsterdam":2026…)
+    const get = k => { const m = new RegExp(`^${k}(?:;(?:"[^"]*"|[^:"\\n])*)?:(.*)$`, 'm').exec(b); return m ? m[1].trim() : '' }
     return {
       title: get('SUMMARY').replace(/\\,/g, ',').replace(/\\n/g, ' ') || '(no title)',
       start: when(get('DTSTART')),
@@ -29,6 +30,8 @@ function parseIcs(text) {
 
 module.exports = pebble => {
   let events = []
+  // still worth showing: an all-day event all its day, others until a minute after they start
+  const live = e => e.start.getTime() > Date.now() - (e.allDay ? 86_400_000 : 60_000)
   // a minute or two before an online meeting until ten minutes into it: "Join" on the island
   const joinNow = () => {
     const m = events.find(e => e.join && !e.allDay && e.start - Date.now() <= 120_000 && Date.now() - e.start <= 600_000)
@@ -37,15 +40,15 @@ module.exports = pebble => {
   }
   pebble.every('5m', async () => {
     events = parseIcs(await pebble.fetchText('secret:ics'))
-      .filter(e => e.start.getTime() > Date.now() - (e.join ? 600_000 : 60_000))
+      .filter(e => live(e) || (e.join && e.start.getTime() > Date.now() - 600_000))
       .sort((a, b) => a.start - b.start)
     joinNow()
     // the next check is at the meeting's two-minute mark and at its end of joining, not just every five minutes
     for (const e of events.filter(x => x.join && !x.allDay).slice(0, 3)) {
       for (const at of [e.start - 120_000, e.start.getTime() + 601_000]) if (at > Date.now() && at - Date.now() < 300_000) pebble.after(at - Date.now(), joinNow)
     }
-    events = events.filter(e => e.start.getTime() > Date.now() - 60_000 || e.join)
-    const next = events.find(e => e.start.getTime() > Date.now() - 60_000)
+    events = events.filter(e => live(e) || e.join)
+    const next = events.find(live)
     if (!next) { pebble.remove('card'); pebble.remove('next'); return }
     const mins = Math.round((next.start - Date.now()) / 60000)
     const soon = mins < 60 && !next.allDay
