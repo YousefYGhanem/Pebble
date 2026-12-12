@@ -185,8 +185,15 @@ fn run(a: &Ask, cmdline: &str, note: &str, mut on_line: impl FnMut(&str)) -> Res
     let status = child.wait().map_err(|e| AiError::Provider(e.to_string()))?;
     if status.success() || a.stop.load(Ordering::Relaxed) { return Ok(()) }
     let cmd = cmdline.split(' ').next().unwrap_or("");
-    let last = err.trim().lines().last().map(str::to_string).unwrap_or_else(|| format!("{cmd} stopped ({})", status.code().unwrap_or(-1)));
-    Err(AiError::cli(last))
+    Err(AiError::cli(cli_error(cmd, status.code(), &err)))
+}
+
+/// Why a CLI stopped: its last error line, or that it isn't installed (cmd's 9009, "…is not recognized as…").
+fn cli_error(cmd: &str, code: Option<i32>, err: &str) -> String {
+    if code == Some(9009) || err.contains("is not recognized as an internal or external command") {
+        return format!("The {cmd} command was not found: install it, or pick another provider.")
+    }
+    err.trim().lines().last().map(str::to_string).unwrap_or_else(|| format!("{cmd} stopped ({})", code.unwrap_or(-1)))
 }
 
 fn claude_cli(a: &Ask, on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
@@ -225,6 +232,13 @@ fn codex_cli(a: &Ask, on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[test]
+    fn a_cli_that_is_not_installed_says_so() {
+        assert_eq!(super::cli_error("codex", Some(1), "'codex' is not recognized as an internal or external command,\r\noperable program or batch file."), "The codex command was not found: install it, or pick another provider.");
+        assert!(super::cli_error("claude", Some(9009), "").contains("claude command was not found"));
+        assert_eq!(super::cli_error("claude", Some(1), "warn\nrate limited"), "rate limited");
+    }
+
     use super::*;
     use crate::Look;
     use std::io::{BufRead, BufReader, Read, Write};
