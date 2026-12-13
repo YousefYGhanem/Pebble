@@ -519,6 +519,7 @@ const en: Content = {
       { label: 'GitHub', href: 'https://github.com/YousefYGhanem/Pebble' },
       { label: 'Releases', href: 'https://github.com/YousefYGhanem/Pebble/releases' },
       { label: 'Privacy policy', href: 'https://github.com/YousefYGhanem/Pebble/blob/main/PRIVACY.md' },
+      { label: 'Code signing policy', href: 'https://github.com/YousefYGhanem/Pebble#code-signing-policy' },
       { label: 'Security policy', href: 'https://github.com/YousefYGhanem/Pebble/blob/main/SECURITY.md' },
       { label: 'MIT license', href: 'https://github.com/YousefYGhanem/Pebble/blob/main/LICENSE' }
     ],

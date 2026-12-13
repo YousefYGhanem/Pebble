@@ -303,6 +303,17 @@ mention `X-Pebble-Token` or `pebble-native` from `~/.claude/settings.json` (and 
 [Agents](#agents)). Your own status line is kept inside Pebble's, base64-encoded after `--then-b64`: decode it to get
 it back.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+(applied for; until it is approved, releases are not code-signed).
+
+- Committers and reviewers: [Yousef Ghanem](https://github.com/YousefYGhanem)
+- Approvers: [Yousef Ghanem](https://github.com/YousefYGhanem)
+
+Every release is built by GitHub Actions from the source in this repository, and each signing request is approved by
+hand. Privacy policy: see [Privacy](#privacy) and [PRIVACY.md](PRIVACY.md).
+
 ## Privacy
 
 Pebble runs on your PC and has no server of its own: no account, no analytics, no tracking. It talks to the outside

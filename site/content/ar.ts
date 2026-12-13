@@ -519,6 +519,7 @@ const ar: Content = {
       { label: 'GitHub', href: 'https://github.com/YousefYGhanem/Pebble' },
       { label: 'الإصدارات', href: 'https://github.com/YousefYGhanem/Pebble/releases' },
       { label: 'سياسة الخصوصية', href: 'https://github.com/YousefYGhanem/Pebble/blob/main/PRIVACY.md' },
+      { label: 'سياسة توقيع الشيفرة', href: 'https://github.com/YousefYGhanem/Pebble#code-signing-policy' },
       { label: 'سياسة الأمان', href: 'https://github.com/YousefYGhanem/Pebble/blob/main/SECURITY.md' },
       { label: 'ترخيص MIT', href: 'https://github.com/YousefYGhanem/Pebble/blob/main/LICENSE' }
     ],
