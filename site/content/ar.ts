@@ -12,8 +12,8 @@ const ar: Content = {
   nav: { skip: 'انتقل إلى المحتوى', features: 'المزايا', how: 'ابدأ', faq: 'الأسئلة', github: 'GitHub', language: 'اللغة', menu: 'الأقسام' },
   hero: {
     eyebrow: 'مجاني ومفتوح المصدر لنظام Windows',
-    title: 'وكلاؤك الأذكياء، في أعلى شاشتك',
-    lead: 'Pebble جزيرة صغيرة تتابع وكلاء البرمجة لديك مباشرة. وحين يحتاجك أحدها، ترد عليه من مكانها دون أن تبحث عن الطرفية.',
+    title: 'جزيرة حيّة لنظام Windows',
+    lead: 'Pebble جزيرة صغيرة في أعلى شاشتك ومعها Pip: موسيقاك وكلمات الأغاني، والطقس، والملاحظات، والشريط السريع، ووكلاء البرمجة لديك مباشرة. وحين يحتاجك أحدها، ترد عليه من مكانها.',
     download: 'نزّل لنظام Windows',
     downloadSub: 'أحدث إصدار',
     store: 'التنزيل من Microsoft Store',
@@ -24,7 +24,7 @@ const ar: Content = {
     news: { badge: 'جديد', text: 'Pebble Native 0.7 بيتا: Pebble من جديد بلغة Rust', to: 'native' }
   },
   demo: {
-    label: 'عرض حي لجزيرة Pebble وهي تتابع وكيلًا',
+    label: 'عرض حي لجزيرة Pebble وهي تشغّل الموسيقى وتتابع وكيلًا',
     hint: 'جرّبها: رد من الجزيرة',
     agent: 'Claude Code',
     project: 'webshop',
@@ -36,6 +36,7 @@ const ar: Content = {
     deny: 'ارفض',
     done: 'تم · نجحت الاختبارات',
     denied: 'توقف · رفضتَ الطلب',
+    music: { song: 'Paper Birds', artist: 'Lo-fi mix' },
     terminal: {
       title: 'الطرفية · webshop',
       prompt: 'أصلح مجموع السلة عند استخدام قسيمة',

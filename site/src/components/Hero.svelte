@@ -24,13 +24,14 @@
   })
   const pipMood = $derived<PipMood>(petted ? 'love' : MOODS[moodAt]!)
 
-  // The demo plays an agent's turn on a loop and waits for you at the question (it answers itself after a while).
+  // The demo plays a song, then an agent's turn on a loop and waits for you at the question (it answers itself after a while).
   let phase = $state<IslandState>('resting')
   let loved = $state(false)
   let visible = false
   let timer = 0
   const NEXT: Partial<Record<IslandState, [IslandState, number]>> = {
-    resting: ['working', 2600],
+    resting: ['music', 2200],
+    music: ['working', 3600],
     working: ['ask', 3400],
     ask: ['done', 9000],
     done: ['resting', 3800],
@@ -54,7 +55,7 @@
   $effect(() => () => clearTimeout(timer))
 
   const shown = $derived({
-    working: phase !== 'resting',
+    working: phase !== 'resting' && phase !== 'music',
     ask: phase === 'ask' || phase === 'done' || phase === 'stopped',
     done: phase === 'done',
     stopped: phase === 'stopped'

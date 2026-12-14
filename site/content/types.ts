@@ -84,6 +84,8 @@ export interface Content {
     deny: string
     done: string
     denied: string
+    /** the island playing music, before the agent starts */
+    music: { song: string; artist: string }
     terminal: { title: string; prompt: string; working: string[]; ask: string; done: string[]; denied: string }
   }
   statuses: { ready: string; working: string; done: string; stopped: string; needs: string }

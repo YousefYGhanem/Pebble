@@ -12,8 +12,8 @@ const en: Content = {
   nav: { skip: 'Skip to content', features: 'Features', how: 'Get started', faq: 'FAQ', github: 'GitHub', language: 'Language', menu: 'Sections' },
   hero: {
     eyebrow: 'Free and open source for Windows',
-    title: 'Your AI agents, at the top of your screen',
-    lead: 'Pebble is a small island that follows your coding agents live. When one needs you, answer it right there, without hunting for the terminal.',
+    title: 'A living island for Windows',
+    lead: 'Pebble is a small island at the top of your screen with Pip inside: your music and lyrics, the weather, notes and a quick bar, and your AI coding agents, live. When one needs you, answer it right there.',
     download: 'Download for Windows',
     downloadSub: 'Latest release',
     store: 'Download from the Microsoft Store',
@@ -24,7 +24,7 @@ const en: Content = {
     news: { badge: 'New', text: 'Pebble Native 0.7 beta: Pebble rebuilt in Rust', to: 'native' }
   },
   demo: {
-    label: 'A live demo of the Pebble island following an agent',
+    label: 'A live demo of the Pebble island playing music and following an agent',
     hint: 'Try it: answer from the island',
     agent: 'Claude Code',
     project: 'webshop',
@@ -36,6 +36,7 @@ const en: Content = {
     deny: 'Deny',
     done: 'Done · tests pass',
     denied: 'Stopped · you said no',
+    music: { song: 'Paper Birds', artist: 'Lo-fi mix' },
     terminal: {
       title: 'Terminal · webshop',
       prompt: 'fix the cart total when a coupon is used',

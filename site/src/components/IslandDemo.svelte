@@ -1,5 +1,5 @@
 <script module lang="ts">
-  export type IslandState = 'resting' | 'working' | 'ask' | 'done' | 'stopped'
+  export type IslandState = 'resting' | 'music' | 'working' | 'ask' | 'done' | 'stopped'
 </script>
 
 <script lang="ts">
@@ -19,7 +19,7 @@
 
   const d = $derived(site.c.demo)
   const s = $derived(site.c.statuses)
-  const MOOD: Record<IslandState, PipMood> = { resting: 'idle', working: 'focused', ask: 'alert', done: 'happy', stopped: 'sad' }
+  const MOOD: Record<IslandState, PipMood> = { resting: 'idle', music: 'dancing', working: 'focused', ask: 'alert', done: 'happy', stopped: 'sad' }
   const mood = $derived(state === 'done' && loved ? 'love' : MOOD[state])
 </script>
 
@@ -27,6 +27,11 @@
   <div class="shell">
     <div class="layer resting" inert={state !== 'resting'}>
       <span class="time">{d.time}</span>
+    </div>
+    <div class="layer line" inert={state !== 'music'} data-for="music">
+      <span class="art" aria-hidden="true"></span>
+      <span class="text"><b>{d.music.song}</b> · {d.music.artist}</span>
+      <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
     </div>
     <div class="layer line" inert={state !== 'working'} data-for="working">
       <span class="glyph working" aria-hidden="true"></span>
@@ -65,7 +70,7 @@
     font-size: var(--island-size, 14px);
     pointer-events: none;
   }
-  .island[data-state='working'] { --w: 21em; }
+  .island[data-state='working'], .island[data-state='music'] { --w: 21em; }
   .island[data-state='done'], .island[data-state='stopped'] { --w: 19.5em; }
   .island[data-state='ask'] { --w: 27em; --h: 8.4em; --r: 1.6em; }
 
@@ -92,6 +97,7 @@
     color: #f3f3f6;
   }
   .island[data-state='working'] { --glow: rgb(59 130 246 / 0.45); }
+  .island[data-state='music'] { --glow: rgb(236 72 153 / 0.4); }
   .island[data-state='ask'] { --glow: rgb(245 158 11 / 0.4); }
   .island[data-state='done'] { --glow: rgb(34 197 94 / 0.4); }
   .island[data-state='stopped'] { --glow: rgb(239 68 68 / 0.4); }
@@ -111,6 +117,7 @@
     font-size: 0.93em;
   }
   .island[data-state='resting'] .resting,
+  .island[data-state='music'] [data-for='music'],
   .island[data-state='working'] [data-for='working'],
   .island[data-state='ask'] .ask,
   .island[data-state='done'] [data-for='done'],
@@ -124,6 +131,12 @@
   .glyph.working { background: #3b82f6; inline-size: 0.7em; block-size: 0.7em; box-shadow: 0 0 0 0 rgb(59 130 246 / 0.6); animation: pulse 1.6s ease-out infinite; }
   .glyph.done { background: #22c55e; }
   .glyph.stopped { background: #ef4444; }
+  .art { inline-size: 1.5em; block-size: 1.5em; border-radius: 0.35em; flex: none; background: linear-gradient(135deg, #f472b6, #7c5cff 60%, #53e4ff); }
+  .eq { display: flex; align-items: flex-end; gap: 0.14em; block-size: 0.9em; margin-inline-start: auto; flex: none; }
+  .eq i { inline-size: 0.18em; block-size: 100%; border-radius: 1px; background: #f472b6; transform-origin: bottom; animation: eq 0.9s ease-in-out infinite alternate; }
+  .eq i:nth-child(2) { animation-delay: -0.3s; } .eq i:nth-child(3) { animation-delay: -0.6s; } .eq i:nth-child(4) { animation-delay: -0.15s; }
+  @keyframes eq { from { transform: scaleY(0.25); } }
+  @media (prefers-reduced-motion: reduce) { .eq i { animation: none; transform: scaleY(0.6); } }
   @keyframes pulse { to { box-shadow: 0 0 0 0.6em rgb(59 130 246 / 0); } }
 
   .ask { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0.15em; white-space: normal; right: 0; padding: 0.8em 3.4em 0.8em 1.1em; }
