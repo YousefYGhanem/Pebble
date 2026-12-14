@@ -133,6 +133,9 @@ impl Agents {
         let install = self.install.clone();
         if self.hub.is_some() {
             let _ = std::thread::Builder::new().name("connect".into()).spawn(move || {
+                // one at a time: two at once would both rewrite the same agent config files
+                static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+                let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
                 for (a, want) in pebble_agents::adapters(&install).into_iter().zip(on) {
                     let want = want && (a.available)();
                     let has = (a.installed)();
@@ -223,6 +226,9 @@ impl App {
         sessions.extend(self.chat.sessions());
         self.island.set_state(sessions, h.usage(), self.agents.history.clone(), pebble_core::time::now_ms());
     }
+
+    /// Explorer restarted: the tray icon again, as it was.
+    pub fn tray_again(&mut self) { crate::tray::add(self.win.hwnd, &self.store.settings.general.icon, &self.agents.tip) }
 
     /// The tray's tooltip follows the sessions and the tuck (NIM_MODIFY only when the words change).
     pub fn tray_tip(&mut self) {

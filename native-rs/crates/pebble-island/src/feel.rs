@@ -35,6 +35,13 @@ pub fn slide_offset(dir: f32, elapsed_s: f32, reduced: bool) -> f32 {
     24.0 * dir * (1.0 - p).powi(3)
 }
 
+/// The new page fades in while it slides (as in Electron): its opacity, 0.15 at the start.
+pub fn slide_alpha(elapsed_s: f32, reduced: bool) -> f32 {
+    const SECONDS: f32 = 0.24;
+    if reduced || !(0.0..SECONDS).contains(&elapsed_s) { return 1.0 }
+    0.15 + 0.85 * (1.0 - (1.0 - elapsed_s / SECONDS).powi(3))
+}
+
 /// Slide direction going from page index `from` to `to` (Electron: the same page or a later one slides in from the right).
 pub fn slide_dir(from: usize, to: usize) -> f32 { if to >= from { 1.0 } else { -1.0 } }
 

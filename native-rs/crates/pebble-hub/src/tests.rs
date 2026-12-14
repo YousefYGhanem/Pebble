@@ -324,6 +324,19 @@ fn mcp_initialize_list_tools_notify_and_ask_user() {
 }
 
 #[test]
+fn mcp_a_cancelled_ask_user_stops_waiting() {
+    let t = start(true);
+    let dir = data_dir(&t, "mcp-cancel");
+    let lines = [
+        json!({ "jsonrpc": "2.0", "id": "c1", "method": "tools/call", "params": { "name": "ask_user", "arguments": { "question": "Still there?" } } }),
+        json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": "c1" } }),
+    ].map(|l| l.to_string()).join("\n");
+    // without the cancel this waits the full 10 minutes for an answer nobody gives
+    let out = testing::mcp(&lines, &dir);
+    assert!(!out.contains("\"text\":\"No\""));
+}
+
+#[test]
 fn hook_reply_your_reply_comes_out_on_stderr_with_exit_2() {
     let t = start(true);
     let a = args(&t, "reply", &[]);

@@ -97,7 +97,7 @@ fn word(ui: &mut Ui, wd: &Word, name: &str, x: f32, y: f32, w: f32) -> Result<f3
         ui.text(&f.why, &pal.font(0.78), x + 24.0, cy + 21.0, w - 24.0, pal.muted)?;
         cy += 42.0;
     }
-    if wd.fixes.len() > 6 { ui.text(&format!("+{}", wd.fixes.len() - 6), &pal.font(0.8), x + 24.0, cy, 80.0, pal.muted)?; cy += 20.0; }
+    if wd.fixes.len() > 6 { ui.text(&format!("+{} more, not ticked (apply these, then check again)", wd.fixes.len() - 6), &pal.font(0.8), x + 24.0, cy, w - 24.0, pal.muted)?; cy += 20.0; }
     let bw = ui.button(&t("i.common.close", &[]), None, x, cy + 4.0, 0.0, Style::Ghost, Action::Do(Do::WordClose))?;
     if !wd.fixes.is_empty() && !wd.busy && wd.fixes.iter().any(|f| f.on) {
         ui.button(&t("i.word.apply", &[]), Some("check"), x + bw + 8.0, cy, 0.0, Style::Likely, Action::Do(Do::WordApply))?;
@@ -186,7 +186,7 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
         let (pal, mouse, focus, t_now) = (ui.pal, ui.mouse, ui.focus, cx.t);
         let hits = &mut *ui.hits;
         ui.c.layer(&clip, 1.0, |c| -> Result<()> {
-            let mut inner = Ui { c, pal, hits, mouse, focus };
+            let mut inner = Ui { c, pal, hits, mouse, focus, pressed: None };
             for (m, b) in shown.iter().zip(&bubbles) {
                 if by + b.h >= log.y && by <= log.y + LOG_H { draw_bubble(&mut inner, chat, m, b, x, by, w, log)?; }
                 by += b.h + 8.0;

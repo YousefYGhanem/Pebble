@@ -28,7 +28,7 @@ pub struct Ask<'a> {
 /// Streams one answer into `on_text`; returns when it is complete or stopped. Blocking: call it from a worker.
 pub fn ask(a: &Ask, on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
     match a.provider {
-        "anthropic" => anthropic(a, "https://api.anthropic.com", on_text),
+        "anthropic" => anthropic(a, "https://api.anthropic.com", crate::models::anthropic_limits(a.model, a.key.unwrap_or("")), on_text),
         "openai" => openai_compatible(a, "https://api.openai.com/v1", true, on_text),
         "deepseek" => openai_compatible(a, "https://api.deepseek.com", false, on_text), // text only: it gets the OCR text
         "gemini" => gemini(a, "https://generativelanguage.googleapis.com", on_text),
@@ -58,13 +58,15 @@ fn png(a: &Ask, image: &str) -> Result<String, AiError> {
 
 fn role(m: &Message) -> &'static str { if m.role == Role::User { "user" } else { "assistant" } }
 
-pub(crate) fn anthropic_body(a: &Ask) -> Result<Value, AiError> {
+/// `limits`: the model's own max_tokens (at most 64k) and whether it takes effort: older models reject either.
+pub(crate) fn anthropic_body(a: &Ask, (max_tokens, effort): (u64, bool)) -> Result<Value, AiError> {
     let messages = a.messages.iter().map(|m| Ok(json!({ "role": role(m), "content": match &m.look {
         Some(l) => json!([{ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": png(a, &l.image)? } }, { "type": "text", "text": text_of(m, "") }]),
         None => json!(m.text),
     } }))).collect::<Result<Vec<_>, AiError>>()?;
-    // chat: quick answers
-    Ok(json!({ "model": a.model, "max_tokens": 64000, "system": a.system, "stream": true, "output_config": { "effort": "low" }, "messages": messages }))
+    let mut body = json!({ "model": a.model, "max_tokens": max_tokens, "system": a.system, "stream": true, "messages": messages });
+    if effort { body["output_config"] = json!({ "effort": "low" }); } // chat: quick answers
+    Ok(body)
 }
 
 pub(crate) fn openai_body(a: &Ask, vision: bool) -> Result<Value, AiError> {
@@ -101,10 +103,20 @@ fn sse(mut res: Response, stop: &AtomicBool, mut on: impl FnMut(Value) -> Result
         let text = res.body_mut().read_to_string().unwrap_or_default();
         return Err(AiError::Provider(format!("{}: {}", res.status().as_u16(), text.chars().take(300).collect::<String>())));
     }
-    // shortcut: stop is seen between lines, so a server that goes quiet mid-answer holds the worker until it closes
-    for line in BufReader::new(res.into_body().into_reader()).lines() {
+    // lines are read on their own thread, so Stop is seen within 150 ms even while the model thinks or the server is
+    // quiet; once stopped, that thread ends with the connection (or at its next line)
+    let reader = BufReader::new(res.into_body().into_reader());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new().name("ai-stream".into()).spawn(move || {
+        for line in reader.lines() { if tx.send(line).is_err() { return } }
+    }).map_err(net)?;
+    loop {
         if stop.load(Ordering::Relaxed) { return Ok(()) }
-        let line = line.map_err(net)?;
+        let line = match rx.recv_timeout(Duration::from_millis(150)) {
+            Ok(line) => line.map_err(net)?,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         let Some(d) = line.strip_prefix("data:").map(str::trim) else { continue };
         if d.is_empty() || d == "[DONE]" { continue }
         if let Ok(v) = serde_json::from_str(d) { on(v)? }
@@ -112,8 +124,8 @@ fn sse(mut res: Response, stop: &AtomicBool, mut on: impl FnMut(Value) -> Result
     Ok(())
 }
 
-pub(crate) fn anthropic(a: &Ask, base: &str, on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
-    let res = post(&format!("{base}/v1/messages"), &[("x-api-key", a.key.unwrap_or("")), ("anthropic-version", "2023-06-01")], &anthropic_body(a)?)?;
+pub(crate) fn anthropic(a: &Ask, base: &str, limits: (u64, bool), on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
+    let res = post(&format!("{base}/v1/messages"), &[("x-api-key", a.key.unwrap_or("")), ("anthropic-version", "2023-06-01")], &anthropic_body(a, limits)?)?;
     let mut refused = false;
     sse(res, a.stop, |e| {
         match e["type"].as_str() {
@@ -135,16 +147,32 @@ pub(crate) fn openai_compatible(a: &Ask, base: &str, vision: bool, on_text: &mut
     // the free service, busy or limited: say so plainly, with the way out
     let s = res.status().as_u16();
     if base == FREE_URL && (s == 402 || s == 429 || s >= 500) { return Err(AiError::Provider(FREE_BUSY.into())) }
-    sse(res, a.stop, |e| { if let Some(t) = e["choices"][0]["delta"]["content"].as_str() { on_text(t) } Ok(()) })
+    sse(res, a.stop, |e| { let t = openai_event(&e)?; if !t.is_empty() { on_text(&t) } Ok(()) })
+}
+
+/// An error sent inside a 200 stream (rate limits, quotas: the free AI, DeepSeek, OpenRouter), as the error it is.
+fn openai_event(e: &Value) -> Result<String, AiError> {
+    if !e["error"].is_null() {
+        return Err(AiError::Provider(e["error"]["message"].as_str().or(e["error"].as_str()).map_or_else(|| e["error"].to_string(), str::to_string)))
+    }
+    Ok(e["choices"][0]["delta"]["content"].as_str().unwrap_or("").to_string())
+}
+
+/// Gemini's text in one event; a blocked question or answer is an error, not silence.
+fn gemini_event(e: &Value) -> Result<String, AiError> {
+    if let Some(m) = e["error"]["message"].as_str() { return Err(AiError::Provider(m.into())) }
+    if let Some(r) = e["promptFeedback"]["blockReason"].as_str() { return Err(AiError::Provider(format!("Gemini would not answer this ({r})."))) }
+    let c = &e["candidates"][0];
+    if let Some(r) = c["finishReason"].as_str().filter(|r| ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION"].contains(r)) {
+        return Err(AiError::Provider(format!("Gemini stopped its answer ({r}).")))
+    }
+    Ok(c["content"]["parts"].as_array().into_iter().flatten().filter_map(|p| p["text"].as_str()).collect())
 }
 
 pub(crate) fn gemini(a: &Ask, base: &str, on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
     let model: String = a.model.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
     let res = post(&format!("{base}/v1beta/models/{model}:streamGenerateContent?alt=sse"), &[("x-goog-api-key", a.key.unwrap_or(""))], &gemini_body(a)?)?;
-    sse(res, a.stop, |e| {
-        for p in e["candidates"][0]["content"]["parts"].as_array().into_iter().flatten() { if let Some(t) = p["text"].as_str() { on_text(t) } }
-        Ok(())
-    })
+    sse(res, a.stop, |e| { let t = gemini_event(&e)?; if !t.is_empty() { on_text(&t) } Ok(()) })
 }
 
 /// The model name goes on a command line: only what Settings allows.
@@ -185,8 +213,15 @@ fn run(a: &Ask, cmdline: &str, note: &str, mut on_line: impl FnMut(&str)) -> Res
     let status = child.wait().map_err(|e| AiError::Provider(e.to_string()))?;
     if status.success() || a.stop.load(Ordering::Relaxed) { return Ok(()) }
     let cmd = cmdline.split(' ').next().unwrap_or("");
-    let last = err.trim().lines().last().map(str::to_string).unwrap_or_else(|| format!("{cmd} stopped ({})", status.code().unwrap_or(-1)));
-    Err(AiError::cli(last))
+    Err(AiError::cli(cli_error(cmd, status.code(), &err)))
+}
+
+/// Why a CLI stopped: its last error line, or that it isn't installed (cmd's 9009, "…is not recognized as…").
+fn cli_error(cmd: &str, code: Option<i32>, err: &str) -> String {
+    if code == Some(9009) || err.contains("is not recognized as an internal or external command") {
+        return format!("The {cmd} command was not found: install it, or pick another provider.")
+    }
+    err.trim().lines().last().map(str::to_string).unwrap_or_else(|| format!("{cmd} stopped ({})", code.unwrap_or(-1)))
 }
 
 fn claude_cli(a: &Ask, on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
@@ -225,6 +260,23 @@ fn codex_cli(a: &Ask, on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[test]
+    fn an_error_or_a_block_inside_a_200_stream_is_an_error() {
+        use serde_json::json;
+        assert_eq!(super::openai_event(&json!({ "choices": [{ "delta": { "content": "Hi" } }] })).unwrap(), "Hi");
+        assert!(super::openai_event(&json!({ "error": { "message": "Rate limit reached" } })).unwrap_err().to_string().contains("Rate limit reached"));
+        assert_eq!(super::gemini_event(&json!({ "candidates": [{ "content": { "parts": [{ "text": "a" }, { "text": "b" }] } }] })).unwrap(), "ab");
+        assert!(super::gemini_event(&json!({ "promptFeedback": { "blockReason": "SAFETY" } })).unwrap_err().to_string().contains("would not answer this (SAFETY)"));
+        assert!(super::gemini_event(&json!({ "candidates": [{ "finishReason": "PROHIBITED_CONTENT" }] })).is_err());
+    }
+
+    #[test]
+    fn a_cli_that_is_not_installed_says_so() {
+        assert_eq!(super::cli_error("codex", Some(1), "'codex' is not recognized as an internal or external command,\r\noperable program or batch file."), "The codex command was not found: install it, or pick another provider.");
+        assert!(super::cli_error("claude", Some(9009), "").contains("claude command was not found"));
+        assert_eq!(super::cli_error("claude", Some(1), "warn\nrate limited"), "rate limited");
+    }
+
     use super::*;
     use crate::Look;
     use std::io::{BufRead, BufReader, Read, Write};
@@ -294,16 +346,16 @@ pub(crate) mod tests {
     fn anthropic_streams_and_a_refusal_or_error_status_is_an_error() {
         let (url, req) = serve(events(&[r#"{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}"#, r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"}}"#]));
         let mut out = String::new();
-        with_ask("anthropic", &[Message::user("hi")], Path::new("."), |a| anthropic(a, &url, &mut |t| out += t)).unwrap();
+        with_ask("anthropic", &[Message::user("hi")], Path::new("."), |a| anthropic(a, &url, (64000, true), &mut |t| out += t)).unwrap();
         assert_eq!(out, "Hi");
         assert!(req.recv().unwrap().contains("x-api-key: sk-secret-1"));
 
         let (url, _) = serve(events(&[r#"{"type":"message_delta","delta":{"stop_reason":"refusal"}}"#]));
-        let r = with_ask("anthropic", &[Message::user("hi")], Path::new("."), |a| anthropic(a, &url, &mut |_| {}));
+        let r = with_ask("anthropic", &[Message::user("hi")], Path::new("."), |a| anthropic(a, &url, (64000, true), &mut |_| {}));
         assert_eq!(r, Err(AiError::Provider("Claude declined to answer this one.".into())));
 
         let (url, _) = serve("HTTP/1.1 401 Unauthorized\r\nconnection: close\r\ncontent-length: 11\r\n\r\nbad api key");
-        let r = with_ask("anthropic", &[Message::user("hi")], Path::new("."), |a| anthropic(a, &url, &mut |_| {}));
+        let r = with_ask("anthropic", &[Message::user("hi")], Path::new("."), |a| anthropic(a, &url, (64000, true), &mut |_| {}));
         assert_eq!(r, Err(AiError::Provider("401: bad api key".into())));
     }
 
@@ -332,7 +384,7 @@ pub(crate) mod tests {
             assert_eq!(vision["messages"][1]["content"][1]["image_url"]["url"], "data:image/png;base64,UE5H");
             let text = openai_body(a, false).unwrap(); // DeepSeek, the free AI
             assert!(text["messages"][1]["content"].as_str().unwrap().contains("Its text, read by OCR:\nhello]"));
-            assert_eq!(anthropic_body(a).unwrap()["messages"][0]["content"][0]["source"]["data"], "UE5H");
+            assert_eq!(anthropic_body(a, (64000, true)).unwrap()["messages"][0]["content"][0]["source"]["data"], "UE5H");
             assert_eq!(gemini_body(a).unwrap()["contents"][0]["parts"][0]["inlineData"]["data"], "UE5H");
         });
         let mut gone = msgs[0].clone();

@@ -27,7 +27,9 @@ impl Request {
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> { hay.windows(needle.len()).position(|w| w == needle) }
 
 /// One request; None when it is malformed, too big, or the client went away (the caller answers 400).
-pub fn read_request(r: &mut impl Read) -> Option<Request> {
+/// The body is read only when `wanted` says yes to the head (a request without the token is answered without
+/// reading up to 8 MB first); otherwise the request comes back with an empty body.
+pub fn read_request_if(r: &mut impl Read, wanted: impl Fn(&Request) -> bool) -> Option<Request> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let end = loop {
@@ -60,17 +62,18 @@ pub fn read_request(r: &mut impl Read) -> Option<Request> {
         None => 0,
     };
     if len > MAX_BODY { return None; }
-    let mut body = buf[end + 4..].to_vec();
-    if body.len() < len { r.take((len - body.len()) as u64).read_to_end(&mut body).ok()?; }
-    if body.len() < len { return None; }
-    body.truncate(len);
-    req.body = body;
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     req.path = decode(path);
     req.query = query.split('&').filter(|p| !p.is_empty()).map(|p| {
         let (k, v) = p.split_once('=').unwrap_or((p, ""));
         (decode(k), decode(v))
     }).collect();
+    if !wanted(&req) { return Some(req); }
+    let mut body = buf[end + 4..].to_vec();
+    if body.len() < len { r.take((len - body.len()) as u64).read_to_end(&mut body).ok()?; }
+    if body.len() < len { return None; }
+    body.truncate(len);
+    req.body = body;
     Some(req)
 }
 
@@ -104,7 +107,13 @@ pub fn respond(w: &mut impl Write, status: u16, content_type: Option<&str>, body
 
 /// A request to the hub on 127.0.0.1; (status, body). timeout: how long any one read may take.
 pub fn call(port: u16, token: &str, method: &str, path: &str, body: &str, timeout: Duration) -> io::Result<(u16, String)> {
+    call_with(port, token, method, path, body, timeout, |_| {})
+}
+
+/// `call`, handing the connection to `opened` first (a clone another thread can shut down to give up waiting).
+pub fn call_with(port: u16, token: &str, method: &str, path: &str, body: &str, timeout: Duration, opened: impl FnOnce(&TcpStream)) -> io::Result<(u16, String)> {
     let mut s = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), timeout.min(Duration::from_secs(2)))?;
+    opened(&s);
     s.set_read_timeout(Some(timeout))?;
     s.set_write_timeout(Some(timeout))?;
     write!(s, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{}: {token}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

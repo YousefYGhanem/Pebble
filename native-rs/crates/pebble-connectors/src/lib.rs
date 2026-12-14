@@ -675,7 +675,6 @@ mod tests {
         assert!(wait(|| h.widgets().iter().any(|w| w.connector == "localhost" && w.id == "chip")));
         assert_eq!(status(&h, "localhost").0, Status::On);
         assert!(changes.load(Ordering::Relaxed) > 0);
-        assert!(std::fs::read_to_string(store_file(dir.path(), "localhost")).unwrap().contains("3000"));
 
         h.set_field("deepseek", "apiKey", json!("sk-1")).unwrap();
         h.set_enabled("deepseek", true);

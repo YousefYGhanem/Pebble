@@ -170,7 +170,8 @@ impl Inner {
     fn serve(&self, mut stream: TcpStream) {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
         let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
-        let reply = match http::read_request(&mut stream) {
+        // the token is checked from the head: a request without it is refused before its body is read
+        let reply = match http::read_request_if(&mut stream, |r| same(r.header(TOKEN_HEADER).unwrap_or("").as_bytes(), self.token.as_bytes())) {
             Some(req) => self.route(&req),
             None => status(400),
         };

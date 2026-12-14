@@ -1,7 +1,7 @@
 // Opening shelf files: with their default app, or shown selected in Explorer; and where snips are saved.
 use std::path::{Path, PathBuf};
 use windows::Win32::System::Com::CoTaskMemFree;
-use windows::Win32::UI::Shell::{FOLDERID_Pictures, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, ShellExecuteW};
+use windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Pictures, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SHOpenFolderAndSelectItems, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Result, w};
 
@@ -21,15 +21,23 @@ pub fn show_in_folder(path: &Path) -> Result<()> {
     r
 }
 
-/// Pictures\Pebble, made when missing: where snips go.
-pub fn pebble_pictures() -> std::io::Result<PathBuf> {
-    let dir = unsafe {
-        let p = SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None).map_err(std::io::Error::other)?;
+fn known(id: &windows::core::GUID) -> std::io::Result<PathBuf> {
+    unsafe {
+        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).map_err(std::io::Error::other)?;
         let s = p.to_string();
         CoTaskMemFree(Some(p.0 as _));
-        PathBuf::from(s.map_err(std::io::Error::other)?)
+        Ok(PathBuf::from(s.map_err(std::io::Error::other)?))
     }
-    .join("Pebble");
+}
+
+/// Where Windows really keeps Documents and Downloads (often moved to OneDrive), else %USERPROFILE%\<name>.
+pub fn documents() -> PathBuf { known(&FOLDERID_Documents).unwrap_or_else(|_| home().join("Documents")) }
+pub fn downloads() -> PathBuf { known(&FOLDERID_Downloads).unwrap_or_else(|_| home().join("Downloads")) }
+fn home() -> PathBuf { std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default() }
+
+/// Pictures\Pebble, made when missing: where snips go.
+pub fn pebble_pictures() -> std::io::Result<PathBuf> {
+    let dir = known(&FOLDERID_Pictures)?.join("Pebble");
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
 }

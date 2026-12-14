@@ -47,6 +47,28 @@ fn fetch(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
     Ok(data)
 }
 
+/// A big file to `path`, picking up where a dropped or timed-out try stopped (a Range request from what is there):
+/// up to 5 tries of 10 minutes each, so a slow line gets there instead of starting over every time.
+fn fetch_to(url: &str, path: &Path) -> Result<(), String> {
+    let mut last = String::new();
+    for _ in 0..5 {
+        let have = std::fs::metadata(path).map_or(0, |m| m.len());
+        let req = crate::providers::agent(Some(Duration::from_secs(600))).get(url);
+        let req = if have > 0 { req.header("range", format!("bytes={have}-")) } else { req };
+        let mut res = match req.call() { Ok(r) => r, Err(e) => { last = format!("the download failed ({e})"); continue } };
+        let status = res.status().as_u16();
+        if status == 416 && have > 0 { return Ok(()) } // all of it is here already
+        if !res.status().is_success() { return Err(format!("the download failed ({status})")) }
+        // 206: the rest, after what is there; 200: the server sent all of it again
+        let mut file = std::fs::OpenOptions::new().create(true).write(true).append(status == 206).truncate(status != 206).open(path).map_err(|e| e.to_string())?;
+        match std::io::copy(&mut res.body_mut().as_reader(), &mut file) {
+            Ok(_) => return Ok(()),
+            Err(e) => last = format!("the download failed ({e})"),
+        }
+    }
+    Err(last)
+}
+
 /// A voice's settings for the 2023 engine: newer voices list a few two-letter phonemes ("aɪ") that it refuses to load;
 /// it reads phonemes one letter at a time, so it never asks for those and they can go.
 pub fn for_this_engine(json: &[u8]) -> Vec<u8> {
@@ -172,9 +194,12 @@ impl Voices {
         if files.is_empty() { return Err(format!("{voice}: not in the voices list")) }
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         for (remote, md5) in files {
-            let data = fetch(&format!("{HUB}{remote}"), Duration::from_secs(600)).map_err(|e| format!("{voice}: {e}"))?;
-            if hex(&Md5::digest(&data)) != md5 { return Err(format!("{voice}: the download does not match")) }
             let local = self.dir.join(remote.rsplit('/').next().unwrap_or(&remote));
+            let dl = local.with_extension("download");
+            fetch_to(&format!("{HUB}{remote}"), &dl).map_err(|e| format!("{voice}: {e}"))?;
+            let data = std::fs::read(&dl).map_err(|e| e.to_string())?;
+            let _ = std::fs::remove_file(&dl);
+            if hex(&Md5::digest(&data)) != md5 { return Err(format!("{voice}: the download does not match")) }
             let part = local.with_extension("part");
             std::fs::write(&part, if remote.ends_with(".json") { for_this_engine(&data) } else { data }).map_err(|e| e.to_string())?;
             std::fs::rename(&part, &local).map_err(|e| e.to_string())?;

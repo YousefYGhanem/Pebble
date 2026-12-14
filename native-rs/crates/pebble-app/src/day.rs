@@ -73,6 +73,8 @@ pub struct Today {
     clips: History,
     thumbs: HashMap<u64, Image>,
     shelf: Vec<PathBuf>,
+    /// the shelf as shelf.json last held it (written only when it changes)
+    shelf_saved: Vec<PathBuf>,
     snip: Option<pebble_shell::snip::Snip>,
     notes: Notes,
     todos: Todos,
@@ -165,7 +167,7 @@ impl Today {
         let (now, l) = (now_ms(), local());
         Today {
             dir: dir.to_path_buf(), jobs: tx, np: None, track: String::new(), cover: None, lyrics: Default::default(), sound: Sound::default(),
-            apps: vec![], clips: History::default(), thumbs: HashMap::new(), shelf: vec![], snip: None,
+            apps: vec![], clips: History::default(), thumbs: HashMap::new(), shelf: load_shelf(dir), shelf_saved: load_shelf(dir), snip: None,
             notes: Notes::load(dir), todos: Todos::load(dir), focus: focus::Focus::default(), timers: Timers::default(),
             screen: Screen::load(dir, now, l), well: wellness::fresh(now, l), undo: None, remind: None, guard: Default::default(), prayer: None, minute: 0, fg: String::new(),
         }
@@ -191,6 +193,11 @@ impl App {
     pub fn push_day(&mut self) {
         if self.scene.is_some() { return }
         crate::phone::set_shelf(&self.today.shelf);
+        if self.today.shelf != self.today.shelf_saved {
+            self.today.shelf_saved = self.today.shelf.clone();
+            let list: Vec<serde_json::Value> = self.today.shelf.iter().map(|p| serde_json::json!({ "path": p.display().to_string() })).collect();
+            if let Err(e) = pebble_core::store::write_json_atomic(&self.today.dir.join("shelf.json"), &serde_json::Value::Array(list)) { warn!("shelf", "not saved: {e}"); }
+        }
         let s = &self.store.settings;
         let (now, l) = (now_ms(), local());
         let td = &self.today;
@@ -225,7 +232,7 @@ impl App {
             focus, focus_done, focus_sound: s.music.focus_sound.clone(),
             timers: td.timers.running().iter().map(|x| d::Timer { id: id64(&x.id), name: x.name.clone(), ends_at: x.ends_at }).collect(),
             prayer: td.prayer.clone(),
-            screen: td.screen.top(5).into_iter().map(|a| (a.name, a.seconds.max(0) as u64)).collect(),
+            screen: if s.screen_time.enabled { td.screen.top(5).into_iter().map(|a| (a.name, a.seconds.max(0) as u64)).collect() } else { vec![] },
             glasses: td.well.glasses,
             update: crate::updates::ready(),
             drop: self.phone_view(),
@@ -457,7 +464,8 @@ impl App {
     pub fn dropped(&mut self, what: usize) {
         self.island.set_dropping(matches!(what, pebble_shell::drop::ENTER | pebble_shell::drop::OVER) && !self.island.open);
         if what == pebble_shell::drop::DROP {
-            for f in pebble_shell::drop::take_dropped() {
+            // files only: a folder dropped on the island can't be sent to the phone or shown on the shelf
+            for f in pebble_shell::drop::take_dropped().into_iter().filter(|f| f.is_file()) {
                 if !self.today.shelf.contains(&f) { self.today.shelf.insert(0, f); }
             }
             self.today.shelf.truncate(30);
@@ -523,10 +531,12 @@ impl App {
             Some(wellness::Kind::Stand) => { self.chime(); self.today.remind = Some((Remind::Stand, t("i.well.stand", &[]), Instant::now())); }
             None => {}
         }
-        // screen time: the app in front, counted while you're there
-        let fg = foreground_app();
-        if fg != self.today.fg { self.today.fg = fg.clone(); self.today.screen.foreground(&fg, now, idle, l); }
-        if self.today.screen.tick(now, idle, l) && (now / 60_000) % 5 == 0 { self.today.save(); }
+        // screen time: the app in front, counted while you're there (Settings → Screen time off: nothing is counted)
+        if s.screen_time.enabled {
+            let fg = foreground_app();
+            if fg != self.today.fg { self.today.fg = fg.clone(); self.today.screen.foreground(&fg, now, idle, l); }
+            if self.today.screen.tick(now, idle, l) && (now / 60_000) % 5 == 0 { self.today.save(); }
+        }
         // prayer: the next one; when its time comes, a peek, a chime and (if asked) a toast and music paused
         let p = &s.prayer;
         let next = match (p.enabled, p.lat, p.lng) {
@@ -559,6 +569,13 @@ fn foreground_app() -> String {
     pebble_win::process::name_of(pid).unwrap_or_default()
 }
 
+/// The shelf kept across restarts (as Electron's shelf.json): the files that are still there.
+fn load_shelf(dir: &Path) -> Vec<PathBuf> {
+    let Ok(text) = std::fs::read_to_string(dir.join("shelf.json")) else { return vec![] };
+    let list: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap_or_default();
+    list.iter().filter_map(|v| v["path"].as_str()).map(PathBuf::from).filter(|p| p.is_file()).take(30).collect()
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -567,3 +584,4 @@ mod tests {
         assert_ne!(super::id64("a"), super::id64("b"));
     }
 }
+

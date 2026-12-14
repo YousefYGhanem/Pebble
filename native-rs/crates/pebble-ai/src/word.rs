@@ -34,15 +34,39 @@ pub fn parse_fixes(answer: &str, text: &str) -> Vec<Fix> {
     list.iter().filter_map(|f| {
         let (find, replace, reason) = (s(f, "find")?, s(f, "replace")?, s(f, "why").or_else(|| s(f, "reason"))?);
         let ok = !find.is_empty() && find.chars().count() <= MAX_LEN && replace.chars().count() <= MAX_LEN
-            && !find.contains(['\r', '\n']) && !replace.contains(['\r', '\n']) && find != replace && text.contains(&find);
-        ok.then_some(Fix { find, replace, reason })
+            && !find.contains(['\r', '\n']) && !replace.contains(['\r', '\n']) && find != replace;
+        if !ok { return None }
+        Some(Fix { find: in_text(&find, text)?, replace, reason })
     }).take(MAX_FIXES).collect()
 }
 
+/// Curly and straight quotes as one letter (an AI often writes ' where Word has ’); each maps to one char, so the
+/// char positions of the two strings match.
+fn plain(s: &str) -> Vec<char> { s.chars().map(|c| match c { '‘' | '’' => '\'', '“' | '”' => '"', c => c }).collect() }
+
+/// `find` as the document spells it: itself, or the same text with the document's own quotes.
+fn in_text(find: &str, text: &str) -> Option<String> {
+    if text.contains(find) { return Some(find.to_string()) }
+    let (t, f) = (plain(text), plain(find));
+    let at = t.windows(f.len()).position(|w| w == f.as_slice())?;
+    Some(text.chars().skip(at).take(f.len()).collect())
+}
+
+/// What the AI answered, read: an answer that can't be read, or fixes that all missed the text, are errors, so they
+/// never show as "nothing to fix".
+pub fn read_answer(answer: &str, text: &str) -> Result<Vec<Fix>, String> {
+    let unreadable = || "The AI's answer could not be read. Try again.".to_string();
+    let (Some(a), Some(b)) = (answer.find('['), answer.rfind(']')) else { return Err(unreadable()) };
+    let Ok(Value::Array(list)) = serde_json::from_str::<Value>(answer.get(a..=b).ok_or_else(unreadable)?) else { return Err(unreadable()) };
+    let fixes = parse_fixes(answer, text);
+    if !list.is_empty() && fixes.is_empty() { return Err("The AI's fixes didn't match the document's text. Try again.".into()) }
+    Ok(fixes)
+}
+
 /// Asks the chosen provider for fixes of `text` (cut at `MAX_TEXT`). Blocking.
-pub fn fixes_for(chat: &Chat, s: &settings::Chat, text: &str) -> Result<Vec<Fix>, AiError> {
+pub fn fixes_for(chat: &Chat, s: &settings::Chat, text: &str, stop: &std::sync::atomic::AtomicBool) -> Result<Vec<Fix>, AiError> {
     let text = limit(text);
-    Ok(parse_fixes(&chat.complete(s, FIX_PROMPT, text)?, text))
+    read_answer(&chat.complete(s, FIX_PROMPT, text, stop)?, text).map_err(AiError::Provider)
 }
 
 #[cfg(test)]
@@ -50,6 +74,15 @@ mod tests {
     use super::*;
 
     const TEXT: &str = "Teh cat sat on the mat. It were happy.";
+
+    #[test]
+    fn unreadable_or_all_missed_is_an_error_and_quotes_match_loosely() {
+        assert_eq!(read_answer("[]", TEXT), Ok(vec![]));
+        assert!(read_answer("no JSON", TEXT).unwrap_err().contains("could not be read"));
+        assert!(read_answer(r#"[{"find":"nowhere","replace":"x","why":"?"}]"#, TEXT).unwrap_err().contains("didn't match"));
+        let f = read_answer(r#"[{"find":"it's mat","replace":"its mat","why":"grammar"}]"#, "On it’s mat.").unwrap();
+        assert_eq!(f[0].find, "it’s mat");
+    }
 
     #[test]
     fn parses_through_fences_and_chatter() {
@@ -98,7 +131,7 @@ mod tests {
             on("[{\"find\":\"aa\",\"replace\":\"bb\",\"why\":\"w\"}]");
             Ok(())
         }));
-        let f = fixes_for(&chat, &settings::Chat { provider: "free".into(), model: String::new(), read_aloud: false, voice: String::new() }, &"aa".repeat(MAX_TEXT)).unwrap();
+        let f = fixes_for(&chat, &settings::Chat { provider: "free".into(), model: String::new(), read_aloud: false, voice: String::new() }, &"aa".repeat(MAX_TEXT), &Default::default()).unwrap();
         assert_eq!(f.len(), 1);
     }
 }

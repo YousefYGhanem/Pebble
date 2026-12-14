@@ -112,6 +112,9 @@ struct App {
     chat: pebble_chatapps::Bridge,
     /// test mode: the scene playing (the real sessions and day wait)
     scene: Option<String>,
+    /// the settings and theme last applied: a reload that finds them the same (our own save, seen again by the
+    /// file watcher) does nothing; shortcuts are registered again only when General changed
+    applied: (pebble_core::settings::Settings, pebble_core::theme::Theme),
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -211,12 +214,16 @@ impl App {
     fn reload(&mut self) {
         self.store.load();
         high_contrast(&mut self.store);
+        let now = (self.store.settings.clone(), self.store.theme.clone());
+        if now == self.applied { return self.settings_push() }
+        let shortcuts = now.0.general != self.applied.0.general;
+        self.applied = now;
         self.island.set_theme(self.store.settings.clone(), self.store.theme.clone());
         self.place();
         updates::set_on(self.store.settings.general.updates);
         self.agents.apply(&self.store.settings);
         self.chat.follow_desktop(&self.store.settings.chat_apps.desktop);
-        self.bind_shortcuts();
+        if shortcuts { self.bind_shortcuts(); }
         self.connectors_context();
         self.push_day();
         self.settings_push();
@@ -294,6 +301,8 @@ fn attach_console() {
 /// Uninstalling: Pebble Native out of every agent's config and of the shells' start-up files.
 fn uninstall_hooks() {
     for e in pebble_agents::remove_all() { eprintln!("{e}"); }
+    // and no Run value left pointing at an exe that is about to be deleted
+    if let Err(e) = pebble_win::startup::set(false) { eprintln!("start with Windows: {e}"); }
     let docs = settings::documents();
     for sh in pebble_agents::terminals::shells(&docs) {
         if let Err(e) = pebble_agents::terminals::remove(&pebble_agents::terminals::profile_file(sh, &docs)) { eprintln!("{sh:?}: {e}"); }
@@ -320,6 +329,9 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         _ => {}
     }
     if msg == frames::WM_FRAME { frames::taken(); }
+    // the tray menu runs its own message loop: it opens after the app is let go, or what arrives meanwhile
+    // (clipboard copies, hotkeys, settings reloads) would find the app busy and be dropped
+    let mut menu = None;
     let handled = APP.with(|cell| {
         let Ok(mut slot) = cell.try_borrow_mut() else { return false };
         let Some(app) = slot.as_mut() else { return false };
@@ -333,7 +345,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 app.effects();
                 app.present();
                 frames::slow(!app.island.moving(now));
-                if !app.island.animating(now) {
+                // hidden (full-screen game) or nothing moving: no frames until something kicks them again
+                if !app.island.animating(now) || !unsafe { IsWindowVisible(app.win.hwnd) }.as_bool() {
                     app.anim = false;
                     frames::stop();
                     app.a11y.update(&app.island.a11y(), app.island.a11y_focus(), app.scale); // where things came to rest
@@ -407,9 +420,19 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             // clicked elsewhere: the field lets go of the keyboard
             WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => { app.prev_fg = None; app.island.field_cancel(); app.changed(); }
             WM_SETTINGS => app.reload(),
+            m if m == tray::taskbar_created() => app.tray_again(),
             WM_SETTINGCHANGE if wp.0 == SPI_SETHIGHCONTRAST.0 as usize => app.retheme(),
-            WM_SETTINGCHANGE => { app.island.refresh_system_motion(); app.retheme(); }
+            // the taskbar moved, resized or hides itself now: the island goes back to the top of the work area
+            WM_SETTINGCHANGE if wp.0 == SPI_SETWORKAREA.0 as usize => { app.place(); app.kick(); }
+            WM_SETTINGCHANGE => {
+                app.island.refresh_system_motion();
+                // light or dark mode changed ("auto" theme follows it); other changes don't touch the theme
+                let what = if lp.0 == 0 { String::new() } else { unsafe { windows::core::PCWSTR(lp.0 as *const u16).to_string() }.unwrap_or_default() };
+                if what == "ImmersiveColorSet" { app.retheme() } else { app.kick() }
+            }
             WM_POWERBROADCAST if wp.0 == PBT_APMRESUMEAUTOMATIC as usize => app.resumed(),
+            // Windows is shutting down or signing out: the process may end without the message loop finishing
+            WM_ENDSESSION if wp.0 != 0 => { app.island.flush_note(); app.changed(); app.today.save(); app.agents.close(); }
             WM_UPDATE => {
                 if let (1, Some(v)) = (wp.0, updates::ready()) {
                     tray::notice(hwnd, "Pebble Native", &pebble_core::t("m.tray.update", &[("version", &v)]));
@@ -421,7 +444,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
             tray::WM_TRAY => match (lp.0 & 0xffff) as u32 {
                 WM_LBUTTONUP => app.toggle(),
-                WM_CONTEXTMENU | WM_RBUTTONUP => tray::menu(hwnd, updates::ready().as_deref(), app.island.tucked, app.store.settings.features.toasts, app.store.settings.features.sound),
+                WM_CONTEXTMENU | WM_RBUTTONUP => menu = Some((updates::ready(), app.island.tucked, app.store.settings.features.toasts, app.store.settings.features.sound)),
                 _ => {}
             },
             WM_COMMAND => match wp.0 & 0xffff {
@@ -464,6 +487,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         }
         true
     });
+    if let Some((update, tucked, toasts, sound)) = menu { tray::menu(hwnd, update.as_deref(), tucked, toasts, sound); }
     if handled { LRESULT(0) } else { unsafe { DefWindowProcW(hwnd, msg, wp, lp) } }
 }
 
@@ -473,7 +497,8 @@ fn shots(dir: &std::path::Path) -> Result<()> {
     use pebble_state::Session;
     let _ = std::fs::create_dir_all(dir);
     let gfx = Gfx::new()?;
-    let settings = pebble_core::settings::Settings::default();
+    let mut settings = pebble_core::settings::Settings::default();
+    settings.pip.outfit = "none".into(); // the same shots whatever the date (no seasonal hat on the website all year)
     let w = view::window_width(&settings);
     let now = 1_796_385_600_000; // 2026-12-04 12:00 UTC
     let (running, permission, question, usage, day) = (scenes::running(now), scenes::permission(now), scenes::question(now), scenes::usage(now), scenes::day(now));
@@ -672,11 +697,13 @@ fn main() -> Result<()> {
     let (pos, scale, w, h) = screens::placement(&store.settings, view::window_width(&store.settings), view::WINDOW_HEIGHT);
     let win = Layered::new(&gfx, instance::CLASS, w!("Pebble Native"), pos, w, h)?;
     let hwnd = win.hwnd;
+    instance::mark(hwnd);
     let hwnd_bits = hwnd.0 as usize; // HWND isn't Send; the watcher only posts to it
     // the tray waits on Explorer (about 240 ms measured): it comes up beside the first frame, not before it
     let tray_icon = store.settings.general.icon.clone();
     let _ = std::thread::Builder::new().name("tray".into()).spawn(move || {
         let hwnd = HWND(hwnd_bits as *mut _);
+        tray::taskbar_created();
         tray::add(hwnd, &tray_icon, &tray::tip(0, 0, false));
         if instance::electron_pebble_runs() {
             tray::notice(hwnd, "Pebble is running too", "Pebble Native and Pebble both sit at the top of the screen. Quit one of them from its tray icon.");
@@ -694,10 +721,12 @@ fn main() -> Result<()> {
     APP.with(|cell| {
         let today = day::Today::start(&dir);
         let chat = chatapps::start(&dir, &store.settings.chat_apps.desktop);
-        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default(), phone: phone::Phone::default(), chat, scene: None };
+        let applied = (store.settings.clone(), store.theme.clone());
+        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default(), phone: phone::Phone::default(), chat, scene: None, applied };
         app.prefs.port = app.agents.install().port as i64;
         // Start with Windows follows what is saved (the installer or another copy may have changed the Run key)
-        if pebble_win::startup::is_on() != app.store.settings.general.start_with_windows && let Err(e) = pebble_win::startup::set(app.store.settings.general.start_with_windows) {
+        // (only when the value is this exe's or missing: a copy with another data folder never rewrites another's)
+        if pebble_win::startup::is_on() != app.store.settings.general.start_with_windows && pebble_win::startup::ours_or_none() && let Err(e) = pebble_win::startup::set(app.store.settings.general.start_with_windows) {
             warn!("startup", "{e}");
         }
         app.connectors_context();

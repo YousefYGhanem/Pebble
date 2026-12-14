@@ -69,6 +69,9 @@ pub enum Phase { Hello, Normal, Bye, Gone }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Peek { pub icon: &'static str, pub title: String, pub sub: String, pub value: String, pub ring: f32, pub warn: bool }
 
+/// How long a clicked button shows pressed (s).
+const PRESSED: f32 = 0.12;
+
 pub struct Island {
     pub settings: Settings,
     pub theme: Theme,
@@ -87,6 +90,8 @@ pub struct Island {
     views: Views,
     /// a control pressed and not yet let go: a slider being dragged, a shelf file that may be dragged out
     press: Option<(f32, f32, Hit)>,
+    /// a button just clicked (island seconds, its frame): drawn pressed for a moment
+    pressed_at: Option<(f32, pebble_ui::layout::Frame)>,
     /// the note editor changed at (island seconds), not yet saved
     note_dirty: Option<f32>,
     stopped_since: HashMap<String, i64>,
@@ -172,7 +177,7 @@ impl Island {
         let pal = Pal::new(&theme);
         let mut i = Island {
             settings, theme, pal, sessions: vec![], usage: vec![], history: vec![], open: false, tucked: false, phase: Phase::Hello,
-            page: Page::default(), page_id: PageId::Home, day: Day::default(), chat: Default::default(), views: Views::default(), press: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
+            page: Page::default(), page_id: PageId::Home, day: Day::default(), chat: Default::default(), views: Views::default(), press: None, pressed_at: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
             rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
             look_x: Spring::new(0.0), look_y: Spring::new(0.0), split: Spring::new(0.0), kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, game: false, game_tuck: false, blink_at: -10.0, wink: false,
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
@@ -373,6 +378,7 @@ impl Island {
 
     /// Opens on a page (files dragged over the island open Files).
     pub fn open_page(&mut self, p: PageId) {
+        self.flush_note();
         self.tucked = false;
         self.open = true;
         self.page_id = p;
@@ -392,6 +398,8 @@ impl Island {
     }
 
     fn page_for_open(&self) -> PageId {
+        // a phone drop still runs: back to its QR code (opening another page would stop it)
+        if self.day.drop.is_some() { return PageId::Files }
         // working, asking, or done/stopped and not looked at yet (as Electron)
         if self.sessions.iter().any(|s| matches!(s.status, Status::Running | Status::Question) || matches!(s.status, Status::Done | Status::Error) && s.seen_at.is_none()) { return PageId::Agents }
         if self.day.music_on && self.day.media.as_ref().is_some_and(|m| m.playing) { return PageId::Music }
@@ -401,12 +409,13 @@ impl Island {
     }
 
     pub fn toggle(&mut self) {
+        self.flush_note();
         if self.tucked { self.tucked = false; self.open_now() } else if self.open { self.open = false } else { self.open_now() }
         if !self.open { self.focus_field(None); self.focus_first = false; self.effects.push(Effect::Release); }
         self.retarget();
     }
 
-    pub fn tuck(&mut self) { self.tucked = !self.tucked; self.open = false; self.retarget(); }
+    pub fn tuck(&mut self) { self.flush_note(); self.tucked = !self.tucked; self.open = false; self.retarget(); }
 
     /// Opens on a session (a toast was clicked).
     pub fn expand(&mut self, session: Option<&str>) {
@@ -428,6 +437,7 @@ impl Island {
 
     /// Quitting: the eyes close, the island shrinks into the edge, then Effect::Gone.
     pub fn bye(&mut self) {
+        self.flush_note();
         self.effects.push(Effect::Chirp("bye"));
         if self.reduced() { self.phase = Phase::Gone; self.effects.push(Effect::Gone); return }
         self.phase = Phase::Bye;
@@ -536,9 +546,11 @@ impl Island {
         let springs = [&self.top, &self.eyes, &self.eye_dx, &self.eye_y, &self.split, &self.look_x, &self.look_y];
         !self.rect.settled() || springs.iter().any(|s| !s.settled()) || self.kick_at.is_some()
             || matches!(self.phase, Phase::Hello | Phase::Bye) || self.hover_since.is_some() || self.left_at.is_some() || self.peek.is_some()
-            || (!self.reduced() && matches!(self.mood(), Mood::Dizzy | Mood::Dancing))
+            // Pip moves only where it's drawn (a tucked island has no Pip to dance)
+            || (!self.reduced() && self.mode() != Mode::Tucked && matches!(self.mood(), Mood::Dizzy | Mood::Dancing))
             || self.slide.is_some_and(|(at, _)| t - at < 0.24)
             || self.press.is_some()
+            || self.pressed_at.is_some_and(|(at, _)| t - at < PRESSED)
             || self.particles.alive()
             // the split pill's line runs while its agent works
             || (!self.reduced() && self.split.value > 0.5 && self.split_status() == Some(Status::Running))
@@ -655,6 +667,7 @@ impl Island {
                 return;
             }
             self.focus_field(None);
+            self.pressed_at = Some((self.t, hit.frame));
             match &hit.action {
                 // a slider follows the mouse until it is let go; a shelf file opens on release, or is dragged out
                 Action::Slider(_) => { self.press = Some((x, y, hit.clone())); self.slide(&hit, x, false); }
@@ -1020,16 +1033,21 @@ impl Island {
         self.slide_prev = now_page;
         let reduced = self.reduced();
         let slide_x = self.slide.map_or(0.0, |(at, dir)| feel::slide_offset(dir, self.t - at, reduced));
+        let slide_a = self.slide.map_or(1.0, |(at, _)| feel::slide_alpha(self.t - at, reduced));
+        let pressed = self.pressed_at.filter(|(at, _)| self.t - at < PRESSED).map(|(_, f)| f);
         let tok = &self.theme.tokens;
         let sp = &self.settings.pip;
         let (body, visor) = pip::colors(&sp.look, &sp.body, &sp.visor, tok);
         let openness = self.eyes.value / 100.0;
         let outfit = self.outfit();
         let custom = outfit.as_ref().and_then(|o| self.custom_outfits.iter().find(|(id, _)| id == o)).map(|(_, svg)| svg);
-        // a hat needs room in the small island: Pip gets a little smaller and sits a little lower
-        let hat = outfit.as_deref().is_some_and(|o| custom.is_some() || pip::HATS.contains(&o)) && b.h < 44.0;
+        // a hat needs room: Pip gets a little smaller and sits a little lower; in the open island and the ask card
+        // (Pip near the top edge) low enough that the tallest hat, about 1.2 sizes above his middle, stays in
+        let hat = outfit.as_deref().is_some_and(|o| custom.is_some() || pip::HATS.contains(&o));
         let size = (b.h * 0.62).clamp(10.0, 24.0) * if hat { 0.8 } else { 1.0 };
-        let (px, py) = (window_w / 2.0 + self.eye_dx.value * (b.w / target.w.max(1.0)), b.y + self.eye_y.value.min(b.h / 2.0) + if hat { size * 0.22 } else { 0.0 });
+        let py = b.y + self.eye_y.value.min(b.h / 2.0);
+        let py = if !hat { py } else if b.h < 44.0 { py + size * 0.22 } else { py.max(b.y + size * 1.25) };
+        let px = window_w / 2.0 + self.eye_dx.value * (b.w / target.w.max(1.0));
         let bt = (self.t - self.blink_at) / 0.14;
         let blink = (0.0..1.0).contains(&bt) && matches!(mood, Mood::Idle | Mood::Curious | Mood::Focused);
         let squash = self.kick_at.map_or(0.0, |at| jelly(self.t - at, JELLY)) * 1.6;
@@ -1078,7 +1096,7 @@ impl Island {
         })??;
         if opacity > 0.0 {
             c.layer(&path, opacity, |c| -> Result<()> {
-                let mut ui = Ui { c, pal: &pal, hits: &mut hits, mouse, focus: focus.as_ref() };
+                let mut ui = Ui { c, pal: &pal, hits: &mut hits, mouse, focus: focus.as_ref(), pressed };
                 content_h = match mode {
                     Mode::Medium => { self.medium(&mut ui, ox, oy, target.w, &shown)?; content_h }
                     Mode::Resting => { self.resting(&mut ui, ox, oy, target.w)?; content_h }
@@ -1087,13 +1105,20 @@ impl Island {
                         let badges: Vec<PageId> = if shown.iter().any(|s| s.ask.is_some()) && self.page_id != PageId::Agents { vec![PageId::Agents] } else { vec![] };
                         pages::nav(&mut ui, ox, oy + 8.0, target.w, self.page_id, &badges, &self.settings.island.hidden_pages)?;
                         let (ox, top) = (ox + slide_x, oy + pages::TOP);
-                        pages::TOP + if self.page_id == PageId::Agents {
-                            agents::page(&mut ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked },
-                                ox, top - 10.0, target.w, &shown, &self.usage, &self.history, self.now_ms, &self.settings)? - 10.0
-                        } else {
-                            let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced, chat: &self.chat };
-                            pages::draw(&mut ui, &mut cx, self.page_id, ox, top, target.w, &shown)? + 8.0
-                        }
+                        let mut page = |ui: &mut Ui| -> Result<f32> {
+                            Ok(if self.page_id == PageId::Agents {
+                                agents::page(ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked },
+                                    ox, top - 10.0, target.w, &shown, &self.usage, &self.history, self.now_ms, &self.settings)? - 10.0
+                            } else {
+                                let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced, chat: &self.chat, page: &mut self.page };
+                                pages::draw(ui, &mut cx, self.page_id, ox, top, target.w, &shown)? + 8.0
+                            })
+                        };
+                        // the new page fades in while it slides (a layer only then: it costs a little each frame)
+                        pages::TOP + if slide_a < 1.0 {
+                            let Ui { c, pal, hits, mouse, focus, pressed } = ui;
+                            c.layer(&path, slide_a, |c| page(&mut Ui { c, pal, hits, mouse, focus, pressed }))??
+                        } else { page(&mut ui)? }
                     }
                     _ => content_h,
                 };
@@ -1164,6 +1189,9 @@ impl Island {
             _ => {}
         }
     }
+
+    /// A note edit still waiting for its half second is saved now (closing, leaving the page, quitting, shutdown).
+    pub fn flush_note(&mut self) { if self.note_dirty.is_some() { self.save_note() } }
 
     fn save_note(&mut self) {
         let Some(id) = self.views.editing.clone() else { return };

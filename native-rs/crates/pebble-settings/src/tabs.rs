@@ -630,6 +630,7 @@ fn pick(ui: &mut Ui, v: &View, c: &pebble_connectors::View, fl: &pebble_connecto
 
 /// The release notes that come with Pebble Native, newest first (add each release's file here).
 pub const NOTES: &[(&str, &str)] = &[
+    ("0.7.1", include_str!("../../../release-notes/0.7.1.md")),
     ("0.7.0", include_str!("../../../release-notes/0.7.0.md")),
     ("0.6.0", include_str!("../../../release-notes/0.6.0.md")),
     ("0.5.0", include_str!("../../../release-notes/0.5.0.md")),
@@ -654,6 +655,8 @@ fn whats_new(ui: &mut Ui, v: &View) -> Result<()> {
     let mut x = ui.x;
     for (i, (r, _)) in releases.iter().enumerate() {
         let label = if i == 0 { format!("{r} · {}", t("whatsnew.latest")) } else { r.to_string() };
+        // a narrow window: the next button goes on a new line, not past the edge
+        if x > ui.x && x + ui.button_size(&label)? > ui.x + ui.w { x = ui.x; ui.y += 36.0; }
         x += ui.button(x, ui.y, &label, On::Local(format!("release:{r}")), i == chosen, false)? + 6.0;
         if let Some(h) = ui.hits.last_mut() { h.role = pebble_ui::a11y::Role::Tab; h.toggled = Some(i == chosen); }
     }

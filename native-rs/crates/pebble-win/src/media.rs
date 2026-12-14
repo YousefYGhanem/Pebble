@@ -24,7 +24,9 @@ fn is_playing(s: &Session) -> bool {
 /// Whatever really plays wins (Spotify first), else what Windows calls current, else any.
 fn pick() -> Result<Option<Session>, String> {
     let m = manager()?;
-    let all: Vec<Session> = m.GetSessions().map_err(err)?.into_iter().collect();
+    // by index up to the size read once, never the list's own iterator (see accessories::controllers)
+    let list = m.GetSessions().map_err(err)?;
+    let all: Vec<Session> = (0..list.Size().unwrap_or(0).min(32)).filter_map(|i| list.GetAt(i).ok()).collect();
     let spotify = |s: &Session| s.SourceAppUserModelId().is_ok_and(|id| id.to_string_lossy().to_lowercase().contains("spotify"));
     Ok(all.iter().filter(|s| is_playing(s)).max_by_key(|s| spotify(s)).cloned().or_else(|| m.GetCurrentSession().ok()).or_else(|| all.first().cloned()))
 }

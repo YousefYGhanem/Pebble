@@ -23,9 +23,12 @@ pub struct Imported {
     pub skipped: Vec<String>,
 }
 
-/// %APPDATA%\Pebble, Electron Pebble's data folder.
+/// Electron Pebble's data folder: %APPDATA%\Pebble, or %USERPROFILE%\.pebble for the Microsoft Store version (its
+/// %APPDATA% is the package's own); the one that holds a settings.json.
 pub fn pebble_dir() -> PathBuf {
-    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Pebble")
+    let roaming = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Pebble");
+    let store = std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".pebble"));
+    match store { Some(s) if !roaming.join("settings.json").exists() && s.join("settings.json").exists() => s, _ => roaming }
 }
 
 /// Whether the import has run (once is enough; it is offered, never repeated).
@@ -37,6 +40,9 @@ fn read(file: &Path) -> Option<Value> { serde_json::from_str(&std::fs::read_to_s
 fn valid_settings(theirs: &Value) -> Map<String, Value> {
     let (defaults, mut out) = (defaults_json(), Map::new());
     let ok = |k: &str, v: &Value| settings::parse(&json!({ k: v })).is_ok();
+    let mut theirs = theirs.clone();
+    // starting with Windows stays Native's own choice: both apps at logon would fight for the top of the screen
+    if let Some(g) = theirs.get_mut("general").and_then(Value::as_object_mut) { g.remove("startWithWindows"); }
     for (k, v) in theirs.as_object().into_iter().flatten() {
         if !defaults.get(k).is_some() || k == "server" { continue } // Native has its own port
         if ok(k, v) { out.insert(k.clone(), v.clone()); continue }
@@ -143,6 +149,7 @@ mod tests {
         let s: Value = read(&to.join("settings.json")).unwrap();
         assert_eq!(s["theme"], "mist");
         assert_eq!(s["general"]["icon"], "cream");
+        assert!(s["general"].get("startWithWindows").is_none());
         assert!(s.get("server").is_none() && s.get("bogus").is_none() && s["island"].get("width").is_none());
         assert!(settings::parse(&s).is_ok());
         assert!(read(&to.join("todos.json")).unwrap().to_string().contains("keep"));
