@@ -6,14 +6,15 @@ const en: Content = {
   lang: 'en',
   dir: 'ltr',
   meta: {
-    title: 'Pebble: your AI agents, at the top of your screen',
-    description: 'A free, open-source island for Windows that follows Claude Code, Codex, Gemini CLI, Cursor and more, and lets you answer them from the top of your screen. With Pip, music, files, focus and your day.'
+    title: 'Pebble: a living, notch-style island for Windows',
+    description: 'A free, open-source notch-style island for Windows 10 and 11, with Pip inside: music and synced lyrics, weather, notes, a quick bar, and your AI coding agents (Claude Code, Codex, Gemini CLI, Cursor and more), answered from the top of your screen.'
   },
   nav: { skip: 'Skip to content', features: 'Features', how: 'Get started', faq: 'FAQ', github: 'GitHub', language: 'Language', menu: 'Sections' },
   hero: {
     eyebrow: 'Free and open source for Windows',
     title: 'A living island for Windows',
-    lead: 'Pebble is a small island at the top of your screen with Pip inside: your music and lyrics, the weather, notes and a quick bar, and your AI coding agents, live. When one needs you, answer it right there.',
+    lead: 'Your music, lyrics, weather, notes and AI agents, at the top of your screen.',
+    rotate: { before: 'Your', words: ['music', 'lyrics', 'weather', 'notes', 'AI agents'], after: 'at the top of your screen.' },
     download: 'Download for Windows',
     downloadSub: 'Latest release',
     store: 'Download from the Microsoft Store',

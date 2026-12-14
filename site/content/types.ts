@@ -58,7 +58,10 @@ export interface Content {
   hero: {
     eyebrow: string
     title: string
+    /** for screen readers: the rotating line in full */
     lead: string
+    /** the line under Pip: before, a word that keeps changing, after */
+    rotate: { before: string; words: string[]; after: string }
     download: string
     downloadSub: string
     /** the Store badge's text for screen readers (the badge's own words) */

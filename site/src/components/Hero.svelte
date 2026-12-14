@@ -24,6 +24,14 @@
   })
   const pipMood = $derived<PipMood>(petted ? 'love' : MOODS[moodAt]!)
 
+  // the line under Pip: one word changes every few seconds (music, lyrics... AI agents)
+  let wordAt = $state(0)
+  $effect(() => {
+    if (reducedMotion()) return
+    const id = setInterval(() => { if (heroSeen && !document.hidden) wordAt = (wordAt + 1) % h.rotate.words.length }, 2200)
+    return () => clearInterval(id)
+  })
+
   // The demo plays a song, then an agent's turn on a loop and waits for you at the question (it answers itself after a while).
   let phase = $state<IslandState>('resting')
   let loved = $state(false)
@@ -75,7 +83,10 @@
     <div class="pip intro" style="--i: 1" aria-hidden="true" onpointerenter={() => (petted = true)} onpointerleave={() => (petted = false)}>
       <PipCanvas mood={pipMood} scale={0.82} hello={!reducedMotion()} />
     </div>
-    <p class="lead intro" style="--i: 2">{h.lead}</p>
+    <p class="lead intro" style="--i: 2">
+      <span class="sr-only">{h.lead}</span>
+      <span aria-hidden="true">{h.rotate.before ? h.rotate.before + '\u00a0' : ''}<span class="word">{#key wordAt}<span class="w">{h.rotate.words[wordAt % h.rotate.words.length]}</span>{/key}</span>{site.lang === 'ar' ? '،' : ','} {h.rotate.after}</span>
+    </p>
     <div class="ctas intro" style="--i: 3">
       <DownloadButton />
       <StoreButton />
@@ -189,7 +200,22 @@
   .pip { inline-size: min(26rem, 80vw); block-size: clamp(13rem, 30vw, 20rem); margin-block: -0.5rem 0.25rem; cursor: pointer; }
   .intro { animation: rise 0.9s var(--ease-out) both; animation-delay: calc(0.35s + var(--i) * 0.06s); }
   @keyframes rise { from { opacity: 0; translate: 0 0.5em; filter: blur(8px); } }
-  .lead { max-inline-size: 36rem; margin: 1.5rem 0 2.25rem; font-size: clamp(1.05rem, 1.9vw, 1.2rem); color: var(--muted); line-height: 1.6; }
+  .lead {
+    max-inline-size: 40rem; margin: 1.25rem 0 2.25rem;
+    font-family: 'Segoe UI Variable Display', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+    font-size: clamp(1.45rem, 3.2vw, 2.15rem); font-weight: 600; letter-spacing: -0.03em; line-height: 1.2; color: var(--text);
+    text-wrap: balance;
+  }
+  :global(:lang(ar)) .lead { font-family: inherit; letter-spacing: 0; line-height: 1.45; }
+  /* the changing word: lavender-to-cyan, it rises in blurred and settles */
+  .word { display: inline-grid; vertical-align: bottom; }
+  .w {
+    grid-area: 1 / 1; padding-inline: 0.04em;
+    background: linear-gradient(90deg, #b9a8ff, #8b6dff 45%, #53e4ff); -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: word-in 0.6s var(--ease-out) both;
+  }
+  @keyframes word-in { from { opacity: 0; translate: 0 0.45em; filter: blur(6px); } }
+  @media (prefers-reduced-motion: reduce) { .w { animation: none; } }
   .ctas { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: center; align-items: center; }
   .small { margin: 1.25rem 0 0; color: var(--faint); font-size: 0.82rem; letter-spacing: 0.01em; }
 
