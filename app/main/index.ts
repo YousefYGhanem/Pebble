@@ -72,13 +72,51 @@ if (process.argv.includes('--remove-hooks')) {
   app.exit(0)
 }
 
+// the made-up state the capture and record modes show (no real sessions, usage or files)
+const sampleState = (): IslandState => ({ sessions: [], settings: store.settings, theme: store.theme, usage: { claude: { fiveHour: { used: 64, resetsAt: 0 }, sevenDay: { used: 22, resetsAt: 0 } } }, widgets: [], connectors: [], history: [], pip: { done: 12, achievements: [], custom: [], sleepy: false, playing: false }, extras: emptyExtras(), chat: { provider: 'Claude Code', ready: true, messages: [], busy: false }, update: null, day: { today: { ...emptyDay(Date.now()), tasks: 6, seconds: 5400, files: 14, agents: { claude: { tasks: 6, seconds: 5400 } }, spent: { claude: { unit: '%', base: 20, prev: 31, acc: 0 } } }, yesterday: null } })
+
+// `electron . --record=<folder>`: plays <folder>/timeline.json ([["scene", ms], ...]) in an off-screen island and
+// saves 30 fps frames to <folder>/frames/00000.png..., then quits (clips for the site and posts; like --capture).
+const recordDir = process.argv.find(a => a.startsWith('--record='))?.slice(9)
+if (recordDir) {
+  app.whenReady().then(async () => {
+    const timeline = JSON.parse(fs.readFileSync(path.join(recordDir, 'timeline.json'), 'utf8')) as [Scene, number][]
+    const win = createIsland(store.settings, true)
+    ipcMain.on(CH.ready, () => win.webContents.send(CH.state, sampleState()))
+    await new Promise<void>(r => win.webContents.once('did-finish-load', () => r()))
+    const agent = process.argv.find(a => a.startsWith('--record-agent='))?.slice(15)
+    if (agent) { const u = new URL(win.webContents.getURL()); u.searchParams.set('agent', agent); await win.loadURL(u.toString()) }
+    await new Promise(r => setTimeout(r, 1500)) // hello
+    win.webContents.setFrameRate(60)
+    let last: Electron.NativeImage | null = null
+    win.webContents.on('paint', (_e, _dirty, img) => { last = img })
+    win.webContents.invalidate()
+    const out = path.join(recordDir, 'frames'); fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true })
+    const frames: Buffer[] = []
+    const total = timeline.reduce((a, [, ms]) => a + ms, 0)
+    const start = Date.now()
+    let at = 0, next = 0
+    // one frame per 1/30 s of wall time: a frame with no new paint repeats the last one
+    const tick = setInterval(() => {
+      const t = Date.now() - start
+      while (next < timeline.length && t >= at) { win.webContents.send(CH.scene, timeline[next]![0]); at += timeline[next]![1]; next++ }
+      const want = Math.floor(t / (1000 / 30))
+      while (last && frames.length <= want) frames.push(last.toPNG())
+    }, 10)
+    await new Promise(r => setTimeout(r, total + 200))
+    clearInterval(tick)
+    frames.forEach((f, i) => fs.writeFileSync(path.join(out, `${String(i).padStart(5, '0')}.png`), f))
+    app.exit(0)
+  })
+}
+
 // `electron . --capture=<folder>`: renders every test scene off-screen into <folder>/<scene>.png and quits.
 // Nothing shows on screen, no hooks are installed and no server starts (screenshot checks, docs).
 const captureDir = process.argv.find(a => a.startsWith('--capture='))?.slice(10)
 if (captureDir) {
   app.whenReady().then(async () => {
     const win = createIsland(store.settings, true)
-    ipcMain.on(CH.ready, () => win.webContents.send(CH.state, { sessions: [], settings: store.settings, theme: store.theme, usage: { claude: { fiveHour: { used: 64, resetsAt: 0 }, sevenDay: { used: 22, resetsAt: 0 } } }, widgets: [], connectors: [], history: [], pip: { done: 12, achievements: [], custom: [], sleepy: false, playing: false }, extras: emptyExtras(), chat: { provider: 'Claude Code', ready: true, messages: [], busy: false }, update: null, day: { today: { ...emptyDay(Date.now()), tasks: 6, seconds: 5400, files: 14, agents: { claude: { tasks: 6, seconds: 5400 } }, spent: { claude: { unit: '%', base: 20, prev: 31, acc: 0 } } }, yesterday: null } } satisfies IslandState))
+    ipcMain.on(CH.ready, () => win.webContents.send(CH.state, sampleState()))
     await new Promise<void>(r => win.webContents.once('did-finish-load', () => r()))
     await new Promise(r => setTimeout(r, 1500)) // hello
     fs.mkdirSync(captureDir, { recursive: true })
@@ -100,7 +138,7 @@ if (captureDir) {
     fs.writeFileSync(path.join(captureDir, 'welcome.png'), (await welcome.webContents.capturePage()).toPNG())
     app.exit(0)
   })
-} else if (!app.requestSingleInstanceLock()) app.exit(0)
+} else if (recordDir) { /* recording, above */ } else if (!app.requestSingleInstanceLock()) app.exit(0)
 else {
   // a run that doesn't end through Quit leaves this file behind: the log says so (for Settings → Report a problem)
   if (fs.existsSync(RUNNING)) log.error('the last run did not quit normally (a crash, a killed process, or Windows shutting down)')
@@ -835,7 +873,7 @@ app.on('web-contents-created', (_e, wc) => {
 })
 
 app.whenReady().then(async () => {
-  if (captureDir) return
+  if (captureDir || recordDir) return
   native.start()
   // Pip dances while music plays, and falls asleep when you are away
   extras.start()

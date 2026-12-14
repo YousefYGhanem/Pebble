@@ -46,6 +46,9 @@ function demoExtras(now: number): Partial<ExtrasState> {
   }
 }
 
+// the recording mode can show another agent in the scenes (`--record-agent=codex` adds ?agent=codex)
+const demoAgent = (new URLSearchParams(location.search).get('agent') ?? 'claude') as Session['agent']
+
 export function sceneSetup(scene: Scene, now = Date.now()): SceneSetup {
   const steps: Step[] = [
     { at: now - 70e3, kind: 'read', text: 'Read cart.js' },
@@ -54,7 +57,7 @@ export function sceneSetup(scene: Scene, now = Date.now()): SceneSetup {
     { at: now - 20e3, kind: 'edit', text: 'Edit cart.js' }
   ]
   const base = (status: Session['status'], detail: string, extra: Partial<Session> = {}): Session => ({
-    id: 'demo-' + status, agent: 'claude', project: 'webshop', cwd: 'C:\\code\\webshop', status, detail, at: now,
+    id: 'demo-' + status, agent: demoAgent, project: 'webshop', cwd: 'C:\\code\\webshop', status, detail, at: now,
     prompt: 'fix the cart total when a coupon is used', startedAt: now - 83e3, steps, files: ['C:\\code\\webshop\\cart.js'],
     model: 'Opus 5.5', context: 38, windowPid: 1, ...extra
   })

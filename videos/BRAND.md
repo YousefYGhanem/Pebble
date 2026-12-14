@@ -63,3 +63,13 @@ npx remotion render src/index.ts Launch-en out/final/pebble-launch-en.mp4 --prop
 ```
 
 The timing is all in `src/launch/cues.ts`, and the words in `src/launch/words.ts`.
+
+## The Reddit clips (Dec 2026)
+
+- Four silent 16:9 clips (1920 × 1080, 30 fps, 16–20 s), one per subreddit: `claude`, `codex`, `windows`, `overview`.
+- Footage: the real island, recorded frame by frame with `electron . --record=videos/public/footage/<clip> --capture-scale=2`
+  (plays `timeline.json`, test scenes, off-screen; `--record-agent=codex` for Codex). Kept out of git.
+- The edit is data in `src/clips.ts` (captions, camera, terminal lines, cursor) and drawn by `src/Clip.tsx`.
+- Accent words use the site hero's lavender-to-cyan gradient (`#b9a8ff → #8b6dff → #53e4ff`), as the site's rotating word does.
+- `node scripts/clips-stills.mjs <clip> <seconds...>` for review frames, `node scripts/clips-render.mjs [clip...]` renders
+  `out/<clip>/vN.mp4`, keeping earlier versions.

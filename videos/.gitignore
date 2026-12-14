@@ -1,3 +1,5 @@
 node_modules/
 out/
 public/audio/  # made by scripts/compose.py
+# made by electron . --record (see BRAND.md)
+public/footage/
