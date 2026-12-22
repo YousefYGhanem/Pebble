@@ -18,7 +18,7 @@ export interface Chip {
 }
 
 /** Live demos a feature can show next to its text (site/src/live). */
-export type Live = 'status' | 'usage' | 'pip' | 'peeks' | 'themes' | 'keys' | 'chat' | 'lang' | 'ai' | 'voices' | 'strip' | 'batteries'
+export type Live = 'status' | 'usage' | 'pip' | 'peeks' | 'themes' | 'keys' | 'chat' | 'lang' | 'ai' | 'voices' | 'strip' | 'batteries' | 'acts'
 
 /** Pip's moods (app/shared/pip.ts) */
 export type PipMood = 'idle' | 'curious' | 'focused' | 'alert' | 'happy' | 'love' | 'sleepy' | 'dizzy' | 'grumpy' | 'dancing' | 'sad'
@@ -131,10 +131,10 @@ export interface Content {
   more: { kicker: string; title: string; lead: string; items: Small[] }
   how: { kicker: string; title: string; steps: { title: string; text: string }[] }
   faq: { kicker: string; title: string; items: { q: string; a: string }[] }
-  /** Pebble Native, the experimental native rebuild: its own pre-releases (tags native-v*) */
+  /** Pebble Native, the native rebuild (beta): its own pre-releases (tags native-v*) */
   native: {
-    kicker: string; title: string; text: string; badge: string; experimental: string; button: string
-    /** the experimental warning, shown above the download */
+    kicker: string; title: string; text: string; badge: string; button: string
+    /** what to know first, shown above the download */
     warningTitle: string; warning: string[]
     /** measured side by side: lower is better; `n`/`e` are Native's and Electron Pebble's numbers, `nl`/`el` as shown */
     statsTitle: string; statsNote: string; legend: { native: string; electron: string }

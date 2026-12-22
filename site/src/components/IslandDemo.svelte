@@ -61,6 +61,11 @@
 </div>
 
 <style>
+  /* registered, so the light's colour fades and the lap can turn (names are global in CSS: Acts.svelte has --lap too) */
+  @property --glow { syntax: '<color>'; inherits: true; initial-value: #7c5cff; }
+  @property --lit { syntax: '<number>'; inherits: true; initial-value: 0.42; }
+  @property --lap { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
   .island {
     --w: 12em; --h: 2.75em; --r: 1.375em;
     position: relative;
@@ -79,28 +84,45 @@
     inline-size: min(var(--w), 100%);
     block-size: var(--h);
     border-radius: var(--r);
-    background: linear-gradient(180deg, #1b1a24, #0c0b11 60%);
+    /* lit from inside, from Pip's place: the colour is the state */
+    background:
+      radial-gradient(14em 7em at calc(100% - 1.8em) 40%, rgb(from var(--glow) r g b / var(--lit)), transparent 75%),
+      radial-gradient(60% 2.4em at 70% 100%, rgb(from var(--glow) r g b / calc(var(--lit) * 0.8)), transparent),
+      linear-gradient(180deg, #1b1a24, #0c0b11 60%);
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 0.09),
       inset 0 0 0 1px rgb(255 255 255 / 0.06),
       0 18px 50px -12px rgb(0 0 0 / 0.8),
       0 0 0 1px rgb(0 0 0 / 0.6),
-      0 0 60px -10px var(--glow, rgb(124 92 255 / 0.35));
+      0 0 60px -10px rgb(from var(--glow) r g b / 0.4);
     transition:
       inline-size 0.6s var(--spring),
       block-size 0.6s var(--spring),
       border-radius 0.6s var(--spring),
-      box-shadow 0.6s ease;
+      --glow 0.6s ease,
+      --lit 0.6s ease;
     overflow: hidden;
     pointer-events: auto;
     contain: layout paint;
     color: #f3f3f6;
   }
-  .island[data-state='working'] { --glow: rgb(59 130 246 / 0.45); }
-  .island[data-state='music'] { --glow: rgb(236 72 153 / 0.4); }
-  .island[data-state='ask'] { --glow: rgb(245 158 11 / 0.4); }
-  .island[data-state='done'] { --glow: rgb(34 197 94 / 0.4); }
-  .island[data-state='stopped'] { --glow: rgb(239 68 68 / 0.4); }
+  .island[data-state='resting'] .shell { --glow: #7c5cff; --lit: 0.16; }
+  .island[data-state='working'] .shell { --glow: #3b82f6; }
+  .island[data-state='music'] .shell { --glow: #ec4899; }
+  .island[data-state='ask'] .shell { --glow: #f59e0b; }
+  .island[data-state='done'] .shell { --glow: #22c55e; }
+  .island[data-state='stopped'] .shell { --glow: #ef4444; }
+
+  /* someone works: a light runs round the edge (a thin ring cut out of a turning gradient) */
+  .shell::after {
+    content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
+    background: conic-gradient(from var(--lap), transparent 62%, #3b82f6 88%, #a5c8ff 99%, transparent);
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    opacity: 0; transition: opacity 0.4s;
+  }
+  .island[data-state='working'] .shell::after { opacity: 1; animation: lap 2.6s linear infinite; }
+  @keyframes lap { to { --lap: 360deg; } }
+  @media (prefers-reduced-motion: reduce) { .island[data-state='working'] .shell::after { animation: none; } }
 
   .layer {
     position: absolute;

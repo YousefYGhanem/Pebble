@@ -27,6 +27,16 @@ npm run dist       # the installer in dist/ (npm run release publishes it to Git
 npm run pack:extensions  # browser and VS Code extension packages for the stores (docs/STORES.md)
 ```
 
+## The look
+
+Pip lights the island from inside: blue while an agent works, amber when one needs you, green when it is done, red when it
+stopped, the album's colours while music plays. A light runs round the edge while an agent works or Pip thinks (not with
+Windows' animations off). A theme sets how strong the light is (`light`).
+
+**Pebble Native** (beta) is the same app rebuilt in Rust, without Electron: branch
+[native-rs](https://github.com/YousefYGhanem/Pebble/tree/native-rs/native-rs), downloads under the `native-v*`
+[releases](https://github.com/YousefYGhanem/Pebble/releases?q=native&expanded=true).
+
 ## Agents
 
 On start Pebble connects every agent it finds on this PC (Claude Code always: it also runs inside the Claude app).
@@ -107,10 +117,16 @@ encrypted in `%APPDATA%\Pebble\keys.secrets`, sent only to that provider). The c
 provider's own list. The `claude` and `codex` commands need their own sign-in (the Claude desktop app's does not count):
 when they are not signed in, the chat offers **Sign in**.
 
+**Pip can do things**: ask him for a timer, a task with a time, a note, focus, or the music and the volume. What he did
+shows under his answer, with **Undo** for what he added; before he finishes a task or stops a timer or focus he asks, and
+no answer means no. Works with Claude Code and the Anthropic API for now (*Pip can do things* in Settings → Pip's chat).
+
+![What Pip did, with Undo, and a card that asks first](docs/screens/pip-acts.png)
+
 **Screen buddy**: point at a window and press **Ctrl+Alt+B**, or press the eye on the Chat page and pick one. Pip gets
 its picture and the text Windows' OCR reads on it, with your next message (DeepSeek, which cannot see pictures, gets the
 text only). The screenshots are deleted with Clear. **Voice**: **Ctrl+Alt+Space** (or the mic) opens the chat and starts
-Windows voice typing; the speaker on an answer reads it aloud, or switch on *Read answers aloud*. Pip reads each answer in its own language, with Windows' voices, or, if you choose **Natural** in Settings → Pip's chat → Voice, with natural voices that run on this PC ([Piper](https://github.com/rhasspy/piper), MIT, 50+ languages). They are an optional download: choosing them fetches the engine once from GitHub (22 MB, checked), and each language's voice comes from Hugging Face ([rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices), about 60 MB, each voice under its own licence) the first time an answer in it is read; nothing you read is sent anywhere. Shortcuts are in
+Windows voice typing, and what you said is sent 2 seconds after you stop talking (*Send when I stop talking* turns that off); the speaker on an answer reads it aloud, or switch on *Read answers aloud*. Pip reads each answer in its own language, with Windows' voices, or, if you choose **Natural** in Settings → Pip's chat → Voice, with natural voices that run on this PC ([Piper](https://github.com/rhasspy/piper), MIT, 50+ languages). They are an optional download: choosing them fetches the engine once from GitHub (22 MB, checked), and each language's voice comes from Hugging Face ([rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices), about 60 MB, each voice under its own licence) the first time an answer in it is read; nothing you read is sent anywhere. Shortcuts are in
 Settings → General.
 
 **Chat apps** (experimental, Settings → Pip's chat → Chat apps): claude.ai, ChatGPT, Gemini and DeepSeek in Chrome or Edge show up on
@@ -131,12 +147,12 @@ The open island has its page tabs on top: **Home, Agents, Pip, Music, Files, Cli
 
 | Page | What it does |
 | --- | --- |
-| Home | Time and date, Wi-Fi and Bluetooth switches (right-click: Windows' own lists), a tile per page, connector cards, **today with your agents** (tasks done, time worked, files changed, how much of each CLI's week went today; kept in `%APPDATA%\Pebble\today.json`), one line with the next prayer, your top app today and glasses of water, today's to-dos, and quick controls (volume, mute, microphone, power mode, CPU and memory) |
-| Music | Whatever plays on this PC (Spotify, a browser, any player) from Windows' media controls: cover, a wavy seekable progress bar, controls, volume, **Player \| Lyrics** (timed lyrics from LRCLIB). **Apps**: each app's own volume and mute, like Windows' volume mixer. The island shows the cover, the line being sung and a real sound wave; an agent then moves to the split pill |
+| Home | A big clock, picture tiles (weather, music, agents, focus; the weather opens the forecast for your city on MSN Weather), your day on one line (meetings, tasks, the next prayer), Wi-Fi and Bluetooth switches (right-click: Windows' own lists), connectors and batteries as chips, **today with your agents** (tasks done, time worked, files changed, how much of each CLI's week went today; kept in `%APPDATA%\Pebble\today.json`), one line with the next prayer, your top app today and glasses of water, today's to-dos, and quick controls (volume, mute, microphone, power mode, CPU and memory) |
+| Music | Whatever plays on this PC (Spotify, a browser, any player) from Windows' media controls: a large cover that colours the page, a wavy seekable progress bar, controls, volume, **Player \| Lyrics** (timed lyrics from LRCLIB). **Apps**: each app's own volume and mute, like Windows' volume mixer. The island shows the cover, the line being sung and a real sound wave; an agent then moves to the split pill |
 | Files | Drop files on the island to keep them on a shelf; drag them out into any app. **Snip**: Windows' snipping overlay; the snip lands on the shelf (Pictures\Pebble) and the text OCR reads on it goes to the clipboard list. **Phone**: a QR code for your phone's camera (same Wi-Fi): save what is on the shelf, or "Send to PC" into Downloads |
 | Clipboard | Your last 25 copied texts and pictures, in memory only (never on disk); pin the ones to keep; copies marked private by password managers are skipped, and keys show only their ends |
 | Notes | **Notes**: saved as you type (`%APPDATA%\Pebble\notes.json`). **To-do**: tasks, with a time for a reminder on the island (Done / In 10 min) and Windows, and daily repeats |
-| Focus | A timer; the island shows it as a ring around Pip and chimes at the end. Focus sounds (rain, deep, waves) while it runs |
+| Focus | A timer of 60 marks that go out one by one, and a stone per finished round; the island shows it as a ring around Pip and chimes at the end. Focus sounds (rain, deep, waves) while it runs |
 
 **Focus guard** (Settings → Extras, off by default): while a focus timer runs, when you open a site or app from `focusGuard.sites` (a word in a browser tab's title, or a program
 name), a calm screen asks you to breathe once, then: go back (the window is
@@ -240,7 +256,7 @@ terminal, `electron . --scene=plan` does the same (`--scene=off` to stop) and `e
 ## Always on, kept light
 
 Pebble runs all day, so it does as little as it can. At rest the island draws no frames; when something moves it
-draws at most 60 a second. Built-in connectors share one process. With an agent working it uses about 6% of one CPU
+draws at most 60 a second. Built-in connectors share one process. While an agent works (the light runs round the edge) it uses about 15% of one CPU
 core, and about 0.1% while tucked away.
 
 **Rest** (Settings → General → *Rest when*): what nobody needs pauses, and connectors refresh once when Pebble wakes.
