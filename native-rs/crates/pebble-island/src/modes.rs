@@ -47,7 +47,7 @@ pub fn size_for(mode: Mode, s: &IslandSettings, content_h: f32) -> Rect {
         Mode::Tucked => Rect { w: 120.0, h: 4.0, r: 2.0 },
         Mode::Resting => Rect { w: s.resting_width as f32, h: s.resting_height as f32, r: s.resting_height as f32 / 2.0 },
         Mode::Medium => Rect { w: s.width as f32, h: s.height as f32, r: s.height as f32 / 2.0 },
-        Mode::Ask => Rect { w: s.ask_width as f32, h: (s.height as f32).max(content_h), r: 22.0 },
+        Mode::Ask => Rect { w: s.ask_width as f32, h: (s.height as f32).max(content_h), r: 28.0 },
         Mode::Open => Rect { w: s.open_width as f32, h: MAX_OPEN_HEIGHT.min(content_h.max(120.0)), r: 30.0 },
     }
 }

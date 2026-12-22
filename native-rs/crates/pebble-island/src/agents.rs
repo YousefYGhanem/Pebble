@@ -212,7 +212,7 @@ fn long_card_as(ui: &mut Ui, page: &mut Page, text: &str, markdown: bool, x: f32
     let scroll = page.scroll;
     ui.c.layer(&clip, 1.0, |c| match &body {
         Body::Text(t) => { c.text(t, x + 12.0, y + 10.0 - scroll, color); Ok(()) }
-        Body::Md(l) => crate::md::draw(c, l, x + 12.0, y + 10.0 - scroll, color, pal.bg.alpha(0.5)),
+        Body::Md(l) => crate::md::draw(c, l, x + 12.0, y + 10.0 - scroll, color, pal.bg.alpha(0.5), &[]),
     })??;
     if page.scroll_max > 0.0 {
         // a thin bar says there is more
@@ -335,7 +335,7 @@ fn ask_view(ui: &mut Ui, st: &mut State, s: &Session, x: f32, mut y: f32, w: f32
             }
             y += 10.0;
             let mut bx = x;
-            let allow_style = if pebble_state::risky(tool) { Style::Normal } else { Style::Likely };
+            let allow_style = Style::yes(tool);
             bx += ui.button(&hint(t("i.ask.allow", &[]), &keys.0), None, bx, y, 0.0, allow_style, Action::Allow(s.id.clone()))? + 8.0;
             if *can_always { bx += ui.button(&t("i.ask.always", &[]), None, bx, y, 0.0, Style::Normal, Action::Always(s.id.clone()))? + 8.0; }
             ui.button(&hint(t("i.ask.deny", &[]), &keys.1), None, bx, y, 0.0, Style::Normal, Action::Deny(s.id.clone()))?;
@@ -393,7 +393,7 @@ fn ask_view(ui: &mut Ui, st: &mut State, s: &Session, x: f32, mut y: f32, w: f32
         }
         Ask::Plan { plan, .. } => {
             y += ui.text(&t("i.ask.hasPlan", &[("project", &s.project)]), &pal.font(1.0).semibold().lines(2), x, y, w, pal.text)? + 8.0;
-            y += long_card_as(ui, st.page, plan, true, x, y, w, 190.0, pal.text)? + 8.0;
+            y += long_card_as(ui, st.page, plan, true, x, y, w, 144.0, pal.text)? + 8.0;
             field(ui, st.fields, FieldId::Feedback, &t("i.ask.change", &[]), x, y, w, 32.0)?;
             y += 32.0 + 10.0;
             let feedback = st.fields.get(&FieldId::Feedback).is_some_and(|f| !f.edit.text.trim().is_empty());

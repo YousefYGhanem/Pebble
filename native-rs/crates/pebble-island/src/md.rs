@@ -91,7 +91,8 @@ pub fn parse(text: &str) -> Vec<Block> {
 }
 
 /// A piece of laid-out Markdown, at (x, y) inside its block.
-pub struct Part { pub x: f32, pub y: f32, pub text: Text, pub code: bool }
+/// `words`: where its words are (UTF-16 position, length), none for code and list markers.
+pub struct Part { pub x: f32, pub y: f32, pub text: Text, pub code: bool, pub words: Vec<(u32, u32)> }
 
 /// Markdown laid out `w` wide in `font`: its pieces and its size.
 pub struct Laid { pub parts: Vec<Part>, pub w: f32, pub h: f32 }
@@ -109,26 +110,35 @@ pub fn lay(gfx: &Gfx, font: &Font, text: &str, w: f32) -> Result<Laid> {
         let code = b.kind == Kind::Code;
         if let Kind::Item(_, mark) = &b.kind {
             let mt = gfx.text(mark, font, 30.0)?;
-            parts.push(Part { x: indent - mt.width - 5.0, y, text: mt, code: false });
+            parts.push(Part { x: indent - mt.width - 5.0, y, text: mt, code: false, words: vec![] });
         }
         let (dx, pad) = if code { (8.0, 6.0) } else { (indent, 0.0) };
         let tt = gfx.rich(&b.runs, &f.wrapped(), w - dx - pad - if code { 8.0 } else { 0.0 })?;
         width = width.max(tt.width + dx + if code { 8.0 } else { 0.0 });
         let h = tt.height + 2.0 * pad;
-        parts.push(Part { x: dx, y: y + pad, text: tt, code });
+        let words = if code { vec![] } else { word_places(&b.runs.iter().map(|r| r.0.as_str()).collect::<String>()) };
+        parts.push(Part { x: dx, y: y + pad, text: tt, code, words });
         y += h + if i + 1 < n { if matches!(b.kind, Kind::Item(..)) { 2.0 } else { 6.0 } } else { 0.0 };
     }
     Ok(Laid { parts, w: width, h: y })
 }
 
-/// Draws laid-out Markdown at (x, y); code blocks get `code_bg` behind them.
-pub fn draw(c: &mut Canvas, l: &Laid, x: f32, y: f32, color: Color, code_bg: Color) -> Result<()> {
+fn word_places(s: &str) -> Vec<(u32, u32)> {
+    let mut at = 0;
+    s.split(' ').filter_map(|w| { let (from, n) = (at, w.encode_utf16().count() as u32); at += n + 1; (n > 0).then_some((from, n)) }).collect()
+}
+
+/// Draws laid-out Markdown at (x, y); code blocks get `code_bg` behind them. `landed`: how far each word has faded in
+/// (the ones past its end are there already).
+pub fn draw(c: &mut Canvas, l: &Laid, x: f32, y: f32, color: Color, code_bg: Color, landed: &[f32]) -> Result<()> {
+    let mut landed = landed.iter();
     for p in &l.parts {
         if p.code {
             let bg = c.gfx.rrect(x, y + p.y - 6.0, p.text.width + 16.0, p.text.height + 12.0, 8.0, 8.0)?;
             c.fill(&bg, code_bg);
         }
-        c.text(&p.text, x + p.x, y + p.y, color);
+        let faint: Vec<(u32, u32, f32)> = p.words.iter().zip(landed.by_ref().chain(std::iter::repeat(&1.0))).filter(|(_, a)| **a < 1.0).map(|((at, n), a)| (*at, *n, *a)).collect();
+        c.text_faint(&p.text, x + p.x, y + p.y, color, &faint)?;
     }
     Ok(())
 }
@@ -160,6 +170,9 @@ mod tests {
         assert_eq!(b[5].kind, Kind::Item(0, "•".into()));
         assert_eq!(b[6], Block { kind: Kind::Code, runs: vec![("let x = 1;".into(), Span::Code)] });
     }
+
+    #[test]
+    fn words_know_their_place() { assert_eq!(word_places("né  𝄞a b"), [(0, 2), (4, 3), (8, 1)]); }
 
     #[test]
     fn an_unclosed_code_block_still_shows() {

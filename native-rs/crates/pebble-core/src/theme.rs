@@ -38,7 +38,12 @@ pub struct Tokens {
     pub radius: f32,
     pub font: String,
     pub font_size: f32,
+    /// how strong Pip's light is in the island, 0 to 1
+    #[serde(default = "full")]
+    pub light: f32,
 }
+
+fn full() -> f32 { 1.0 }
 
 fn white() -> String { "#ffffff".into() }
 fn pip_body() -> String { "#ece9f6".into() }
@@ -111,6 +116,7 @@ mod tests {
             assert!(Color::parse(&t.tokens.background).is_some(), "{id}");
             assert!(Color::parse(&t.tokens.pip_body).is_some(), "{id}");
         }
+        assert_eq!(["default", "mist", "high-contrast"].map(|id| built_in(id).unwrap().tokens.light), [1.0, 0.55, 0.0]);
         assert_eq!(built_in("graphite").unwrap().tokens.pip_body, "#d9d6e4");
         assert_eq!(built_in("default").unwrap().tokens.font_family(), "Segoe UI Variable");
     }

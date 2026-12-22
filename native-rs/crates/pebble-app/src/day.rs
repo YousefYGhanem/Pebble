@@ -236,7 +236,7 @@ impl App {
             shelf: td.shelf.iter().map(|p| d::ShelfFile { path: p.display().to_string(), name: name_of(p), size: std::fs::metadata(p).map_or(0, |m| m.len()), icon: None }).collect(),
             clipboard_on: s.clipboard.enabled, clips,
             notes: td.notes.list.iter().map(|n| d::Note { id: n.id.clone(), text: n.text.clone(), at: n.at }).collect(),
-            tasks: td.todos.list.iter().map(|x| d::Task { id: x.id.clone(), text: x.text.clone(), due: x.due, daily: x.daily.unwrap_or(false), done: x.done }).collect(),
+            tasks: td.todos.list.iter().map(|x| d::Task { id: x.id.clone(), text: x.text.clone(), due: x.due, daily: x.daily.unwrap_or(false), done: x.done, done_at: x.done_at }).collect(),
             focus, focus_done, focus_sound: s.music.focus_sound.clone(),
             timers: td.timers.running().iter().map(|x| d::Timer { id: id64(&x.id), name: x.name.clone(), ends_at: x.ends_at }).collect(),
             prayer: td.prayer.clone(),

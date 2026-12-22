@@ -95,6 +95,7 @@ impl Gfx {
             let max_h = if font.max_lines > 0 { font.max_lines as f32 * font.size * 1.33 + 1.0 } else { 100_000.0 };
             let layout = self.dwrite.CreateTextLayout(&wide, &format, if max_w.is_finite() { max_w } else { 100_000.0 }, max_h)?;
             style(&layout)?;
+            if font.spacing != 0.0 { layout.cast::<IDWriteTextLayout1>()?.SetCharacterSpacing(0.0, font.spacing * font.size, 0.0, DWRITE_TEXT_RANGE { startPosition: 0, length: wide.len() as u32 })?; }
             let mut m = DWRITE_TEXT_METRICS::default();
             layout.GetMetrics(&mut m)?;
             let mut lines = [DWRITE_LINE_METRICS::default(); 1];
@@ -119,10 +120,13 @@ pub struct Font {
     pub wrap: bool,
     /// wrapped text: at most this many lines, the last ending in "…" (0: no limit)
     pub max_lines: u32,
+    /// between the letters, in em (big numbers sit closer)
+    pub spacing: f32,
 }
 
 impl Font {
-    pub fn new(family: &str, size: f32) -> Font { Font { family: family.into(), size, weight: 400, wrap: false, max_lines: 0 } }
+    pub fn new(family: &str, size: f32) -> Font { Font { family: family.into(), size, weight: 400, wrap: false, max_lines: 0, spacing: 0.0 } }
+    pub fn spaced(self, em: f32) -> Font { Font { spacing: em, ..self } }
     pub fn bold(self) -> Font { Font { weight: 700, ..self } }
     pub fn lines(self, n: u32) -> Font { Font { wrap: true, max_lines: n, ..self } }
     pub fn semibold(self) -> Font { Font { weight: 600, ..self } }
@@ -223,6 +227,11 @@ impl PathBuilder {
 #[derive(Clone)]
 pub struct Path(ID2D1Geometry);
 
+impl Path {
+    /// How long its outline is.
+    pub fn length(&self) -> Result<f32> { unsafe { self.0.ComputeLength(None, 0.05) } }
+}
+
 /// A bitmap drawn by Direct2D: the island window's pixels, or a `--shots` image.
 pub struct Surface {
     pub width: u32,
@@ -265,6 +274,27 @@ impl Surface {
         unsafe {
             self.rt.BeginDraw();
             self.rt.Clear(Some(&D2D1_COLOR_F::default()));
+            let brush = self.rt.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)?;
+            let mut c = Canvas { rt: self.rt.clone().cast()?, gfx, brush, scale, tf: Affine::IDENTITY };
+            c.apply();
+            let r = paint(&mut c);
+            self.rt.EndDraw(None, None)?;
+            r
+        }
+    }
+
+    /// What was drawn last is kept, down to `rows` screen px: `overlay` draws on top of it, again and again.
+    pub fn keep(&self, rows: u32, into: &mut Vec<u8>) {
+        into.clear();
+        into.extend_from_slice(&self.pixels()[..(rows.min(self.height) * self.width * 4) as usize]);
+    }
+
+    /// Puts what `keep` kept back and draws on top, without drawing the rest again (the light that runs round the edge).
+    pub fn overlay(&mut self, gfx: &Gfx, scale: f32, kept: &[u8], paint: impl FnOnce(&mut Canvas) -> Result<()>) -> Result<()> {
+        unsafe {
+            let n = kept.len().min((self.width * self.height * 4) as usize);
+            std::ptr::copy_nonoverlapping(kept.as_ptr(), self.bits, n);
+            self.rt.BeginDraw();
             let brush = self.rt.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)?;
             let mut c = Canvas { rt: self.rt.clone().cast()?, gfx, brush, scale, tf: Affine::IDENTITY };
             c.apply();
@@ -386,6 +416,38 @@ impl Canvas<'_> {
         Ok(())
     }
 
+    /// A dashed line with square ends, `dash` and `gap` in px (the running light: many strokes add up to a fade).
+    pub fn stroke_dash_flat(&self, p: &Path, c: Color, width: f32, dash: f32, gap: f32, offset: f32) -> Result<()> {
+        unsafe {
+            let style = self.gfx.d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES {
+                dashStyle: D2D1_DASH_STYLE_CUSTOM, dashOffset: offset / width, miterLimit: 10.0, ..Default::default()
+            }, Some(&[dash / width, gap / width]))?;
+            self.rt.DrawGeometry(&p.0, self.solid(c), width, &style);
+        }
+        Ok(())
+    }
+
+    /// A gradient round (cx, cy): `stops` from the middle (0) to rx, ry away (1).
+    fn radial(&self, cx: f32, cy: f32, rx: f32, ry: f32, stops: &[(f32, Color)]) -> Result<ID2D1RadialGradientBrush> {
+        unsafe {
+            let stops: Vec<_> = stops.iter().map(|(p, c)| D2D1_GRADIENT_STOP { position: *p, color: color(*c) }).collect();
+            let coll = self.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+            self.rt.CreateRadialGradientBrush(&D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: v(cx, cy), gradientOriginOffset: v(0.0, 0.0), radiusX: rx, radiusY: ry }, None, &coll)
+        }
+    }
+
+    /// Fills p with a gradient round (cx, cy).
+    pub fn fill_radial(&self, p: &Path, cx: f32, cy: f32, rx: f32, ry: f32, stops: &[(f32, Color)]) -> Result<()> {
+        unsafe { self.rt.FillGeometry(&p.0, &self.radial(cx, cy, rx, ry, stops)?, None) };
+        Ok(())
+    }
+
+    /// Strokes p with a gradient round (cx, cy).
+    pub fn stroke_radial(&self, p: &Path, cx: f32, cy: f32, r: f32, stops: &[(f32, Color)], width: f32) -> Result<()> {
+        unsafe { self.rt.DrawGeometry(&p.0, &self.radial(cx, cy, r, r, stops)?, width, None) };
+        Ok(())
+    }
+
     pub fn circle(&self, cx: f32, cy: f32, r: f32, c: Color) {
         unsafe { self.rt.FillEllipse(&D2D1_ELLIPSE { point: v(cx, cy), radiusX: r, radiusY: r }, self.solid(c)) }
     }
@@ -412,7 +474,21 @@ impl Canvas<'_> {
 
     /// Draws laid-out text with its top-left at (x, y).
     pub fn text(&self, t: &Text, x: f32, y: f32, c: Color) {
-        unsafe { self.rt.DrawTextLayout(v(x, y), &t.layout, self.solid(c), D2D1_DRAW_TEXT_OPTIONS_NONE) }
+        unsafe { self.rt.DrawTextLayout(v(x, y), &t.layout, self.solid(c), D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) }
+    }
+
+    /// Draws laid-out text with some parts fainter: (first UTF-16 position, length, opacity).
+    pub fn text_faint(&self, t: &Text, x: f32, y: f32, c: Color, parts: &[(u32, u32, f32)]) -> Result<()> {
+        let range = |at: u32, n: u32| DWRITE_TEXT_RANGE { startPosition: at, length: n };
+        unsafe {
+            for (at, n, a) in parts {
+                let brush = self.rt.CreateSolidColorBrush(&color(c.alpha(*a)), None)?;
+                t.layout.SetDrawingEffect(&brush, range(*at, *n))?;
+            }
+            self.text(t, x, y, c);
+            for (at, n, _) in parts { t.layout.SetDrawingEffect(None, range(*at, *n))?; }
+        }
+        Ok(())
     }
 
     /// Lays out and draws a line with its baseline at y; returns its width.
@@ -481,6 +557,11 @@ impl Image {
 impl Canvas<'_> {
     /// Draws an image filling (x, y, w, h) with rounded corners r, cropped to cover the box (like object-fit: cover).
     pub fn image(&self, img: &Image, x: f32, y: f32, w: f32, h: f32, r: f32, opacity: f32) -> Result<()> {
+        self.image_in(img, &self.gfx.rrect(x, y, w, h, r, r)?, (x, y, w, h), Affine::IDENTITY, false, opacity)
+    }
+
+    /// Draws an image over the box, moved by `inner`, inside the shape `p`; stretch: its shape gives way (a soft wash).
+    pub fn image_in(&self, img: &Image, p: &Path, (x, y, w, h): (f32, f32, f32, f32), inner: Affine, stretch: bool, opacity: f32) -> Result<()> {
         if img.width == 0 || img.height == 0 { return Ok(()) }
         unsafe {
             let props = D2D1_BITMAP_PROPERTIES {
@@ -488,13 +569,13 @@ impl Canvas<'_> {
                 dpiX: 96.0, dpiY: 96.0,
             };
             let bmp = self.rt.CreateBitmap(D2D_SIZE_U { width: img.width, height: img.height }, Some(img.bgra.as_ptr() as _), img.width * 4, &props)?;
-            let k = (w / img.width as f32).max(h / img.height as f32);
-            let (dw, dh) = (img.width as f32 * k, img.height as f32 * k);
-            let m = Matrix3x2 { m11: k, m22: k, m31: x + (w - dw) / 2.0, m32: y + (h - dh) / 2.0, ..Default::default() };
+            let (kx, ky) = if stretch { (w / img.width as f32, h / img.height as f32) } else { let k = (w / img.width as f32).max(h / img.height as f32); (k, k) };
+            let (dw, dh) = (img.width as f32 * kx, img.height as f32 * ky);
+            let t = inner.then(Affine { a: kx, b: 0.0, c: 0.0, d: ky, e: x + (w - dw) / 2.0, f: y + (h - dh) / 2.0 });
+            let m = Matrix3x2 { m11: t.a, m12: t.b, m21: t.c, m22: t.d, m31: t.e, m32: t.f };
             let brush = self.rt.CreateBitmapBrush(&bmp, Some(&D2D1_BITMAP_BRUSH_PROPERTIES {
                 extendModeX: D2D1_EXTEND_MODE_CLAMP, extendModeY: D2D1_EXTEND_MODE_CLAMP, interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
             }), Some(&D2D1_BRUSH_PROPERTIES { opacity, transform: m }))?;
-            let p = self.gfx.rrect(x, y, w, h, r, r)?;
             self.rt.FillGeometry(&p.0, &brush, None);
         }
         Ok(())

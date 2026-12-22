@@ -191,7 +191,8 @@ impl Connector for Calendar {
         let at = if next.all_day { pebble_core::time::long_date(next.start) } else { pebble_core::time::clock_time(next.start) };
         let first = if soon { format!("in {mins} min") } else { at.clone() };
         let items = lines(std::iter::once(first).chain(self.events.iter().skip(1).take(2).map(|e| e.title.clone())));
-        cx.show("card", Widget { items, ..widget(Kind::Card, "Next", next.title.clone(), "focus", Tone::Plain) });
+        let events = self.events.iter().filter(|e| !e.all_day).map(|e| (e.title.clone(), e.start)).collect();
+        cx.show("card", Widget { items, events, ..widget(Kind::Card, "Next", next.title.clone(), "focus", Tone::Plain) });
         let chip = if soon { format!("{} · {mins}m", crate::api::cut(&next.title, 18)) } else { at };
         cx.show("next", widget(Kind::Chip, "", chip, "", Tone::Plain));
         let due = next.start - (cx.num("remindMinutes", 5.0) * 60_000.0) as i64;
@@ -278,6 +279,7 @@ mod tests {
         cal.run(&mut c).unwrap();
         assert_eq!(shown(&c, "card").unwrap().text, "Standup");
         assert_eq!(shown(&c, "card").unwrap().items[0].text, "in 4 min");
+        assert_eq!(shown(&c, "card").unwrap().events, [("Standup".to_string(), now + 4 * 60_000), ("Lunch".to_string(), now + 3 * 3_600_000)]);
         assert_eq!(shown(&c, "next").unwrap().text, "Standup · 4m");
         assert!(shown(&c, "join").is_none(), "Join shows from two minutes before");
         assert_eq!(c.wake, Some(2 * 60_000), "it looks again at the two-minute mark");

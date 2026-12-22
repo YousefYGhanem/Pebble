@@ -17,7 +17,7 @@ use pebble_core::theme::Theme;
 use pebble_state::{Agent, Answer, Ask, Choice, HistoryItem, Session, Status, Usage};
 use pebble_ui::a11y::{Item, Role};
 use pebble_ui::field::Field;
-use pebble_ui::gfx::Canvas;
+use pebble_ui::gfx::{Affine, Canvas, Font};
 use pebble_ui::layout::Frame;
 use pebble_ui::spring::{Rect, RectSpring, Spring, content_opacity, jelly};
 use pebble_ui::Color;
@@ -106,6 +106,14 @@ pub struct Island {
     look_y: Spring,
     /// the split pill's width: an agent's own small pill left of the island while music holds the line
     split: Spring,
+    pip_s: Spring,
+    light: crate::light::Light,
+    /// since when the light runs round the edge (island seconds)
+    lap_at: Option<f32>,
+    /// Pip thinks: how far under the island's top his page keeps a place for him
+    stage: Option<f32>,
+    /// the finished task's bigger line shows
+    was_big: bool,
     kick_at: Option<f32>,
     kicked_hello: bool,
     /// when the hello started (island seconds): at start, or again from a test scene
@@ -170,6 +178,8 @@ pub struct Island {
     alert: String,
     /// the cover's colour for the rim while music plays
     album: Option<pebble_ui::Color>,
+    /// the cover, tiny and blurred: it colours the Music page
+    wash: Option<pebble_ui::gfx::Image>,
 }
 
 impl Island {
@@ -179,13 +189,13 @@ impl Island {
             settings, theme, pal, sessions: vec![], usage: vec![], history: vec![], open: false, tucked: false, phase: Phase::Hello,
             page: Page::default(), page_id: PageId::Home, day: Day::default(), chat: Default::default(), views: Views::default(), press: None, pressed_at: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
             rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
-            look_x: Spring::new(0.0), look_y: Spring::new(0.0), split: Spring::new(0.0), kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, game: false, game_tuck: false, blink_at: -10.0, wink: false,
+            look_x: Spring::new(0.0), look_y: Spring::new(0.0), split: Spring::new(0.0), pip_s: Spring::new(20.0), light: Default::default(), lap_at: None, stage: None, was_big: false, kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, game: false, game_tuck: false, blink_at: -10.0, wink: false,
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
             pip_done: 0, custom_outfits: vec![], day_start_ms: pebble_core::time::now_ms(),
             mouse: None, hover_since: None, left_at: None, focus: None, fields: HashMap::new(), picked: BTreeMap::new(), ask_shown: None, peek: None, dropping: false,
             content_h: 0.0, hits: vec![], focus_first: false, effects: vec![], window_w, now_ms: pebble_core::time::now_ms(), t: 0.0, particles: Default::default(), pip_at: (0.0, 0.0, 0.0),
             idle_s: 0, was_sleepy: false, speed: 0.0, last_move: None, system_animations: feel::system_animations(),
-            slide_prev: None, slide: None, say: String::new(), alert: String::new(), album: None,
+            slide_prev: None, slide: None, say: String::new(), alert: String::new(), album: None, wash: None,
         };
         i.retarget();
         i
@@ -199,8 +209,11 @@ impl Island {
             // the content's height is measured while drawing: settle, let it draw, settle again
             self.rect.snap(self.target());
             self.eyes = Spring::new(100.0);
-            for sp in [&mut self.top, &mut self.eye_dx, &mut self.eye_y] { *sp = Spring::new(sp.target); }
+            for sp in [&mut self.top, &mut self.eye_dx, &mut self.eye_y, &mut self.pip_s] { *sp = Spring::new(sp.target); }
         }
+        self.shine();
+        self.light.snap();
+        self.lap_at = Some(self.t - 1.0);
         self.split = Spring::new(if self.split_status().is_some() { SPLIT_W } else { 0.0 });
     }
 
@@ -278,6 +291,73 @@ impl Island {
     /// A connector's live thing (a match, a call, an upload): it takes the one-line island while it lasts.
     fn activity(&self) -> Option<&crate::widgets::Widget> { self.day.widgets.iter().find(|w| w.kind == crate::widgets::Kind::Activity) }
 
+    /// Resting with the mouse on it: a peek at the time and the weather (chips, if you chose any, already say something).
+    fn peeking(&self) -> bool {
+        let c = &self.settings.island.chips;
+        self.phase == Phase::Normal && self.mouse.is_some() && c.left == "none" && c.right == "none" && self.mode() == Mode::Resting
+    }
+
+    /// The small island is about an agent: Pip stands in front, on the left.
+    fn agent_line(&self, shown: &[Session]) -> bool { self.mode() == Mode::Medium && self.line(shown) == Line::Agent }
+
+    /// A task just finished: a bigger line for a moment.
+    fn big_done(&self, shown: &[Session]) -> bool {
+        self.settings.island.compact == "detailed" && shown.first().is_some_and(|s| s.status == Status::Done && self.now_ms - s.at < BIG_DONE_MS) && self.agent_line(shown)
+    }
+
+    /// The ask card has room for a big Pip.
+    fn big_ask(&self) -> bool { self.settings.island.ask_width >= 380 }
+
+    fn chat_busy(&self) -> bool { self.chat.busy && self.page_id == PageId::Chat && self.mode() == Mode::Open }
+
+    /// Someone works on what you see: a light runs round the edge (none with reduced motion).
+    pub fn lapping(&self) -> bool {
+        if self.reduced() { return false }
+        let shown = self.shown();
+        shown.first().is_some_and(|s| s.status == Status::Running) && self.agent_line(&shown) || self.chat_busy()
+    }
+
+    /// How far down the window the island reaches (app px).
+    pub fn bottom(&self) -> f32 { let b = self.bounds(); b.y + b.h }
+
+    /// Draws that light, on top of the island (the app draws it apart from the rest, so the island is not drawn again for it).
+    pub fn draw_lap(&self, c: &mut Canvas) -> Result<()> {
+        let Some(at) = self.lap_at.filter(|_| self.lapping()) else { return Ok(()) };
+        let lap = self.t / if self.chat_busy() { 3.0 } else { 3.6 };
+        self.light.draw_lap(c, self.bounds(), self.settings.island.style == "notch", lap.fract(), ((self.t - at) / 0.4).clamp(0.0, 1.0) * self.theme.tokens.light)
+    }
+
+    /// Pip's light: its colour, how strong (0–100), and where it comes from when that is not Pip (from the centre).
+    fn lit(&self) -> (Color, f32, Option<f32>) {
+        let (pal, mode, shown) = (&self.pal, self.mode(), self.shown());
+        let status = shown.first().map_or(Status::Ready, |s| s.status);
+        let song = self.album.unwrap_or(pal.accent);
+        let w = self.rect.target().w / 2.0;
+        match mode {
+            Mode::Ask => (pal.question, 85.0, None),
+            Mode::Open => match self.page_id {
+                PageId::Music if self.day.music_on && self.day.media.is_some() => (song, 40.0, Some(100.0 - w)),
+                PageId::Agents if status != Status::Ready => (pal.status(status), 45.0, None),
+                PageId::Chat => (pal.accent, if self.chat.busy { 100.0 } else { 40.0 }, None),
+                _ => (pal.accent, 30.0, None),
+            },
+            Mode::Medium => match self.line(&shown) {
+                Line::Strip | Line::Drop => (pal.text, 0.0, None),
+                Line::Music => (song, 60.0, Some(26.0 - w)),
+                Line::Peek => (if self.peek.as_ref().is_some_and(|p| p.0.warn) { pal.question } else { pal.done }, 40.0, None),
+                Line::Reminder => (pal.question, 45.0, None),
+                Line::Agent => (pal.status(status), if status == Status::Running { 55.0 } else { 75.0 }, None),
+                _ => (pal.accent, 35.0, None),
+            },
+            _ => (pal.text, if mode == Mode::Tucked { 0.0 } else if self.peeking() { 18.0 } else { 10.0 }, None),
+        }
+    }
+
+    fn shine(&mut self) {
+        let (color, power, x) = self.lit();
+        self.light.aim(color, power, x.unwrap_or(self.eye_dx.target));
+    }
+
     /// The game strip's items: what this PC gives of the chosen readings.
     fn strip_items(&self) -> (Vec<String>, bool) {
         let top = self.shown().into_iter().next().filter(|s| s.status != Status::Ready).map(|s| s.project);
@@ -310,6 +390,8 @@ impl Island {
     fn target(&self) -> Rect {
         let mode = self.mode();
         let t = modes::size_for(mode, &self.settings.island, self.content_h);
+        if self.peeking() { let h = t.h.max(42.0); return Rect { w: t.w.max(264.0), h, r: h / 2.0 } }
+        if mode == Mode::Medium && self.big_done(&self.shown()) { return Rect { w: t.w.max(380.0), h: t.h.max(56.0), r: 28.0 } }
         if mode == Mode::Medium && self.day.strip { let (items, long) = self.strip_items(); return Rect { w: crate::widgets::strip_width(&items, long), h: 24.0, r: 12.0 } }
         if mode == Mode::Medium && self.peek.is_some() { return Rect { w: t.w.max(340.0), h: t.h.max(52.0), r: 26.0 } }
         if mode == Mode::Medium && self.day.reminder.is_some() { return Rect { w: t.w.max(440.0), h: t.h.max(52.0), r: 26.0 } }
@@ -327,10 +409,24 @@ impl Island {
         if matches!(self.phase, Phase::Hello | Phase::Normal) { self.rect.set_target(t); }
         let s = &self.settings.island;
         self.top.target = if s.style == "floating" && mode != Mode::Tucked { s.offset_top as f32 } else { 0.0 };
-        self.eye_dx.target = match mode { Mode::Medium => t.w / 2.0 - 26.0, Mode::Ask => t.w / 2.0 - 30.0, Mode::Open => t.w / 2.0 - 50.0, _ => 0.0 };
-        self.eye_y.target = match mode { Mode::Ask => 20.0, Mode::Open => 22.0, _ => t.h / 2.0 };
+        let shown = self.shown();
+        let big_ask = self.big_ask();
+        // an agent's line and question: in front, on the left; open: in the top right corner; thinking: in the middle of his page
+        self.eye_dx.target = match mode {
+            Mode::Medium => if self.agent_line(&shown) { 28.0 - t.w / 2.0 } else { t.w / 2.0 - 26.0 },
+            Mode::Ask => if big_ask { 62.0 - t.w / 2.0 } else { t.w / 2.0 - 30.0 },
+            Mode::Open => if self.stage.is_some() { 0.0 } else { t.w / 2.0 - 44.0 },
+            _ => 0.0,
+        };
+        self.eye_y.target = match mode { Mode::Ask if !big_ask => 20.0, Mode::Open => self.stage.unwrap_or(28.0), _ => t.h / 2.0 };
+        self.pip_s.target = match mode {
+            Mode::Ask if big_ask => 54.0,
+            Mode::Open => if self.stage.is_some() { 40.0 } else { 28.0 },
+            Mode::Medium if self.big_done(&shown) => 32.0,
+            _ => (t.h * 0.62).clamp(10.0, 26.0),
+        };
         if self.reduced() {
-            for sp in [&mut self.top, &mut self.eye_dx, &mut self.eye_y] { sp.value = sp.target; sp.velocity = 0.0; }
+            for sp in [&mut self.top, &mut self.eye_dx, &mut self.eye_y, &mut self.pip_s] { sp.value = sp.target; sp.velocity = 0.0; }
             if self.phase == Phase::Normal { self.rect.snap(t); }
         }
     }
@@ -365,7 +461,10 @@ impl Island {
     /// The day's pages changed (media, shelf, notes…).
     pub fn set_day(&mut self, day: Day) {
         let was = self.mode();
-        if self.day.cover != day.cover { self.album = day.cover.as_ref().and_then(feel::album_colour); }
+        if self.day.cover != day.cover {
+            self.album = day.cover.as_ref().and_then(feel::album_colour);
+            self.wash = day.cover.as_ref().map(feel::wash);
+        }
         self.day = day;
         self.game_line();
         if self.mode() != was { self.retarget(); }
@@ -503,12 +602,18 @@ impl Island {
         self.split.target = if self.split_status().is_some() { SPLIT_W } else { 0.0 };
         if self.reduced() { self.split.value = self.split.target; self.split.velocity = 0.0; }
         self.rect.step(dt, speed);
-        for (sp, response) in [(&mut self.top, 0.38), (&mut self.eyes, 0.2), (&mut self.eye_dx, 0.38), (&mut self.eye_y, 0.38), (&mut self.split, 0.38), (&mut self.look_x, 0.25), (&mut self.look_y, 0.25)] {
+        for (sp, response) in [(&mut self.top, 0.38), (&mut self.eyes, 0.2), (&mut self.eye_dx, 0.38), (&mut self.eye_y, 0.38), (&mut self.split, 0.38), (&mut self.pip_s, 0.4), (&mut self.look_x, 0.25), (&mut self.look_y, 0.25)] {
             sp.step(dt, response / speed, 1.0);
         }
         if self.kick_at.is_some_and(|k| t - k > 1.2) { self.kick_at = None; }
         self.particles.step(dt);
         self.tick(t);
+        let big = self.big_done(&self.shown());
+        if big != self.was_big { self.was_big = big; self.retarget(); }
+        self.shine();
+        self.light.step(dt, speed);
+        if self.reduced() { self.light.snap(); }
+        self.lap_at = if self.lapping() { self.lap_at.or(Some(t)) } else { None };
     }
 
     /// Hover intent and leaving: what waits for a moment.
@@ -520,7 +625,8 @@ impl Island {
             if mode == Mode::Tucked && t - since > 0.5 { self.tucked = false; self.hover_since = None; self.retarget(); }
             else if self.settings.island.open_on == "hover" && matches!(mode, Mode::Resting | Mode::Medium) && self.peek.is_none() && self.day.reminder.is_none() {
                 // it waits while the pointer is still on its way somewhere else
-                if t - since > 0.35 && self.pointer_slow() { self.open_now(); self.hover_since = None; self.retarget(); }
+                // (resting, the peek comes first)
+                if t - since > if self.peeking() { 0.8 } else { 0.35 } && self.pointer_slow() { self.open_now(); self.hover_since = None; self.retarget(); }
             } else if !matches!(mode, Mode::Tucked | Mode::Resting | Mode::Medium) || t - since > 0.6 { self.hover_since = None; }
         }
         if let Some(left) = self.left_at && t - left > 0.7 {
@@ -543,8 +649,11 @@ impl Island {
 
     /// Something other than a blink moves.
     pub fn moving(&self, t: f32) -> bool {
-        let springs = [&self.top, &self.eyes, &self.eye_dx, &self.eye_y, &self.split, &self.look_x, &self.look_y];
-        !self.rect.settled() || springs.iter().any(|s| !s.settled()) || self.kick_at.is_some()
+        let springs = [&self.top, &self.eyes, &self.eye_dx, &self.eye_y, &self.split, &self.pip_s, &self.look_x, &self.look_y];
+        !self.rect.settled() || springs.iter().any(|s| !s.settled()) || !self.light.settled() || self.kick_at.is_some()
+            // the tick of a finished task draws itself; the page row's pill slides; Pip's words land; the cover leans
+            || self.was_big && self.shown().first().is_some_and(|s| self.now_ms - s.at < 1_200)
+            || self.views.moves_until > t
             || matches!(self.phase, Phase::Hello | Phase::Bye) || self.hover_since.is_some() || self.left_at.is_some() || self.peek.is_some()
             // Pip moves only where it's drawn (a tucked island has no Pip to dance)
             || (!self.reduced() && self.mode() != Mode::Tucked && matches!(self.mood(), Mood::Dizzy | Mood::Dancing))
@@ -561,7 +670,7 @@ impl Island {
     /// Something shows a clock that moves each second (a turn's timer).
     pub fn ticking(&self) -> bool {
         let mode = self.mode();
-        self.note_dirty.is_some()
+        self.note_dirty.is_some() || self.was_big
             || (matches!(mode, Mode::Open | Mode::Medium) && (self.sessions.iter().any(|s| s.status == Status::Running) || self.day.focus.is_some() || !self.day.timers.is_empty()))
             || (mode == Mode::Open && matches!(self.page_id, PageId::Home | PageId::Music | PageId::Clipboard))
     }
@@ -581,12 +690,21 @@ impl Island {
         })
     }
 
+    /// Where Pip is now (x, y, size). A hat needs room: Pip gets a little smaller and sits a little lower in the small
+    /// island; near the top edge low enough that the tallest hat, about 1.2 sizes above his middle, stays in.
+    fn pip_place(&self, b: Box, hat: bool) -> (f32, f32, f32) {
+        let small = b.h < 60.0;
+        let size = self.pip_s.value.min(b.h * 0.8) * if hat && small { 0.8 } else { 1.0 };
+        let mid = self.eye_y.value.min((b.h / 2.0).max(b.h - size * 0.8));
+        let y = if !hat { mid } else if small { mid + size * 0.22 } else { mid.max(size * 1.22) };
+        (self.window_w / 2.0 + self.eye_dx.value * (b.w / self.rect.target().w.max(1.0)), b.y + y, size)
+    }
+
+    fn has_hat(&self) -> bool { self.outfit().is_some_and(|o| pip::HATS.contains(&o.as_str()) || self.custom_outfits.iter().any(|(id, _)| *id == o)) }
+
     /// Where Pip is drawn now (x, y, radius), for poking.
     fn pip_at(&self) -> (f32, f32, f32) {
-        let b = self.bounds();
-        let size = (b.h * 0.62).clamp(10.0, 24.0);
-        let x = self.window_w / 2.0 + self.eye_dx.value * (b.w / self.rect.target().w.max(1.0));
-        let y = b.y + self.eye_y.value.min(b.h / 2.0);
+        let (x, y, size) = self.pip_place(self.bounds(), self.has_hat());
         (x, y, size * 0.75)
     }
 
@@ -636,6 +754,7 @@ impl Island {
         let on = self.mouse.is_some();
         if on && !was { self.hover_since = Some(self.t); self.left_at = None; }
         if !on && was { self.hover_since = None; if self.open { self.left_at = Some(self.t); } }
+        if on != was && self.mode() == Mode::Resting { self.retarget(); } // the peek
         let (lx, ly) = match (self.settings.pip.follow_mouse, at) {
             (true, Some((x, y))) => { let (px, py, _) = self.pip_at(); (((x - px) / 1.5).clamp(-100.0, 100.0), ((y - py) / 0.8).clamp(-100.0, 100.0)) }
             _ => (0.0, 0.0),
@@ -980,6 +1099,7 @@ impl Island {
             notch, fill: if thin { line } else { pal.bg }, alpha: if patterned { 0.0 } else if thin { 1.0 } else { 1.0 - self.settings.island.see_through as f32 / 100.0 },
             shadow: self.settings.island.style == "floating" && !thin, edge: (!thin).then_some(edge),
         })?;
+        if !thin && !patterned { self.light.draw(c, b, notch, self.eye_y.value, self.theme.tokens.light)?; }
         if self.split.value > 0.5 && !thin {
             // the split pill: a ring that runs while the agent works, a tick when it is done
             let (w, h) = (self.split.value, b.h.min(self.settings.island.height as f32));
@@ -1041,13 +1161,7 @@ impl Island {
         let openness = self.eyes.value / 100.0;
         let outfit = self.outfit();
         let custom = outfit.as_ref().and_then(|o| self.custom_outfits.iter().find(|(id, _)| id == o)).map(|(_, svg)| svg);
-        // a hat needs room: Pip gets a little smaller and sits a little lower; in the open island and the ask card
-        // (Pip near the top edge) low enough that the tallest hat, about 1.2 sizes above his middle, stays in
-        let hat = outfit.as_deref().is_some_and(|o| custom.is_some() || pip::HATS.contains(&o));
-        let size = (b.h * 0.62).clamp(10.0, 24.0) * if hat { 0.8 } else { 1.0 };
-        let py = b.y + self.eye_y.value.min(b.h / 2.0);
-        let py = if !hat { py } else if b.h < 44.0 { py + size * 0.22 } else { py.max(b.y + size * 1.25) };
-        let px = window_w / 2.0 + self.eye_dx.value * (b.w / target.w.max(1.0));
+        let (px, py, size) = self.pip_place(b, self.has_hat());
         let bt = (self.t - self.blink_at) / 0.14;
         let blink = (0.0..1.0).contains(&bt) && matches!(mood, Mood::Idle | Mood::Curious | Mood::Focused);
         let squash = self.kick_at.map_or(0.0, |at| jelly(self.t - at, JELLY)) * 1.6;
@@ -1068,6 +1182,11 @@ impl Island {
             })??;
         }
         if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked { self.pip_at = (px, py, size); }
+        // the cover's own colours, over the whole island (behind the page row too)
+        if mode == Mode::Open && self.page_id == PageId::Music && self.day.music_on && self.day.media.is_some() && let Some(wash) = &self.wash {
+            c.image_in(wash, &path, (b.x, b.y, b.w, b.h), Affine::IDENTITY, true, 0.42 * opacity)?;
+        }
+        let mut stage = None;
         c.layer(&path, 1.0, |c| -> Result<()> {
             if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked {
                 pip::draw(c, &PipLook {
@@ -1103,15 +1222,17 @@ impl Island {
                     Mode::Ask => self.ask_card(&mut ui, ox, oy, target.w, &shown)?,
                     Mode::Open => {
                         let badges: Vec<PageId> = if shown.iter().any(|s| s.ask.is_some()) && self.page_id != PageId::Agents { vec![PageId::Agents] } else { vec![] };
-                        pages::nav(&mut ui, ox, oy + 8.0, target.w, self.page_id, &badges, &self.settings.island.hidden_pages)?;
+                        pages::nav(&mut ui, &mut self.views, self.t, reduced, ox, oy + 12.0, self.page_id, &badges, &self.settings.island.hidden_pages)?;
                         let (ox, top) = (ox + slide_x, oy + pages::TOP);
                         let mut page = |ui: &mut Ui| -> Result<f32> {
                             Ok(if self.page_id == PageId::Agents {
                                 agents::page(ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked },
                                     ox, top - 10.0, target.w, &shown, &self.usage, &self.history, self.now_ms, &self.settings)? - 10.0
                             } else {
-                                let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced, chat: &self.chat, page: &mut self.page };
-                                pages::draw(ui, &mut cx, self.page_id, ox, top, target.w, &shown)? + 8.0
+                                let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced, chat: &self.chat, page: &mut self.page, usage: &self.usage, album: self.album, stage: None };
+                                let h = pages::draw(ui, &mut cx, self.page_id, ox, top, target.w, &shown)? + 8.0;
+                                stage = cx.stage.map(|y| y - oy);
+                                h
                             })
                         };
                         // the new page fades in while it slides (a layer only then: it costs a little each frame)
@@ -1139,7 +1260,7 @@ impl Island {
             self.focus_first = false;
             if self.focus.is_none() { self.focus = Some(h.action.clone()); }
         }
-        if (content_h - self.content_h).abs() > 0.5 { self.content_h = content_h; self.retarget(); }
+        if (content_h - self.content_h).abs() > 0.5 || stage != self.stage { (self.content_h, self.stage) = (content_h, stage); self.retarget(); }
         Ok(())
     }
 
@@ -1213,6 +1334,14 @@ impl Island {
     fn resting(&self, ui: &mut Ui, x: f32, y: f32, w: f32) -> Result<()> {
         let h = self.target().h;
         let pal = ui.pal;
+        if self.peeking() {
+            let sky = self.day.widgets.iter().find(|w| w.connector == "weather" && w.kind == crate::widgets::Kind::Chip).map_or_else(|| pebble_core::time::short_date(self.now_ms), |w| w.text.clone());
+            let left = ui.layout(&pebble_core::time::clock_time(self.now_ms), &pal.font(1.04).semibold(), 90.0)?;
+            ui.c.text(&left, x + 20.0, y + (h - left.height) / 2.0, pal.text);
+            let right = ui.layout(&sky, &pal.font(1.04), 90.0)?;
+            ui.c.text(&right, x + w - 20.0 - right.width, y + (h - right.height) / 2.0, pal.muted);
+            return Ok(())
+        }
         let [left, right] = self.chips();
         for (text, at_right) in [(left, false), (right, true)] {
             let Some((text, tone)) = text else { continue };
@@ -1292,28 +1421,53 @@ impl Island {
                 let m = self.day.media.as_ref().unwrap();
                 match &self.day.cover { Some(img) => ui.c.image(img, x + 12.0, mid - 13.0, 26.0, 26.0, 7.0, 1.0)?, None => crate::icons::draw(ui.c, "music", x + 16.0, mid - 7.0, 14.0, pal.muted)? }
                 let pos = m.position_now(self.now_ms);
-                let text = match self.day.lyric_at(pos).map(|i| self.day.lyrics[i].1.trim()).filter(|l| !l.is_empty()) {
-                    Some(l) => l.to_string(),
+                let sung = self.day.lyric_at(pos).filter(|i| !self.day.lyrics[*i].1.trim().is_empty());
+                let text = match sung {
+                    Some(i) => self.day.lyrics[i].1.trim().to_string(),
                     None if m.artist.is_empty() => m.title.clone(),
                     None => format!("{} · {}", m.title, m.artist),
                 };
                 let wave_x = x + w - 56.0 - 30.0;
                 let tl = ui.layout(&text, &pal.font(0.95), wave_x - 10.0 - (x + 46.0))?;
-                ui.c.text(&tl, x + 46.0, mid - tl.height / 2.0, pal.text);
-                pages::wave(ui, wave_x, mid - 8.0, 5, 16.0, self.day.level, self.t, self.reduced())?;
+                let faint = sung.filter(|_| !self.reduced()).map_or_else(Vec::new, |i| self.day.sung(i, pos));
+                ui.c.text_faint(&tl, x + 46.0, mid - tl.height / 2.0, pal.text, &faint)?;
+                pages::wave(ui, wave_x, mid - 8.0, 5, 16.0, self.album.unwrap_or(pal.text), self.day.level, self.t, self.reduced())?;
                 return Ok(())
             }
             _ => {}
         }
         let Some(top) = shown.first() else { return Ok(()) };
-        crate::ui::status_mark(ui.c, top.status, x + 16.0, y + h / 2.0 - 5.0, 10.0, pal)?;
-        if self.settings.island.compact == "minimal" { return Ok(()) } // the small island keeps its signs only
-        let count = if shown.len() > 1 { format!("+{}", shown.len() - 1) } else { String::new() };
-        let count_t = (!count.is_empty()).then(|| ui.layout(&count, &pal.font(0.85), 80.0)).transpose()?;
         let detail = if top.detail.is_empty() { words::status(top.status) } else { words::one_line(&words::detail_text(&top.detail)) };
-        let t = ui.layout(&format!("{} · {}", top.project, detail), &pal.font(1.0), w - 36.0 - 56.0 - count_t.as_ref().map_or(0.0, |c| c.width + 10.0))?;
-        ui.c.text(&t, x + 36.0, y + (h - t.height) / 2.0, pal.text);
-        if let Some(ct) = count_t { ui.c.text(&ct, x + w - 56.0 - ct.width, y + (h - ct.height) / 2.0, pal.muted); }
+        // Pip stands in front: the project, what it does, how many more, how long, and its sign
+        let mut rx = x + w - 16.0;
+        if self.big_done(shown) {
+            rx -= 30.0;
+            done_tick(ui.c, rx, mid - 15.0, if self.reduced() { 9.0 } else { (self.now_ms - top.at) as f32 / 1000.0 }, pal.done)?;
+            let tw = rx - 8.0 - (x + 62.0);
+            let project = ui.layout(&top.project, &pal.font(1.08).semibold(), tw)?;
+            let sub = ui.layout(&detail, &pal.font(0.88), tw)?;
+            let ty = mid - (project.height + sub.height) / 2.0;
+            ui.c.text(&project, x + 62.0, ty, pal.text);
+            ui.c.text(&sub, x + 62.0, ty + project.height, pal.muted);
+            return Ok(())
+        }
+        crate::ui::status_mark(ui.c, top.status, rx - 10.0, mid - 5.0, 10.0, pal)?;
+        if self.settings.island.compact == "minimal" { return Ok(()) } // the small island keeps its signs only
+        rx -= 18.0;
+        let since = top.started_at.filter(|_| top.status == Status::Running).map(|at| words::clock(self.now_ms - at));
+        for s in since.into_iter().chain((shown.len() > 1).then(|| format!("+{}", shown.len() - 1))) {
+            let tl = ui.layout(&s, &pal.font(0.85), 80.0)?;
+            rx -= tl.width;
+            ui.c.text(&tl, rx, mid - tl.height / 2.0, pal.muted);
+            rx -= 8.0;
+        }
+        let project = ui.layout(&top.project, &pal.font(1.0).semibold(), (w - 70.0) * 0.45)?;
+        ui.c.text(&project, x + 54.0, mid - project.height / 2.0, pal.text);
+        let dx = x + 62.0 + project.width;
+        if rx > dx {
+            let tl = ui.layout(&detail, &pal.font(1.0), rx - dx)?;
+            ui.c.text(&tl, dx, mid - tl.height / 2.0, pal.text.alpha(0.78));
+        }
         Ok(())
     }
 
@@ -1321,30 +1475,35 @@ impl Island {
     fn ask_card(&self, ui: &mut Ui, x: f32, y: f32, w: f32, shown: &[Session]) -> Result<f32> {
         let Some(s) = shown.iter().find(|s| s.ask.is_some()) else { return Ok(self.content_h) };
         let pal = ui.pal;
-        let (x0, inner) = (x + 16.0, w - 32.0);
-        let text_w = inner - 52.0;
-        let mut cy = y + 12.0;
+        // room for a big Pip on the left, else a small one in the corner
+        let big = self.big_ask();
+        let (x0, inner) = if big { (x + 116.0, w - 136.0) } else { (x + 16.0, w - 32.0) };
+        let text_w = if big { inner } else { inner - 52.0 };
+        let mut cy = y + if big { 18.0 } else { 12.0 };
         let waiting = shown.iter().filter(|x| x.ask.is_some()).count();
         let who = if waiting > 1 { format!("{} · {}", s.agent.name(), t("i.ask.queue", &[("n", "1"), ("total", &waiting.to_string())])) } else { s.agent.name().into() };
-        cy += ui.text(&who, &pal.font(0.78), x0, cy, text_w, pal.muted)? + 2.0;
+        cy += ui.text(&who, &pal.font(0.78), x0, cy, text_w, if big { pal.text.mix(pal.question, 0.75) } else { pal.muted })? + 2.0;
         if self.views.tip == Some("ask") {
             let keys = self.settings.general.toggle_shortcut.replace("Control", "Ctrl");
             cy += ui.text(&t("i.tip.ask", &[("keys", &keys)]), &pal.font(0.8).lines(2), x0, cy, text_w, pal.accent_text)? + 4.0;
         }
-        let wrapped = |n| pal.font(1.0).lines(n);
+        let wrapped = |n| if big { pal.font(1.16).semibold().lines(n) } else { pal.font(1.0).lines(n) };
+        let small = |n| pal.font(if big { 0.88 } else { 1.0 }).lines(n);
+        let code = Font::new("Cascadia Mono", pal.size * if big { 0.88 } else { 0.93 }).lines(3);
+        let gap = if big { 4.0 } else { 0.0 };
         let buttons: Vec<(String, Style, Action)> = match s.ask.as_ref().unwrap() {
             Ask::Permission { tool, summary, .. } => {
                 cy += ui.text(&t("i.ask.wantsToUse", &[("project", &s.project), ("tool", tool)]), &wrapped(2), x0, cy, text_w, pal.text)?;
-                cy += ui.text(summary, &wrapped(3), x0, cy, text_w, pal.muted)?;
+                cy += gap + ui.text(summary, &code, x0, cy + gap, text_w, pal.muted)?;
                 vec![
-                    (t("i.ask.allow", &[]), if pebble_state::risky(tool) { Style::Normal } else { Style::Likely }, Action::Allow(s.id.clone())),
+                    (t("i.ask.allow", &[]), Style::yes(tool), Action::Allow(s.id.clone())),
                     (t("i.ask.deny", &[]), Style::Normal, Action::Deny(s.id.clone())),
                 ]
             }
             Ask::Question { questions, .. } if questions.len() == 1 && !questions[0].multi_select && questions[0].options.len() <= 3 => {
                 let q = &questions[0];
                 cy += ui.text(&t("i.ask.asks", &[("project", &s.project)]), &wrapped(2), x0, cy, text_w, pal.text)?;
-                cy += ui.text(&q.question, &wrapped(3), x0, cy, text_w, pal.text)?;
+                cy += gap + ui.text(&q.question, &small(3), x0, cy + gap, text_w, pal.text)?;
                 let mut b: Vec<(String, Style, Action)> = q.options.iter().enumerate()
                     .map(|(i, o)| (o.label.clone(), if pebble_state::recommended(&o.label) { Style::Likely } else { Style::Normal }, Action::Pick(s.id.clone(), 0, i))).collect();
                 b.push((t("i.ask.other", &[]), Style::Normal, Action::OpenOn(s.id.clone())));
@@ -1353,18 +1512,45 @@ impl Island {
             ask => {
                 let plan = matches!(ask, Ask::Plan { .. });
                 cy += ui.text(&t(if plan { "i.ask.planFor" } else { "i.ask.questionsFor" }, &[("project", &s.project)]), &wrapped(2), x0, cy, text_w, pal.text)?;
-                cy += ui.text(s.prompt.as_deref().unwrap_or(""), &wrapped(3), x0, cy, text_w, pal.muted)?;
+                cy += gap + ui.text(s.prompt.as_deref().unwrap_or(""), &small(3), x0, cy + gap, text_w, pal.muted)?;
                 vec![(t(if plan { "i.ask.reviewPlan" } else { "i.ask.answer" }, &[]), Style::Likely, Action::OpenOn(s.id.clone()))]
             }
         };
-        cy += 10.0;
+        cy += 12.0;
         let n = buttons.len() as f32;
         let bw = (inner - 8.0 * (n - 1.0)) / n;
         for (i, (label, style, action)) in buttons.into_iter().enumerate() {
             ui.button(&label, None, x0 + i as f32 * (bw + 8.0), cy, bw, style, action)?;
         }
-        Ok(cy + 30.0 + 14.0 - y)
+        Ok(if big { (cy + 30.0 + 18.0 - y).max(124.0) } else { cy + 30.0 + 14.0 - y })
     }
+}
+
+/// How long a finished task keeps its bigger line.
+const BIG_DONE_MS: i64 = 6_000;
+
+/// Done: a ring draws itself, then the tick (30 px, `t` seconds after it finished).
+fn done_tick(c: &mut Canvas, x: f32, y: f32, t: f32, color: Color) -> Result<()> {
+    let part = |from: f32, len: f32| { let k = ((t - from) / len).clamp(0.0, 1.0); 1.0 - (1.0 - k).powi(3) };
+    let (ring, tick) = (part(0.2, 0.7), part(0.65, 0.35));
+    let k = 30.0 / 32.0;
+    c.with(Affine::translate(x, y).then(Affine::scale(k, k)), |c| -> Result<()> {
+        if ring > 0.0 {
+            let mut p = c.gfx.path()?;
+            p.arc(16.0, 16.0, 13.0, 13.0, 0.0, std::f32::consts::TAU * ring.min(0.9999));
+            c.stroke_round(&p.finish()?, color, 2.6)?;
+        }
+        if tick > 0.0 {
+            // (10, 16.5) → (14.2, 20.7) → (22.5, 12): the first leg is a third of the way
+            let mut p = c.gfx.path()?;
+            p.move_to(10.0, 16.5);
+            let a = (tick / 0.33).min(1.0);
+            p.line_to(10.0 + 4.2 * a, 16.5 + 4.2 * a);
+            if tick > 0.33 { let b = (tick - 0.33) / 0.67; p.line_to(14.2 + 8.3 * b, 20.7 - 8.7 * b); }
+            c.stroke_round(&p.finish()?, color, 2.6)?;
+        }
+        Ok(())
+    })
 }
 
 /// the split pill's width (app px)
@@ -1420,6 +1606,41 @@ mod tip_tests {
         assert_eq!(next_tip(Mode::Open, PageId::Files, 0, &[]), Some("tuck"));
         assert_eq!(next_tip(Mode::Open, PageId::Home, 0, &seen(&["tuck"])), None);
         assert_eq!(next_tip(Mode::Resting, PageId::Home, 0, &[]), None);
+    }
+}
+
+#[cfg(test)]
+mod look_tests {
+    use super::*;
+
+    #[test]
+    fn a_finished_task_is_big_for_six_seconds_and_work_runs_a_light() {
+        let mut i = Island::new(Default::default(), pebble_core::theme::built_in("default").unwrap(), 600.0);
+        i.system_animations = true;
+        let s = |status, at| Session { id: "a".into(), status, at, ..Default::default() };
+        i.set_state(vec![s(Status::Running, 0)], vec![], vec![], 1_000);
+        i.settle();
+        assert!(i.lapping() && i.target().h < 56.0 && i.eye_dx.target < 0.0, "Pip in front, the light runs");
+        i.set_state(vec![s(Status::Done, 2_000)], vec![], vec![], 2_000);
+        i.step(0.016, 1.0, 2_100);
+        assert!(!i.lapping() && i.target().h == 56.0);
+        i.step(0.016, 9.0, 8_100);
+        assert!(i.target().h < 56.0 && i.rect.target().h < 56.0);
+    }
+
+    #[test]
+    fn resting_under_the_mouse_peeks_before_it_opens() {
+        let mut i = Island::new(Default::default(), pebble_core::theme::built_in("default").unwrap(), 600.0);
+        i.settle();
+        let w = i.target().w;
+        i.t = 5.0;
+        i.mouse_move(Some((300.0, 10.0)));
+        assert!(i.peeking() && i.rect.target().w >= 264.0 && w < 264.0);
+        i.last_move = None;
+        i.step(0.016, 5.5, 0);
+        assert!(!i.open);
+        i.step(0.016, 5.9, 0);
+        assert!(i.open);
     }
 }
 

@@ -115,6 +115,37 @@ pub fn album_colour(img: &Image) -> Option<Color> {
     Some(Color::rgb(c(r), c(g), c(b)))
 }
 
+/// The cover as a 32×18 wash for the Music page: blurred, its colours fading out to the right (stretched over the
+/// island, those few pixels are as soft as a real blur, and drawing them costs nothing).
+pub fn wash(img: &Image) -> Image {
+    const W: usize = 32;
+    const H: usize = 18;
+    let (iw, ih) = (img.width.max(1) as usize, img.height.max(1) as usize);
+    // the middle of the cover, as wide as it is, in the wash's shape
+    let part = (iw * H / W).min(ih).max(1);
+    let top = (ih - part) / 2;
+    let mut px: Vec<[f32; 3]> = (0..W * H).map(|i| {
+        let p = ((top + (i / W) * part / H) * iw + (i % W) * iw / W) * 4;
+        [0, 1, 2].map(|k| f32::from(img.bgra.get(p + k).copied().unwrap_or(0)))
+    }).collect();
+    for _ in 0..3 {
+        let from = px.clone();
+        for y in 0..H { for x in 0..W {
+            let (mut sum, mut n) = ([0.0; 3], 0.0);
+            for yy in y.saturating_sub(2)..(y + 3).min(H) { for xx in x.saturating_sub(2)..(x + 3).min(W) {
+                for k in 0..3 { sum[k] += from[yy * W + xx][k]; }
+                n += 1.0;
+            } }
+            px[y * W + x] = sum.map(|v| v / n);
+        } }
+    }
+    let bgra = px.iter().enumerate().flat_map(|(i, c)| {
+        let a = (1.0 - (i % W) as f32 / (W as f32 * 0.8)).max(0.0);
+        [(c[0] * a) as u8, (c[1] * a) as u8, (c[2] * a) as u8, (255.0 * a) as u8]
+    }).collect();
+    Image { width: W as u32, height: H as u32, bgra: std::sync::Arc::new(bgra) }
+}
+
 /// What a screen reader is told when a session changes: (text, urgent). Done and stopped wait their turn (polite);
 /// a question interrupts (assertive).
 pub fn announcement(s: &Session, before: Option<Status>) -> Option<(String, bool)> {
@@ -203,6 +234,8 @@ mod tests {
         assert_eq!(c, Color::rgb(150, 38, 75));
         let empty = Image { width: 1, height: 1, bgra: std::sync::Arc::new(vec![0, 0, 0, 0]) };
         assert_eq!(album_colour(&empty), None);
+        let w = wash(&dark);
+        assert_eq!((w.bgra.len(), &w.bgra[..4], w.bgra[31 * 4 + 3]), (32 * 18 * 4, &[20u8, 10, 40, 255][..], 0), "the cover's colour on the left, nothing on the right");
     }
 
     #[test]

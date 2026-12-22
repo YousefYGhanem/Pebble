@@ -100,6 +100,10 @@ struct App {
     t0: Instant,
     last: f32,
     anim: bool,
+    /// something changed since the island was last drawn
+    dirty: bool,
+    /// the island as last drawn, without the light that runs round it
+    kept: Vec<u8>,
     seed: u32,
     agents: Agents,
     /// the app that had the keyboard before a field in the island took it
@@ -130,6 +134,18 @@ impl App {
     fn present(&mut self) {
         let (island, scale, gfx) = (&mut self.island, self.scale, &self.gfx);
         if let Err(e) = self.win.surface.draw(gfx, scale, |c| island.render(c)) { warn!("island", "a frame failed: {e}"); }
+        self.dirty = false;
+        if self.island.lapping() {
+            self.win.surface.keep(((self.island.bottom() + 2.0) * scale).ceil() as u32, &mut self.kept);
+            return self.present_lap()
+        }
+        if self.win.present() { log_first_frame(); }
+    }
+
+    /// The light that runs round the edge moved, nothing else: it goes on top of the island as last drawn.
+    fn present_lap(&mut self) {
+        let (island, scale, gfx) = (&self.island, self.scale, &self.gfx);
+        if let Err(e) = self.win.surface.overlay(gfx, scale, &self.kept, |c| island.draw_lap(c)) { warn!("island", "a frame failed: {e}"); }
         if self.win.present() { log_first_frame(); }
     }
 
@@ -191,6 +207,7 @@ impl App {
 
     /// Frames at 60 Hz while something moves; none otherwise.
     fn kick(&mut self) {
+        self.dirty = true;
         if !self.anim {
             self.anim = true;
             self.last = self.now();
@@ -346,18 +363,26 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 let dt = (now - app.last).min(0.05);
                 app.last = now;
                 app.island.day.level = day::level();
+                let moved = app.island.animating(now);
                 app.island.step(dt, now, pebble_core::time::now_ms());
                 app.effects();
-                app.present();
-                frames::slow(!app.island.moving(now));
+                let lapping = app.island.lapping();
+                if app.dirty || moved || app.island.animating(now) || !lapping { app.present(); } else { app.present_lap(); }
+                frames::slow(!app.island.moving(now) && !lapping);
                 // hidden (full-screen game) or nothing moving: no frames until something kicks them again
-                if !app.island.animating(now) || !unsafe { IsWindowVisible(app.win.hwnd) }.as_bool() {
+                if !(app.island.animating(now) || lapping) || !unsafe { IsWindowVisible(app.win.hwnd) }.as_bool() {
                     app.anim = false;
                     frames::stop();
                     app.a11y.update(&app.island.a11y(), app.island.a11y_focus(), app.scale); // where things came to rest
                 }
             }
-            WM_TIMER if wp.0 == T_TICK => { app.island.step(0.0, now, pebble_core::time::now_ms()); app.present(); }
+            WM_TIMER if wp.0 == T_TICK => {
+                app.island.step(0.0, now, pebble_core::time::now_ms());
+                app.present();
+                // a finished task's bigger line goes back by itself: that is a move, then the timer has nothing to tell
+                if app.island.animating(now) { app.kick(); }
+                if !app.island.ticking() { unsafe { let _ = KillTimer(Some(app.win.hwnd), T_TICK); } }
+            }
             WM_TIMER if wp.0 == T_LATER => { app.run_later(); app.changed(); }
             WM_TIMER if wp.0 == T_DAY => app.day_tick(),
             WM_TIMER if wp.0 == T_PC => app.pc_tick(),
@@ -512,8 +537,10 @@ fn shots(dir: &std::path::Path) -> Result<()> {
     let (running, permission, question, usage, day) = (scenes::running(now), scenes::permission(now), scenes::question(now), scenes::usage(now), scenes::day(now));
     use pebble_island::day::{self as d, PageId};
     let pages = [("home", PageId::Home), ("widgets", PageId::Widgets), ("music", PageId::Music), ("files", PageId::Files), ("clipboard", PageId::Clipboard), ("notes", PageId::Notes), ("focus", PageId::Focus)];
-    let views: [(&str, Vec<Session>, bool, &str); 7] = [
+    let views: [(&str, Vec<Session>, bool, &str); 9] = [
         ("resting", vec![], false, ""),
+        ("peek", vec![], false, "peek"),
+        ("done", vec![Session { status: pebble_state::Status::Done, detail: "Finished".into(), at: now - 2_000, ..running.clone() }], false, ""),
         ("medium", vec![running.clone()], false, ""),
         ("ask", vec![permission.clone(), running.clone()], false, ""),
         ("open", vec![running.clone()], true, ""),
@@ -529,11 +556,13 @@ fn shots(dir: &std::path::Path) -> Result<()> {
             island.open = *open;
             if *open { island.open_page(PageId::Agents); } // the open views show the agent's page (Home is the default now)
             if *tab == "usage" { island.page.toggle_usage(); }
+            if *tab == "peek" { island.set_day(d::Day { media: None, focus: None, ..day.clone() }); }
             island.step(0.0, 10.0, now);
+            if *tab == "peek" { island.settle(); island.mouse_move(Some((w / 2.0, 12.0))); }
             // the content's height is measured while drawing: settle, draw, settle again
-            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; }
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?; }
             island.settle();
-            surface.draw(&gfx, 2.0, |c| island.render(c))?;
+            surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
             surface.save_png(&dir.join(format!("{id}-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
         for (name, page) in pages {
@@ -542,9 +571,9 @@ fn shots(dir: &std::path::Path) -> Result<()> {
             island.set_day(day.clone());
             island.open_page(page);
             island.step(0.0, 10.0, now);
-            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; }
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?; }
             island.settle();
-            surface.draw(&gfx, 2.0, |c| island.render(c))?;
+            surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
             surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
         // Pip's page: empty, a conversation (Markdown, a window seen, reading aloud), an instant answer, no key
@@ -569,6 +598,7 @@ Change the test, not the timer.".into(), look: None, acts: vec![] },
         let chats = [
             ("chat", Chat { messages: vec![], look: None, ..talk.clone() }),
             ("chat-talk", talk.clone()),
+            ("chat-thinks", Chat { look: None, speaking: None, busy: true, messages: vec![Message { id: 1, user: true, text: "What should I do before my 10 o’clock review?".into(), look: None, acts: vec![] }], ..talk.clone() }),
             ("chat-acts", Chat { look: None, speaking: None, messages: vec![
                 Message { id: 1, user: true, text: "Pasta timer for 10 minutes, remind me to call Sam at six, and stop the tea timer".into(), look: None, acts: vec![] },
                 Message { id: 2, user: false, text: "The timer runs and the reminder is set.".into(), look: None, acts: vec![
@@ -588,9 +618,10 @@ Change the test, not the timer.".into(), look: None, acts: vec![] },
             island.set_chat(chat);
             island.open_page(PageId::Chat);
             island.step(0.0, 10.0, now);
-            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; }
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?; }
+            island.step(0.0, 11.0, now); // the words have landed
             island.settle();
-            surface.draw(&gfx, 2.0, |c| island.render(c))?;
+            surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
             surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
         let lines = [
@@ -610,7 +641,7 @@ Change the test, not the timer.".into(), look: None, acts: vec![] },
         island.tuck();
         island.step(0.0, 10.0, now);
         island.settle();
-        surface.draw(&gfx, 2.0, |c| island.render(c))?;
+        surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
         surface.save_png(&dir.join(format!("{id}-resting-chips.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         // Pip in a crown and a lavender look, on a hot resting island (embers)
         let mut dressed = settings.clone();
@@ -621,7 +652,7 @@ Change the test, not the timer.".into(), look: None, acts: vec![] },
         island.set_day(d::Day { cpu: 92, media: None, focus: None, ..day.clone() });
         island.step(0.0, 10.0, now);
         island.settle();
-        surface.draw(&gfx, 2.0, |c| island.render(c))?;
+        surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
         surface.save_png(&dir.join(format!("{id}-resting-pip.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         for (name, dd) in lines {
             let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
@@ -629,7 +660,7 @@ Change the test, not the timer.".into(), look: None, acts: vec![] },
             island.set_day(dd);
             island.step(0.0, 10.0, now);
             island.settle();
-            surface.draw(&gfx, 2.0, |c| island.render(c))?;
+            surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
             surface.save_png(&dir.join(format!("{id}-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
     }
@@ -751,7 +782,7 @@ fn main() -> Result<()> {
         let today = day::Today::start(&dir);
         let chat = chatapps::start(&dir, &store.settings.chat_apps.desktop);
         let applied = (store.settings.clone(), store.theme.clone());
-        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default(), phone: phone::Phone::default(), chat, scene: None, applied };
+        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, dirty: true, kept: vec![], seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default(), phone: phone::Phone::default(), chat, scene: None, applied };
         app.prefs.port = app.agents.install().port as i64;
         // Start with Windows follows what is saved (the installer or another copy may have changed the Run key)
         // (only when the value is this exe's or missing: a copy with another data folder never rewrites another's)

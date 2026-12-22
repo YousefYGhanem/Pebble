@@ -39,6 +39,8 @@ impl Pal {
     }
     /// The theme's font at em × its size.
     pub fn font(&self, em: f32) -> Font { Font::new(&self.family, self.size * em) }
+    /// Big words and numbers.
+    pub fn display(&self, em: f32) -> Font { Font::new("Segoe UI Variable Display", self.size * em).semibold() }
 }
 
 /// Which text field (the island keeps their contents between frames).
@@ -88,7 +90,14 @@ impl Hit {
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
-pub enum Style { #[default] Normal, Likely, Ghost, Tab, On }
+pub enum Style {
+    #[default] Normal, Likely, Ghost, Tab, On,
+    /// the yes to an agent's question, in its own colour, so the two answers never look the same: full when the tool
+    /// only reads, soft when it can change things (you should read it first)
+    Yes, SoftYes,
+}
+
+impl Style { pub fn yes(tool: &str) -> Style { if pebble_state::risky(tool) { Style::SoftYes } else { Style::Yes } } }
 
 /// One frame's drawing context for a page.
 pub struct Ui<'a, 'b> {
@@ -140,7 +149,7 @@ impl Ui<'_, '_> {
         let hover = self.hovered(f);
         let (fill, fg) = match style {
             Style::Likely | Style::On => (Some(self.pal.accent), self.pal.on_accent),
-            Style::Normal => (Some(if hover { self.pal.s3 } else { self.pal.s2 }), self.pal.text),
+            Style::Normal | Style::Yes | Style::SoftYes => (Some(if hover { self.pal.s3 } else { self.pal.s2 }), self.pal.text),
             Style::Ghost | Style::Tab => (hover.then_some(self.pal.s2), if hover { self.pal.text } else { self.pal.muted }),
         };
         if let Some(c) = fill { self.c.circle(x + size / 2.0, y + size / 2.0, size / 2.0, c); }
@@ -171,15 +180,15 @@ impl Ui<'_, '_> {
 
     /// A slider: value 0–1 along w; dragging it sends `action` (the island turns the mouse into a value).
     pub fn slider(&mut self, x: f32, y: f32, w: f32, value: f32, label: &str, shown: &str, color: Color, action: Action) -> Result<()> {
-        self.slider_line(x, y, w, value, label, shown, color, action, false)
+        self.slider_line(x, y, w, value, label, shown, (color, self.pal.s3), action, false)
     }
 
     /// A slider whose line is a still wave (the song's position while it plays, MusicPage.svelte `.wavy`).
-    pub fn slider_line(&mut self, x: f32, y: f32, w: f32, value: f32, label: &str, shown: &str, color: Color, action: Action, wavy: bool) -> Result<()> {
+    pub fn slider_line(&mut self, x: f32, y: f32, w: f32, value: f32, label: &str, shown: &str, (color, track): (Color, Color), action: Action, wavy: bool) -> Result<()> {
         let v = value.clamp(0.0, 1.0);
         let cy = y + 12.0;
-        if wavy { self.line(x, cy, w, self.pal.s3, true)?; self.line(x, cy, w * v, color, true)?; } else {
-            self.rect(x, cy - 2.0, w, 4.0, 2.0, self.pal.s3)?;
+        if wavy { self.line(x, cy, w, track, true)?; self.line(x, cy, w * v, color, true)?; } else {
+            self.rect(x, cy - 2.0, w, 4.0, 2.0, track)?;
             self.rect(x, cy - 2.0, w * v, 4.0, 2.0, color)?;
         }
         self.c.circle(x + w * v, cy, 6.0, self.pal.text);
@@ -223,7 +232,7 @@ impl Ui<'_, '_> {
 
     /// A pill button with an optional icon; w: a fixed width (0 = fit the label). Returns its width.
     pub fn button(&mut self, label: &str, icon: Option<&str>, x: f32, y: f32, w: f32, style: Style, action: Action) -> Result<f32> {
-        let font = if style == Style::Likely { self.pal.font(0.93).semibold() } else { self.pal.font(0.93) };
+        let font = if matches!(style, Style::Likely | Style::Yes | Style::SoftYes) { self.pal.font(0.93).semibold() } else { self.pal.font(0.93) };
         let (pad, h) = if style == Style::Ghost || style == Style::Tab || style == Style::On { (8.0, 24.0) } else { (14.0, 30.0) };
         let iw = if icon.is_some() { 18.0 } else { 0.0 };
         let t = self.layout(label, &font, if w > 0.0 { w - 2.0 * pad - iw } else { 260.0 })?;
@@ -234,6 +243,8 @@ impl Ui<'_, '_> {
             Style::Likely => (Some(if hover { self.pal.accent.mix(Color::rgb(255, 255, 255), 0.12) } else { self.pal.accent }), self.pal.on_accent),
             Style::Normal => (Some(if hover { self.pal.s3.mix(self.pal.text, 0.1) } else { self.pal.s3 }), self.pal.text),
             Style::On => (Some(self.pal.s2), self.pal.text),
+            Style::Yes => (Some(self.pal.question), self.pal.bg),
+            Style::SoftYes => (Some(self.pal.question.alpha(if hover { 0.36 } else { 0.24 })), self.pal.text.mix(self.pal.question, 0.55)),
             Style::Ghost | Style::Tab => (hover.then_some(self.pal.s2), if hover { self.pal.text } else { self.pal.muted }),
         };
         if let Some(fill) = fill { self.rect(x, y, bw, h, h / 2.0, fill)?; }

@@ -34,6 +34,8 @@ pub struct Widget {
     /// an activity counts the time since then (a call)
     pub since: Option<i64>,
     pub link: Option<String>,
+    /// what happens at a time (a calendar's events): Home's day line shows them
+    pub events: Vec<(String, i64)>,
 }
 
 impl Widget {
@@ -68,12 +70,12 @@ pub const BATTERY_LOW: u8 = 20;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sensors { pub gpu: Option<u8>, pub gpu_temp: Option<u8>, pub cpu_temp: Option<u8> }
 
-fn tone_color(ui: &Ui, tone: Tone) -> Option<Color> {
+pub(crate) fn tone_color(ui: &Ui, tone: Tone) -> Option<Color> {
     match tone { Tone::Ok => Some(ui.pal.done), Tone::Warn => Some(ui.pal.question), Tone::Error => Some(ui.pal.error), Tone::Info => None }
 }
 
 /// An emoji ("⚽") is drawn as text, a name ("agents") as a line icon. Returns the width taken.
-fn icon(ui: &mut Ui, name: Option<&str>, x: f32, y: f32, size: f32, color: Color) -> Result<f32> {
+pub(crate) fn icon(ui: &mut Ui, name: Option<&str>, x: f32, y: f32, size: f32, color: Color) -> Result<f32> {
     let Some(name) = name.filter(|n| !n.is_empty()) else { return Ok(0.0) };
     if name.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
         icons::draw(ui.c, name, x, y, size, color)?;
@@ -144,33 +146,6 @@ pub fn page(ui: &mut Ui, widgets: &[Widget], trouble: &[Trouble], x: f32, y: f32
         cy += h.max(30.0) + 8.0;
     }
     Ok(cy - y)
-}
-
-/// Accessory batteries, lowest first: icon, name, a bar, the level (red when low, a bolt while charging).
-pub fn batteries(ui: &mut Ui, list: &[Battery], x: f32, y: f32, w: f32) -> Result<f32> {
-    if list.is_empty() { return Ok(0.0) }
-    let pal = ui.pal;
-    let per_row = ((w - 24.0) / 200.0).floor().max(1.0) as usize;
-    let cw = (w - 24.0 - 14.0 * (per_row as f32 - 1.0)) / per_row as f32;
-    let rows = list.len().div_ceil(per_row);
-    let h = 16.0 + rows as f32 * 20.0 + (rows as f32 - 1.0) * 6.0;
-    ui.rect(x, y, w, h, 16.0, pal.s1)?;
-    for (i, b) in list.iter().enumerate() {
-        let (bx, by) = (x + 12.0 + (i % per_row) as f32 * (cw + 14.0), y + 8.0 + (i / per_row) as f32 * 26.0);
-        let low = b.level <= BATTERY_LOW && !b.charging;
-        let color = if low { pal.error } else { pal.text };
-        icons::draw(ui.c, b.kind.icon(), bx, by + 3.0, 14.0, pal.muted)?;
-        let level = format!("{}{}%", if b.charging { "⚡" } else { "" }, b.level);
-        let lt = ui.layout(&level, &pal.font(0.86), 60.0)?;
-        let bar_w = 40.0;
-        let name_w = cw - 20.0 - bar_w - 8.0 - lt.width - 8.0;
-        ui.text(&b.name, &pal.font(0.86), bx + 20.0, by + 1.0, name_w, pal.text)?;
-        let bar_x = bx + cw - lt.width - 8.0 - bar_w;
-        ui.rect(bar_x, by + 8.0, bar_w, 4.0, 2.0, pal.s3)?;
-        ui.rect(bar_x, by + 8.0, bar_w * f32::from(b.level.min(100)) / 100.0, 4.0, 2.0, if low { pal.error } else { pal.done })?;
-        ui.c.text(&lt, bx + cw - lt.width, by + 10.0 - lt.height / 2.0, color);
-    }
-    Ok(h)
 }
 
 /// The one-line island while an activity lasts: icon, "title · text", a clock since it began, a progress line.

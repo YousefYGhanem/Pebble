@@ -91,7 +91,7 @@ pub struct Clip {
 pub struct Note { pub id: String, pub text: String, pub at: i64 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Task { pub id: String, pub text: String, pub due: Option<i64>, pub daily: bool, pub done: bool }
+pub struct Task { pub id: String, pub text: String, pub due: Option<i64>, pub daily: bool, pub done: bool, pub done_at: Option<i64> }
 
 /// A focus round or break that runs.
 #[derive(Clone, Debug, PartialEq)]
@@ -183,6 +183,11 @@ impl Day {
     pub fn next_task(&self) -> Option<&Task> { self.tasks.iter().filter(|t| !t.done && t.due.is_some()).min_by_key(|t| t.due) }
     /// The lyric line sung at `pos` (a quarter second early reads better), if any.
     pub fn lyric_at(&self, pos: i64) -> Option<usize> { self.lyrics.iter().rposition(|(t, _)| *t <= pos + 250) }
+    /// Line i's words that are not sung yet at `pos`, fainter (see `words::sung`).
+    pub fn sung(&self, i: usize, pos: i64) -> Vec<(u32, u32, f32)> {
+        let (at, text) = &self.lyrics[i];
+        crate::words::sung(text.trim(), self.lyrics.get(i + 1).map_or(5_000, |n| n.0 - at), pos + 250 - at)
+    }
     /// Music plays and Pebble shows it.
     pub fn playing(&self) -> bool { self.music_on && self.media.as_ref().is_some_and(|m| m.playing) }
 }
@@ -242,6 +247,10 @@ pub enum Do {
 #[derive(Clone, Debug, PartialEq)]
 pub enum View { Lyrics(bool), Mixer, ClipKind(u8), Todo(bool), Note(String), Minutes(i64), Daily, TipOk }
 
+/// Where the page row's pill goes, where it came from (x, width) and since when (island seconds).
+#[derive(Clone, Copy, Debug)]
+pub struct Pill { pub to: (f32, f32), pub from: (f32, f32), pub at: f32 }
+
 /// The pages' own state (what each shows), kept by the island between frames.
 #[derive(Clone, Debug, Default)]
 pub struct Views {
@@ -265,6 +274,16 @@ pub struct Views {
     pub chat_set: u64,
     /// a once-only tip showing now: "ask", "tuck" or "drop"
     pub tip: Option<&'static str>,
+    /// something on a page moves until then (island seconds)
+    pub moves_until: f32,
+    /// the page row's pill slides
+    pub pill: Option<Pill>,
+    /// the lyrics column follows the song: the line it shows, how far off it began, since when
+    pub sung: Option<(usize, f32, f32)>,
+    /// the cover leans to the mouse: how much now (−1 to 1 each way), and when that was
+    pub lean: (f32, f32, f32),
+    /// Pip's answer you watch arrive: its id and when each of its words landed
+    pub land: Option<(u64, Vec<f32>)>,
 }
 
 #[cfg(test)]
@@ -286,9 +305,9 @@ mod tests {
     #[test]
     fn lyrics_and_tasks() {
         let d = Day { lyrics: vec![(0, "a".into()), (5_000, "b".into())], tasks: vec![
-            Task { id: "1".into(), text: "x".into(), due: Some(9), daily: false, done: false },
-            Task { id: "2".into(), text: "y".into(), due: Some(5), daily: false, done: true },
-            Task { id: "3".into(), text: "z".into(), due: None, daily: false, done: false },
+            Task { id: "1".into(), text: "x".into(), due: Some(9), daily: false, done: false, done_at: None },
+            Task { id: "2".into(), text: "y".into(), due: Some(5), daily: false, done: true, done_at: None },
+            Task { id: "3".into(), text: "z".into(), due: None, daily: false, done: false, done_at: None },
         ], ..Day::default() };
         assert_eq!(d.lyric_at(4_800), Some(1), "a quarter second early");
         assert_eq!(d.lyric_at(1_000), Some(0));

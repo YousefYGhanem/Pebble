@@ -164,6 +164,7 @@ impl Cx {
             connector: self.id.into(), id: id.into(),
             title: cut(&w.title, 80), text: cut(&w.text, 200), icon: cut(&w.icon, 20),
             items: w.items.into_iter().take(6).map(|i| Item { text: cut(&i.text, 200), link: web_link(i.link) }).collect(),
+            events: w.events.into_iter().take(12).map(|(title, at)| (cut(&title, 80), at)).collect(),
             progress: w.progress.map(|p| p.clamp(0.0, 100.0)),
             started_ms: w.started_ms.filter(|s| *s > 0),
             link: web_link(w.link),

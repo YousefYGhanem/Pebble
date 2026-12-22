@@ -58,6 +58,8 @@ pub struct Widget {
     pub started_ms: Option<i64>,
     pub ends_ms: Option<i64>,
     pub items: Vec<Item>,
+    /// what happens at a time (title, ms): Home's day line shows it
+    pub events: Vec<(String, i64)>,
     pub updated_ms: i64,
 }
 

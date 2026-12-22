@@ -72,6 +72,9 @@ pub fn long_date(ms: i64) -> String {
     if n > 1 { String::from_utf16_lossy(&buf[..n as usize - 1]) } else { String::new() }
 }
 
+/// "Fri 4": the short weekday and the day.
+pub fn short_date(ms: i64) -> String { format!("{} {}", day_time(ms).split(' ').next().unwrap_or(""), system_time(ms).wDay) }
+
 /// Minutes the local clock is ahead of UTC at ms (daylight saving included).
 pub fn utc_offset_minutes(ms: i64) -> i32 {
     let t = system_time(ms);

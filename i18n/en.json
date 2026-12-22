@@ -805,6 +805,7 @@
   "i.files.help.router": "Some routers keep devices apart (AP or client isolation, common on office and hotel Wi-Fi): use your home Wi-Fi, or turn it off in the router.",
   "i.files.help.again": "Still nothing? Stop the phone drop, start it again, and scan the new code.",
   "i.home.batteries": "Accessory batteries",
+  "i.home.inMin": "in {n} min",
   "i.peek.batteryLow": "Battery low: charge it soon",
   "i.peek.batteryCritical": "Battery almost empty: charge it now",
   "m.batteryLow": "{name}: battery almost empty",

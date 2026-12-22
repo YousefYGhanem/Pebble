@@ -6,6 +6,8 @@ pub mod feel;
 pub mod pages;
 pub mod icons;
 pub mod island;
+pub mod light;
+pub mod today;
 pub mod md;
 pub mod modes;
 pub mod particles;

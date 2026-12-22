@@ -11,6 +11,7 @@
     "done": "#166534",
     "error": "#b91c1c",
     "question": "#92400e",
+    "light": 0.55,
     "radius": 20,
     "pipBody": "#ffffff",
     "pipVisor": "#231c3a",

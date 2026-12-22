@@ -139,19 +139,18 @@ pub fn suggestion(process: &str) -> &'static str {
     }
 }
 
+/// The conversation's height, and while he thinks: Pip himself comes to the place kept for him under it.
 const LOG_H: f32 = 190.0;
+const THINK_H: (f32, f32) = (118.0, 62.0);
 
 pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> Result<f32> {
     let pal = ui.pal;
     let name = chat.name.as_str();
-    // head: the page's name, who answers, Clear
-    let tt = ui.layout(&t("i.page.chat", &[]), &pal.font(1.05).bold(), 240.0)?;
-    ui.c.text(&tt, x, y + (26.0 - tt.height) / 2.0, pal.text);
-    let pt = ui.layout(&chat.provider, &pal.font(0.78), 200.0)?;
-    ui.c.text(&pt, x + tt.width + 10.0, y + (26.0 - pt.height) / 2.0, pal.muted);
-    let pw = pt.width;
+    // who answers, and Clear
+    let pt = ui.layout(&chat.provider, &pal.font(0.85), 200.0)?;
+    ui.c.text(&pt, x, y + (26.0 - pt.height) / 2.0, pal.muted);
     if !chat.messages.is_empty() {
-        ui.button(&t("i.common.clear", &[]), Some("trash"), x + tt.width + 20.0 + pw, y + 1.0, 0.0, Style::Ghost, Action::Do(Do::ChatClear))?;
+        ui.button(&t("i.common.clear", &[]), Some("trash"), x + pt.width + 10.0, y + 1.0, 0.0, Style::Ghost, Action::Do(Do::ChatClear))?;
     }
     let mut cy = y + 36.0;
     if !chat.ready {
@@ -182,37 +181,42 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
     }
 
     // the conversation, newest at the bottom, scrolled with the wheel
-    let log = Frame { x, y: cy, w, h: LOG_H };
+    let thinking = chat.busy && !chat.messages.is_empty() && !chat.waiting() && chat.messages.last().is_none_or(|m| m.user || m.text.is_empty());
+    let log = Frame { x, y: cy, w, h: if thinking { THINK_H.0 } else { LOG_H } };
     if chat.messages.is_empty() {
         let th = ui.layout(&t("i.chat.empty", &[("name", name)]), &pal.font(0.92).wrapped(), w * 0.8)?;
         ui.c.text(&th, x + (w - th.width) / 2.0, cy + 14.0, pal.muted);
         starters(ui, cx, x, cy + 26.0 + th.height, w)?;
     } else {
         let clip = ui.c.gfx.rrect(log.x - 2.0, log.y, log.w + 4.0, log.h, 0.0, 0.0)?;
-        // an answer that hasn't begun shows as the thinking dots, not an empty bubble
+        // an answer that hasn't begun is Pip thinking, not an empty bubble
         let shown: Vec<&Message> = chat.messages.iter().filter(|m| m.user || !m.text.is_empty() || !m.acts.is_empty()).collect();
         let mut bubbles = Vec::with_capacity(shown.len());
         let mut total = 0.0;
         for m in &shown { let b = bubble(ui, m, w)?; total += b.h + 8.0; bubbles.push(b); }
-        let thinking = chat.busy && !chat.waiting() && chat.messages.last().is_none_or(|m| m.user || m.text.is_empty());
-        if thinking { total += 34.0; }
-        cx.views.chat_scroll_max = (total - LOG_H).max(0.0);
+        let landed = land(cx, chat, &shown, &bubbles);
+        cx.views.chat_scroll_max = (total - log.h).max(0.0);
         cx.views.chat_scroll = cx.views.chat_scroll.min(cx.views.chat_scroll_max);
         // from the bottom up: scroll 0 shows the newest words
-        let mut by = log.y + LOG_H.max(total) - total - (cx.views.chat_scroll_max - cx.views.chat_scroll);
-        let (pal, mouse, focus, t_now) = (ui.pal, ui.mouse, ui.focus, cx.t);
+        let mut by = log.y + log.h.max(total) - total - (cx.views.chat_scroll_max - cx.views.chat_scroll);
+        let (pal, mouse, focus) = (ui.pal, ui.mouse, ui.focus);
         let hits = &mut *ui.hits;
         ui.c.layer(&clip, 1.0, |c| -> Result<()> {
             let mut inner = Ui { c, pal, hits, mouse, focus, pressed: None };
             for (m, b) in shown.iter().zip(&bubbles) {
-                if by + b.h >= log.y && by <= log.y + LOG_H { draw_bubble(&mut inner, chat, m, b, x, by, w, log)?; }
+                if by + b.h >= log.y && by <= log.y + log.h { draw_bubble(&mut inner, chat, m, b, x, by, w, log, if cx.views.land.as_ref().is_some_and(|l| l.0 == m.id) { &landed } else { &[] })?; }
                 by += b.h + 8.0;
             }
-            if thinking { dots(&mut inner, x, by, t_now, name)?; }
             Ok(())
         })??;
     }
-    cy += LOG_H + 6.0;
+    cy += log.h + 6.0;
+    if thinking {
+        cx.stage = Some(cy + THINK_H.1 / 2.0);
+        let frame = Frame { x, y: cy, w, h: THINK_H.1 };
+        ui.hits.push(crate::ui::Hit { frame, action: Action::Do(Do::ChatStop), label: t("i.chat.thinking", &[("name", name)]), role: Role::Status, toggled: None, value: None });
+        cy += THINK_H.1;
+    }
     if let Some(e) = &chat.error {
         let et = ui.layout(e, &pal.font(0.82), w - 90.0)?;
         ui.c.text(&et, x, cy, pal.error);
@@ -293,21 +297,22 @@ fn starters(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<()> {
 struct Bubble { w: f32, h: f32, look: Option<pebble_ui::gfx::Text>, body: Body, body_h: f32, acts: Vec<pebble_ui::gfx::Text> }
 enum Body { Words(pebble_ui::gfx::Text), Md(md::Laid) }
 
-const MD_FONT: f32 = 0.93;
+/// Your words sit on a plate; Pip's are larger and have none: (font, most of the width, left, right, top and bottom).
+fn dress(user: bool) -> (f32, f32, f32, f32, f32) { if user { (1.0, 0.85, 12.0, 12.0, 8.0) } else { (1.14, 0.94, 6.0, 30.0, 4.0) } }
 
 fn bubble(ui: &Ui, m: &Message, w: f32) -> Result<Bubble> {
     let pal = ui.pal;
-    let max = w * 0.85;
-    let pad = 12.0 + if m.user { 12.0 } else { 30.0 };
+    let (size, most, left, right, edge) = dress(m.user);
+    let (max, pad) = (w * most, left + right);
     let inner = max - pad;
     let look = m.look.as_ref().map(|title| ui.layout(title, &pal.font(0.75), inner - 16.0)).transpose()?;
     let top = if look.is_some() { 18.0 } else { 0.0 };
     let (body, bw, bh) = if m.user {
-        let tt = ui.layout(&m.text, &pal.font(MD_FONT).wrapped(), inner)?;
+        let tt = ui.layout(&m.text, &pal.font(size).wrapped(), inner)?;
         let (w, h) = (tt.width, tt.height);
         (Body::Words(tt), w, h)
     } else {
-        let l = md::lay(ui.c.gfx, &pal.font(MD_FONT), &m.text, inner)?;
+        let l = md::lay(ui.c.gfx, &pal.font(size), &m.text, inner)?;
         let (w, h) = (l.w, if m.text.is_empty() { 0.0 } else { l.h.max(16.0) });
         (Body::Md(l), w, h)
     };
@@ -324,7 +329,7 @@ fn bubble(ui: &Ui, m: &Message, w: f32) -> Result<Bubble> {
         acts.push(l);
     }
     if bh == 0.0 && ah > 0.0 { ah -= 6.0; }
-    Ok(Bubble { w: (bw.max(lw).max(aw) + pad).min(max).max(44.0), h: 16.0 + top + bh + ah, look, body, body_h: bh, acts })
+    Ok(Bubble { w: (bw.max(lw).max(aw) + pad).min(max).max(44.0), h: 2.0 * edge + top + bh + ah, look, body, body_h: bh, acts })
 }
 
 const ACT_FONT: f32 = 0.86;
@@ -358,37 +363,40 @@ fn act(ui: &mut Ui, d: &Did, text: &pebble_ui::gfx::Text, x: f32, y: f32, w: f32
     Ok(())
 }
 
-fn draw_bubble(ui: &mut Ui, chat: &Chat, m: &Message, b: &Bubble, x: f32, y: f32, w: f32, log: Frame) -> Result<()> {
+#[allow(clippy::too_many_arguments)]
+fn draw_bubble(ui: &mut Ui, chat: &Chat, m: &Message, b: &Bubble, x: f32, y: f32, w: f32, log: Frame, landed: &[f32]) -> Result<()> {
     let pal = ui.pal;
+    let (_, _, left, right, edge) = dress(m.user);
     let bx = if m.user { x + w - b.w } else { x };
-    let shape = ui.c.gfx.path().and_then(|mut p| {
-        // 14 px corners, the one by the speaker 4 px
-        let (r, s) = (14.0, 4.0);
-        let (tl, tr, br, bl) = if m.user { (r, r, s, r) } else { (r, r, r, s) };
-        let (x0, y0, x1, y1) = (bx, y, bx + b.w, y + b.h);
-        p.move_to(x0 + tl, y0);
-        p.line_to(x1 - tr, y0); p.arc_to(tr, tr, 0.0, false, true, x1, y0 + tr);
-        p.line_to(x1, y1 - br); p.arc_to(br, br, 0.0, false, true, x1 - br, y1);
-        p.line_to(x0 + bl, y1); p.arc_to(bl, bl, 0.0, false, true, x0, y1 - bl);
-        p.line_to(x0, y0 + tl); p.arc_to(tl, tl, 0.0, false, true, x0 + tl, y0);
-        p.close();
-        p.finish()
-    })?;
-    ui.c.fill(&shape, if m.user { pal.accent } else { pal.text.alpha(0.09) });
-    let fg = if m.user { pal.on_accent } else { pal.text };
-    let mut ty = y + 8.0;
+    if m.user {
+        let shape = ui.c.gfx.path().and_then(|mut p| {
+            // 14 px corners, the one by the speaker 5 px
+            let (r, s) = (14.0, 5.0);
+            let (x0, y0, x1, y1) = (bx, y, bx + b.w, y + b.h);
+            p.move_to(x0 + r, y0);
+            p.line_to(x1 - r, y0); p.arc_to(r, r, 0.0, false, true, x1, y0 + r);
+            p.line_to(x1, y1 - s); p.arc_to(s, s, 0.0, false, true, x1 - s, y1);
+            p.line_to(x0 + r, y1); p.arc_to(r, r, 0.0, false, true, x0, y1 - r);
+            p.line_to(x0, y0 + r); p.arc_to(r, r, 0.0, false, true, x0 + r, y0);
+            p.close();
+            p.finish()
+        })?;
+        ui.c.fill(&shape, pal.accent.alpha(0.34));
+    }
+    let fg = pal.text;
+    let mut ty = y + edge;
     if let Some(lt) = &b.look {
-        icons::draw(ui.c, "eye", bx + 12.0, ty + 1.0, 11.0, fg.alpha(0.8))?;
-        ui.c.text(lt, bx + 28.0, ty, fg.alpha(0.8));
+        icons::draw(ui.c, "eye", bx + left, ty + 1.0, 11.0, fg.alpha(0.8))?;
+        ui.c.text(lt, bx + left + 16.0, ty, fg.alpha(0.8));
         ty += 18.0;
     }
     match &b.body {
-        Body::Words(tt) => ui.c.text(tt, bx + 12.0, ty, fg),
-        Body::Md(l) => md::draw(ui.c, l, bx + 12.0, ty, fg, pal.bg.alpha(0.5))?,
+        Body::Words(tt) => ui.c.text(tt, bx + left, ty, fg),
+        Body::Md(l) => md::draw(ui.c, l, bx + left, ty, fg, pal.s1, landed)?,
     }
     let mut ay = ty + b.body_h + if b.body_h > 0.0 { 6.0 } else { 0.0 };
     for (d, text) in m.acts.iter().zip(&b.acts) {
-        act(ui, d, text, bx + 12.0, ay, b.w - 24.0, log)?;
+        act(ui, d, text, bx + left, ay, b.w - left - right, log)?;
         ay += act_h(d, text) + 6.0;
     }
     let streaming = chat.busy && chat.messages.last().is_some_and(|l| l.id == m.id);
@@ -407,16 +415,23 @@ fn draw_bubble(ui: &mut Ui, chat: &Chat, m: &Message, b: &Bubble, x: f32, y: f32
     Ok(())
 }
 
-/// "Pip is thinking": three dots that bounce one after another.
-fn dots(ui: &mut Ui, x: f32, y: f32, t_now: f32, name: &str) -> Result<()> {
-    let pal = ui.pal;
-    ui.rect(x, y, 56.0, 28.0, 14.0, pal.text.alpha(0.09))?;
-    for i in 0..3 {
-        let phase = ((t_now - i as f32 * 0.15).rem_euclid(1.0) * std::f32::consts::TAU).sin();
-        ui.c.circle(x + 16.0 + i as f32 * 12.0, y + 14.0 - phase.max(0.0) * 3.0, 3.0, pal.muted.alpha(0.3 + 0.7 * phase.max(0.0)));
+/// The words of the answer you watch arrive fade in one after another (land.ts): how far each has come. An answer that
+/// was there already just shows.
+/// shortcut: they fade without Electron's blur, a blurred layer per word if the fade ever looks plain
+fn land(cx: &mut Ctx, chat: &Chat, shown: &[&Message], bubbles: &[Bubble]) -> Vec<f32> {
+    let Some((m, Body::Md(l))) = shown.last().zip(bubbles.last().map(|b| &b.body)).filter(|(m, _)| !m.user && !cx.reduced) else { return vec![] };
+    if cx.views.land.as_ref().is_none_or(|l| l.0 != m.id) {
+        if !chat.busy { return vec![] }
+        cx.views.land = Some((m.id, vec![]));
     }
-    ui.hits.push(crate::ui::Hit { frame: Frame { x, y, w: 56.0, h: 28.0 }, action: Action::Do(Do::ChatStop), label: t("i.chat.thinking", &[("name", name)]), role: Role::Status, toggled: None, value: None });
-    Ok(())
+    let Some((_, births)) = &mut cx.views.land else { return vec![] };
+    let n = l.parts.iter().map(|p| p.words.len()).sum::<usize>();
+    let old = births.len();
+    births.truncate(n);
+    for i in old..n { births.push(cx.t + (i - old).min(20) as f32 * 0.024); }
+    let ends = births.iter().fold(0.0f32, |a, b| a.max(*b)) + 0.45;
+    if ends > cx.t { cx.views.moves_until = cx.views.moves_until.max(ends); }
+    births.iter().map(|b| ((cx.t - b) / 0.45).clamp(0.0, 1.0)).collect()
 }
 
 /// The instant answer above the box; returns its height.

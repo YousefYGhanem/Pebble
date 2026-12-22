@@ -96,6 +96,11 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Test scenes: pages home, music, files, phone, clipboard, notes, focus, widgets, Pip's chat | M2 | done | M7: plus Agents; the phone scene shows a QR for a made-up link (checked live) |
 | Reduced motion: all springs and particles are skipped, state changes snap | M1 | wip | built (M7 audit); not checked live yet — was: `motion.mode` system, full, reduced; Settings value only; the Windows setting is not read |
 | Motion speed 0.5×–2× | M5 | done | `motion.speed` divides the island's spring response (island.rs `step`) |
+| Lit from inside: a pool of light with its glow on the floor and edge; the colour is the state, the place is Pip's or the cover's; the theme's `light` token sets the strength (0 in High contrast) | After 0.5.5 | wip | light.rs; pictures checked in several themes; not checked in the live window yet |
+| A light runs round the edge while an agent works or Pip thinks (not with reduced motion), drawn apart from the rest | After 0.5.5 | wip | `draw_lap`, `present_lap`; measured live 22 Dec: 3.75% of one core while it runs, 0.3% at rest, 76-78 MB; smoothness not judged by eye yet |
+| Resting with the mouse on it: a peek at the time and weather, then it opens after 0.8 s (no peek with chips) | After 0.5.5 | wip | pictures checked in several themes; not checked in the live window yet |
+| Agent line with Pip in front; a bigger "done" line for 6 s with a tick that draws itself; ask card with a big Pip and Allow in the question's colour | After 0.5.5 | wip | pictures checked in several themes; not checked in the live window yet |
+| The page row: one quiet pill that slides; pages have no titles | After 0.5.5 | wip | pictures checked in several themes; not checked in the live window yet |
 
 ### Pip
 
@@ -235,6 +240,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Quick control: microphone mute for every app | M2 | wip | |
 | Quick control: power mode Efficiency, Balanced, Performance | M2 | wip | |
 | Quick control: CPU and memory readings | M2 | done | |
+| New Home: big clock, picture tiles, the day as one line, connectors and batteries as chips | After 0.5.5 | wip | today.rs (tests), pages.rs; pictures checked in several themes; not checked in the live window yet |
 
 ---
 
@@ -256,6 +262,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Island moves an agent to the split pill while music shows | M2 | done | M7: music keeps the line, the agent goes to the split pill |
 | Music pauses at prayer time when set | M2 | wip | `prayer.pauseMusic` |
 | Empty state "Nothing is playing. Start music in any app" | M2 | done | |
+| Large cover that leans to the mouse and colours the page; large lyrics; the sung words light up on the line | After 0.5.5 | wip | pictures checked in several themes; not checked in the live window yet |
 
 ---
 
@@ -331,6 +338,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Named timers from Pip's page: "timer 10m pasta" counts down on the island | M2 | wip | built (M7 audit); not checked live yet |
 | Timer end: peek "Time's up", chime and Windows notification | M2 | wip | |
 | "timers" lists running timers with Stop | M2 | wip | built (M7 audit); not checked live yet |
+| 60 marks that go out, a stone per finished round | After 0.5.5 | wip | pictures checked in several themes; not checked in the live window yet |
 
 ---
 
@@ -414,6 +422,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Anything else goes to Pip as a message | M3 | wip | |
 | Instant: Arabic phrases (for example the Arabic words for timer, explain, summarize, ask, colour) | Later | todo | with Arabic |
 | Fix in Word | M6 | wip | built; not checked live yet (see "Fix in Word") |
+| Pip comes to the middle while he thinks (instead of dots); his words land one by one | After 0.5.5 | wip | pictures checked in several themes; not checked in the live window yet |
 
 ---
 
@@ -458,6 +467,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | "Add your own connector (plugins folder)..." button | Later | n/a | same decision |
 | Permission prompt when a added connector's permissions change | Later | n/a | same decision |
 | Connector process sandbox and shared process for built-ins | Later | n/a | built-ins run in Native's own tokio runtime |
+| `events: [{ title, at }]` on a card (up to 12), shown on Home's day line; the calendar sends them | After 0.5.5 | wip | tests; not checked with a real calendar yet |
 
 ---
 

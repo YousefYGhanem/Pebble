@@ -76,14 +76,25 @@ pub fn usage(now: i64) -> Vec<(Agent, Usage)> {
     vec![(Agent::Claude, Usage { five_hour: Some(Window { used: 62.0, resets_at: now + 2 * 3_600_000 }), seven_day: Some(Window { used: 81.0, resets_at: now + 3 * 86_400_000 }), ..Default::default() })]
 }
 
+/// A made-up cover: a warm sun over blue.
+fn cover() -> pebble_ui::gfx::Image {
+    const N: i32 = 128;
+    let px = (0..N * N).flat_map(|i| {
+        let (x, y) = (i % N, i / N);
+        if (x - 80).pow(2) + (y - 52).pow(2) < 900 { [92, 158, 246, 255] } else { [(150 - y / 2) as u8, (60 + y / 3) as u8, (30 + x / 2) as u8, 255] }
+    }).collect();
+    pebble_ui::gfx::Image { width: N as u32, height: N as u32, bgra: std::sync::Arc::new(px) }
+}
+
 /// A full day: music, files, clips, notes, tasks, focus, widgets, batteries.
 pub fn day(now: i64) -> d::Day {
-    let task = |id: &str, text: &str, due: Option<i64>, done: bool| d::Task { id: id.into(), text: text.into(), due, daily: false, done };
+    let task = |id: &str, text: &str, due: Option<i64>, done: bool| d::Task { id: id.into(), text: text.into(), due, daily: false, done, done_at: done.then_some(now - 50 * 60_000) };
     d::Day {
         music_on: true,
         media: Some(d::Media { title: "Blue in Green".into(), artist: "Miles Davis".into(), album: "Kind of Blue".into(), app: "Spotify.exe".into(), playing: true,
             can_previous: true, can_next: true, can_seek: true, position_ms: 94_000, duration_ms: 337_000, at_ms: now }),
-        lyrics: vec![(80_000, "(piano)".into()), (92_000, "a quiet line, sung low".into()), (101_000, "the next one waits".into())],
+        cover: Some(cover()),
+        lyrics: vec![(80_000, "(piano)".into()), (92_000, "a quiet line, sung low".into()), (101_000, "the next one waits".into()), (108_000, "till the quiet said it back again".into())],
         level: 0.6, volume: Some((0.42, false)), mic_muted: Some(false), power: Some(d::Power::Balanced), cpu: 12, ram: 48, wifi: Some(true), bluetooth: Some(false),
         shelf: vec![d::ShelfFile { path: r"C:\Users\you\Downloads\report.pdf".into(), name: "report.pdf".into(), size: 482_113, icon: None },
             d::ShelfFile { path: r"C:\Users\you\Pictures\Pebble\Snip.png".into(), name: "Snip 2026-12-04 11.58.png".into(), size: 91_204, icon: None }],
@@ -102,12 +113,12 @@ pub fn day(now: i64) -> d::Day {
         widgets: vec![
             wd::Widget { connector: "github".into(), id: "reviews".into(), kind: wd::Kind::Card, title: Some("GitHub".into()), text: "2 reviews · 5 unread".into(), icon: Some("agents".into()), tone: wd::Tone::Warn,
                 lines: vec!["Fix the island's spring".into(), "Pebble Native M4".into()], link: Some("https://github.com/pulls/review-requested".into()), ..Default::default() },
-            wd::Widget { connector: "weather".into(), id: "now".into(), kind: wd::Kind::Card, title: Some("Amman".into()), text: "14° · Partly cloudy".into(), icon: Some("⛅".into()),
+            wd::Widget { connector: "weather".into(), id: "now".into(), kind: wd::Kind::Card, title: Some("Amman".into()), text: "14°".into(), icon: Some("🌦️".into()),
                 lines: vec!["Rain in the next hour".into()], ..Default::default() },
             wd::Widget { connector: "calendar".into(), id: "next".into(), kind: wd::Kind::Card, title: Some("Calendar".into()), text: "Design review · 15:00".into(), icon: Some("history".into()),
-                lines: vec!["in 3 h".into()], ..Default::default() },
+                lines: vec!["in 3 h".into()], events: vec![("Design review".into(), now + 24 * 60_000), ("Lunch with Sam".into(), now + 150 * 60_000)], ..Default::default() },
             wd::Widget { connector: "countdowns".into(), id: "all".into(), kind: wd::Kind::Card, title: Some("Countdowns".into()), text: "New year · 27 days".into(), icon: Some("🎉".into()), tone: wd::Tone::Ok, ..Default::default() },
-            wd::Widget { connector: "weather".into(), id: "chip".into(), kind: wd::Kind::Chip, text: "⛅ 14°".into(), ..Default::default() },
+            wd::Widget { connector: "weather".into(), id: "chip".into(), kind: wd::Kind::Chip, text: "🌦️ 14°".into(), ..Default::default() },
         ],
         trouble: vec![wd::Trouble { name: "DeepSeek balance".into(), problem: "needs your API key".into() }],
         batteries: vec![

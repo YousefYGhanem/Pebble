@@ -22,6 +22,7 @@ fn widget(w: &pebble_connectors::Widget) -> wd::Widget {
         progress: w.progress,
         since: w.started_ms,
         link: w.link.clone(),
+        events: w.events.clone(),
     }
 }
 
