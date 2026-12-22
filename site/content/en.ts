@@ -518,7 +518,7 @@ const en: Content = {
       { label: 'Processes', n: 1, e: 8, nl: '1', el: '8' },
       { label: 'First window', n: 0.6, e: 1.3, nl: '0.6 s', el: '1.3 s' },
       { label: 'CPU while agents work', n: 4.5, e: 15, nl: '4–5%', el: '~15%' },
-      { label: 'Download', n: 2.4, e: 117, nl: '2.4 MB', el: '117 MB' }
+      { label: 'Download', n: 2.6, e: 117, nl: '2.6 MB', el: '117 MB' }
     ],
     compareTitle: 'Which one is for you',
     compareHead: ['', 'Pebble', 'Pebble Native'],
