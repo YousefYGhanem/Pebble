@@ -636,7 +636,7 @@
       if (mode === 'tucked') hoverTimer = setTimeout(() => (tucked = false), 500)
       else if (view?.settings.island.openOn === 'hover' && (mode === 'resting' || mode === 'medium') && !holding()) hoverTimer = setTimeout(openIfResting, peeking ? 800 : 350) // resting, the peek comes first
     } else if (open) {
-      leaveTimer = setTimeout(() => { if (!hovering && !shown.some(x => x.ask) && !typing()) open = false }, 700)
+      leaveTimer = setTimeout(() => { if (!hovering && !shown.some(x => x.ask) && !typing() && !view?.chat?.messages.at(-1)?.actions?.some(d => d.state === 'waiting')) open = false }, 700)
     }
   }
 
@@ -872,7 +872,7 @@
               {:else if page === 'clipboard' && extras}<ClipboardPage {extras} {now} {act} enabled={view.settings.clipboard.enabled} />
               {:else if page === 'notes' && extras}<NotesPage notes={extras.notes} todos={extras.todos} {now} {act} />
               {:else if page === 'focus' && extras}<FocusPage focus={extras.focus} done={extras.focusDone} sound={view.settings.music.focusSound} {now} {act} />
-              {:else if page === 'chat' && (sceneChat ?? view.chat)}<ChatPage chat={(sceneChat ?? view.chat)!} {act} {listen} heard={() => (listen = false)} name={view.settings.pip.name} {extras} quick={view.settings.quick} {reduced} onstage={at => (stage = at && content ? { x: at.x - content.getBoundingClientRect().left - target.w / 2, y: at.y - content.getBoundingClientRect().top } : null)} />
+              {:else if page === 'chat' && (sceneChat ?? view.chat)}<ChatPage chat={(sceneChat ?? view.chat)!} {act} {listen} heard={() => (listen = false)} sendVoice={view.settings.chat.voiceSend} name={view.settings.pip.name} {extras} quick={view.settings.quick} {reduced} onstage={at => (stage = at && content ? { x: at.x - content.getBoundingClientRect().left - target.w / 2, y: at.y - content.getBoundingClientRect().top } : null)} />
               {:else if page === 'widgets'}<WidgetsPage {widgets} connectors={view.connectors} {now} {act} />
               {/if}
             </div>

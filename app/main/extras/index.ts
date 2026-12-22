@@ -13,7 +13,8 @@ import { writeJsonAtomic } from '../store'
 import { logger } from '../log'
 
 const log = logger('extras')
-const MAX_SHELF = 24, MAX_CLIPS = 25, MAX_NOTES = 50, MAX_TODOS = 100
+const MAX_SHELF = 24, MAX_CLIPS = 25
+export const MAX_NOTES = 50, MAX_TODOS = 100, MAX_TIMERS = 10
 const IMAGE = /\.(png|jpe?g|gif|webp|bmp)$/i
 // password managers mark what they copy like this; Windows' own clipboard history skips it too
 const PRIVATE_FORMATS = ['ExcludeClipboardContentFromMonitorProcessing', 'Clipboard Viewer Ignore']
@@ -369,7 +370,7 @@ export class Extras extends EventEmitter {
       case 'media': return this.native.request('media.control', { action: a.action, positionMs: a.positionMs ?? 0 })
       case 'quick.copy': this.lastClip = a.text; clipboard.writeText(a.text); return
       case 'timer.start': {
-        if (s.timers.length >= 10) return
+        if (s.timers.length >= MAX_TIMERS) return
         const t = { id: randomUUID(), name: a.name.trim(), endsAt: Date.now() + Math.round(a.seconds) * 1000 }
         this.timerHandles.set(t.id, setTimeout(() => {
           this.timerHandles.delete(t.id)
@@ -499,6 +500,8 @@ export function validAction(a: unknown): a is Action {
     case 'open': return o.what === 'wifi' || o.what === 'bluetooth'
     case 'shelf.clear': case 'snip': case 'clip.clear': case 'focus.pause': case 'focus.resume': case 'focus.stop': case 'drop.start': case 'drop.stop': case 'drop.allow': case 'drop.network': case 'chat.stop': case 'chat.clear': case 'chat.signIn': case 'chat.windows': case 'chat.dictate': return true
     case 'chat.look': return Number.isSafeInteger(o.hwnd)
+    case 'chat.undo': return typeof o.id === 'string' && o.id.length <= 64
+    case 'chat.answer': return typeof o.id === 'string' && o.id.length <= 64 && typeof o.yes === 'boolean'
     case 'chat.say': return o.at === null || Number.isFinite(o.at)
     case 'word.check': case 'word.close': return true
     case 'word.apply': return Array.isArray(o.picks) && o.picks.length <= 25 && o.picks.every(Number.isInteger)

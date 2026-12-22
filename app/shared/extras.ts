@@ -165,6 +165,8 @@ export type Action =
   | { do: 'chat.signIn' }
   | { do: 'chat.stop' | 'chat.clear' | 'chat.windows' | 'chat.dictate' }
   | { do: 'chat.look'; hwnd: number }
+  | { do: 'chat.undo'; id: string }
+  | { do: 'chat.answer'; id: string; yes: boolean }
   | { do: 'chat.say'; at: number | null }
   | { do: 'word.check' | 'word.close' }
   | { do: 'word.apply'; picks: number[] }

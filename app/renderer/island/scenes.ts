@@ -106,6 +106,15 @@ export function sceneSetup(scene: Scene, now = Date.now()): SceneSetup {
       { role: 'assistant', text: '**À demain !**', at: now - 18_000 }
     ] } }
     case 'pip-thinks': return { sessions: [], open: true, page: 'chat', chat: { provider: 'Claude', ready: true, busy: true, messages: [{ role: 'user', text: 'What should I do before my 10 o’clock review?', at: now }] } }
+    case 'pip-acts': return { sessions: [], open: true, page: 'chat', chat: { provider: 'Anthropic API', ready: true, busy: true, messages: [
+      { role: 'user', text: 'Remind me at 6 to call Sam, pause the music and stop the pasta timer', at: now - 9000 },
+      { role: 'assistant', text: 'I set the reminder and paused the music.', at: now - 8000, actions: [
+        { id: 'a', label: { key: 'taskAt', name: 'Call Sam', at: now + 9 * 3_600_000 }, state: 'done', undo: true, said: '' },
+        { id: 'b', label: { key: 'pause' }, state: 'done', said: '' },
+        { id: 'd', label: { key: 'timer', seconds: 600 }, state: 'undone', said: '' },
+        { id: 'c', label: { key: 'timerStop', name: 'pasta' }, state: 'waiting', said: '' }
+      ] }
+    ] } }
     case 'strip': return { sessions: [working], extras: { ...extras, strip: true, system: { cpu: 41, ram: 58, gpu: 87, gpuTemp: 71, cpuTemp: 64 } } }
     case 'working': return { sessions: [working] }
     case 'ask': return { sessions: [base('question', 'Bash: npm install stripe', { ask: { kind: 'permission', tool: 'Bash', summary: 'Bash: npm install stripe', input: { command: 'npm install stripe' }, canAlways: true } })] }

@@ -6,7 +6,7 @@ export const PROVIDERS = [
   { id: 'free', name: 'Free AI (Pollinations, no key)', key: false, model: 'openai' },
   { id: 'claude-cli', name: 'Claude Code (your plan)', key: false, model: '' },
   { id: 'codex-cli', name: 'Codex (your ChatGPT login)', key: false, model: '' },
-  { id: 'anthropic', name: 'Anthropic API', key: true, model: 'claude-opus-5-5' },
+  { id: 'anthropic', name: 'Anthropic API', key: true, model: 'claude-opus-5-6' },
   { id: 'openai', name: 'OpenAI API', key: true, model: 'gpt-5-mini' },
   { id: 'gemini', name: 'Gemini API', key: true, model: 'gemini-2.5-flash' },
   { id: 'deepseek', name: 'DeepSeek API', key: true, model: 'deepseek-chat' }
@@ -15,10 +15,24 @@ export const PROVIDERS = [
 export type ProviderId = (typeof PROVIDERS)[number]['id']
 export const PROVIDER_IDS = PROVIDERS.map(p => p.id) as [ProviderId, ...ProviderId[]]
 
+/** who can do things in Pebble (app/main/ai/actions.ts), not only talk */
+export const CAN_ACT: ProviderId[] = ['anthropic', 'claude-cli']
+
+/** Something Pip did, or asks to do ('waiting'), under his answer. */
+export interface Did {
+  id: string
+  /** key: i.act.<key>, with what fills it */
+  label: { key: string; name?: string; n?: number; at?: number; seconds?: number }
+  state: 'waiting' | 'done' | 'undone' | 'declined' | 'failed'
+  undo?: boolean
+  /** the same in words for the AI: your next message tells it what became of it */
+  said: string
+}
+
 /** A window you showed Pip (screen buddy): image is a file name in the chat folder, text what OCR read on it. */
 export interface Look { title: string; process: string; image: string; text: string }
 
-export interface ChatMessage { role: 'user' | 'assistant'; text: string; at: number; look?: Look }
+export interface ChatMessage { role: 'user' | 'assistant'; text: string; at: number; look?: Look; actions?: Did[] }
 
 /** Fix in Word: the document, the fixes proposed, and how it went */
 export interface WordFixes {

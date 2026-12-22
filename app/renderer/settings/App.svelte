@@ -413,6 +413,10 @@
               {#if s.chat.model && !models?.list.some(m => m.id === s.chat.model)}<option value={s.chat.model}>{s.chat.model}</option>{/if}
               {#each models?.list ?? [] as m}<option value={m.id}>{m.name === m.id ? m.id : `${m.name} (${m.id})`}</option>{/each}
             </select></label>
+          <label class="row"><span>{t('chat.actions', { pip })}<small>{t('chat.actionsHint')}</small></span>
+            <input type="checkbox" class="switch" checked={s.chat.actions} onchange={() => set('chat.actions', !s.chat.actions)} /></label>
+          <label class="row"><span>{t('chat.voiceSend')}<small>{t('chat.voiceSendHint')}</small></span>
+            <input type="checkbox" class="switch" checked={s.chat.voiceSend} onchange={() => set('chat.voiceSend', !s.chat.voiceSend)} /></label>
           <label class="row"><span>{t('chat.readAloud')}<small>{t('chat.readAloudHint')}</small></span>
             <input type="checkbox" class="switch" checked={s.chat.readAloud} onchange={() => set('chat.readAloud', !s.chat.readAloud)} /></label>
           <div class="row"><span>{t('chat.voice')}<small>{s.chat.voice !== 'natural' ? t('chat.voiceWindowsHint') : engine === 'downloading' ? t('chat.voiceDownloading') : engine === 'failed' ? t('chat.voiceFailed', { error: v.voiceEngine?.error ?? '' }) : t('chat.voiceNaturalHint')}</small>

@@ -1,8 +1,11 @@
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import Anthropic from '@anthropic-ai/sdk'
 import type { ChatMessage, ProviderId } from '../../shared/chat'
+import type { Tool } from './actions'
+import { serveTools } from './tool-server'
 
 export interface Ask {
   provider: ProviderId
@@ -14,7 +17,16 @@ export interface Ask {
   sandbox: string
   signal: AbortSignal
   onText(delta: string): void
+  /** what Pip can do (actions.ts); use() does one and says how it went; gone: nobody waits for it any more */
+  tools?: Pick<Tool, 'name' | 'description' | 'schema'>[]
+  use?(name: string, input: unknown, gone?: AbortSignal): Promise<{ text: string; error?: boolean }>
 }
+
+/** a card with no answer counts as no after this long */
+export const CARD_MS = 120_000
+
+/** so many times may the AI act before it has to answer */
+export const MAX_ROUNDS = 8
 
 /** A message as text: a window you showed comes first, with what OCR read on it (models that cannot see images get only this). */
 export function textOf(m: ChatMessage, note = ''): string {
@@ -52,20 +64,37 @@ function limitsOf(client: Anthropic, model: string) {
   return l
 }
 
-async function anthropic(a: Ask) {
-  const client = new Anthropic({ apiKey: a.key })
+export async function anthropic(a: Ask, client = new Anthropic({ apiKey: a.key })) {
   const { maxTokens, effort } = await limitsOf(client, a.model)
-  const stream = client.messages.stream({
-    model: a.model, max_tokens: maxTokens, system: a.system,
-    ...(effort ? { output_config: { effort: 'low' as const } } : {}), // chat: quick answers, where the model takes it
-    messages: a.messages.map(m => ({
-      role: m.role,
-      content: m.look ? [{ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png' as const, data: png(a, m) } }, { type: 'text' as const, text: textOf(m) }] : m.text
-    }))
-  }, { signal: a.signal })
-  for await (const e of stream) if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') a.onText(e.delta.text)
-  const done = await stream.finalMessage()
-  if (done.stop_reason === 'refusal') throw new Error('Claude declined to answer this one.')
+  const messages: Anthropic.MessageParam[] = a.messages.map(m => ({
+    role: m.role,
+    content: m.look ? [{ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png' as const, data: png(a, m) } }, { type: 'text' as const, text: textOf(m) }] : m.text
+  }))
+  const tools = a.tools?.map(t => ({ name: t.name, description: t.description, input_schema: t.schema as Anthropic.Tool.InputSchema }))
+  let said = false
+  for (let round = 0; ; round++) {
+    const stream = client.messages.stream({
+      model: a.model, max_tokens: maxTokens, system: a.system, messages,
+      ...(effort ? { output_config: { effort: 'low' as const } } : {}), // chat: quick answers, where the model takes it
+      ...(tools?.length ? { tools, ...(round >= MAX_ROUNDS ? { tool_choice: { type: 'none' as const } } : {}) } : {})
+    }, { signal: a.signal })
+    let first = true
+    for await (const e of stream) if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') {
+      a.onText((first && said ? '\n\n' : '') + e.delta.text)
+      first = false; said = true
+    }
+    const done = await stream.finalMessage()
+    if (done.stop_reason === 'refusal') throw new Error('Claude declined to answer this one.')
+    if (done.stop_reason !== 'tool_use' || !a.use || round >= MAX_ROUNDS) return
+    // one after the other: a card may wait for you, and Stop ends the rest
+    const results: Anthropic.ToolResultBlockParam[] = []
+    for (const b of done.content) if (b.type === 'tool_use') {
+      const r = await a.use(b.name, b.input)
+      if (a.signal.aborted) return
+      results.push({ type: 'tool_result', tool_use_id: b.id, content: r.text, is_error: r.error })
+    }
+    messages.push({ role: 'assistant', content: done.content }, { role: 'user', content: results }) // its thinking goes back unchanged
+  }
 }
 
 /** Server-sent events: calls on() with each `data:` payload. */
@@ -171,14 +200,25 @@ async function claudeCli(a: Ask) {
   const settings = path.join(a.sandbox, 'pebble-chat-settings.json')
   fs.writeFileSync(settings, JSON.stringify({ disableAllHooks: true, permissions: { deny: ['Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch'] } }))
   let streamed = false, failed = ''
-  await run(a, 'claude', ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--settings', `"${settings}"`,
-    ...(a.model ? ['--model', a.model] : [])], l => {
-    let e: Record<string, any>
-    try { e = JSON.parse(l) } catch { return }
-    if (e.type === 'stream_event' && e.event?.type === 'content_block_delta' && e.event.delta?.type === 'text_delta') { streamed = true; a.onText(e.event.delta.text) }
-    else if (e.type === 'result' && e.is_error) failed = `Claude Code: ${e.result ?? 'failed'}` // e.g. "Not logged in · Please run /login"
-    else if (e.type === 'result' && !streamed && typeof e.result === 'string') a.onText(e.result)
-  }, ' A screenshot of it is the file {file} in the current folder: look at it.').catch(err => { throw failed ? new Error(failed) : err })
+  const server = a.tools?.length && a.use ? await serveTools(a) : null
+  const mcp = path.join(a.sandbox, `tools-${randomUUID()}.json`)
+  try {
+    // timeout: a card may wait for you longer than the minute Claude Code gives a tool by itself
+    if (server) fs.writeFileSync(mcp, JSON.stringify({ mcpServers: { pebble: { type: 'http', url: server.url, headers: { Authorization: `Bearer ${server.key}` }, timeout: CARD_MS + 60_000 } } }), { mode: 0o600 })
+    // of its own tools only Read, for the picture of a window you show
+    await run(a, 'claude', ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--settings', `"${settings}"`,
+      '--tools', 'Read', ...(server ? ['--mcp-config', `"${mcp}"`, '--allowedTools', 'mcp__pebble'] : []), ...(a.model ? ['--model', a.model] : [])], l => {
+      let e: Record<string, any>
+      try { e = JSON.parse(l) } catch { return }
+      if (e.type === 'stream_event' && e.event?.type === 'content_block_start' && e.event.content_block?.type === 'text' && streamed) a.onText('\n\n') // more words after it did something
+      else if (e.type === 'stream_event' && e.event?.type === 'content_block_delta' && e.event.delta?.type === 'text_delta') { streamed = true; a.onText(e.event.delta.text) }
+      else if (e.type === 'result' && e.is_error) failed = `Claude Code: ${e.result ?? 'failed'}` // e.g. "Not logged in · Please run /login"
+      else if (e.type === 'result' && !streamed && typeof e.result === 'string') a.onText(e.result)
+    }, ' A screenshot of it is the file {file} in the current folder: look at it.').catch(err => { throw failed ? new Error(failed) : err })
+  } finally {
+    server?.close()
+    fs.rmSync(mcp, { force: true })
+  }
   if (failed) throw new Error(failed)
 }
 

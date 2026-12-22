@@ -46,6 +46,7 @@ export const SCENES = {
   'page-widgets': 'Page: Widgets (connectors)',
   'page-pip': "Page: Pip's chat",
   'pip-thinks': 'Page: Pip thinks',
+  'pip-acts': 'Page: Pip did things',
   strip: 'Game strip',
   activity: 'A live activity (score)',
   hello: 'Hello (startup)',

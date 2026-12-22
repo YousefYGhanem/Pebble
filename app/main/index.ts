@@ -29,6 +29,7 @@ import { PipStore } from './pip'
 import { ACHIEVEMENTS, wearable } from '../shared/pip'
 import { buildTray, trayStatus } from './tray'
 import { SettingsWindow } from './settings-window'
+import { pipTools } from './ai/actions'
 import { Extras, validAction } from './extras'
 import { DropServer } from './extras/drop'
 import { allowInFirewall, checkReach } from './extras/reach'
@@ -173,7 +174,8 @@ try {
 } catch { /* a new install: nothing to keep */ }
 nativeTheme.on('updated', () => { if (store.settings.theme === 'auto') { store.load(); store.emit('change') } })
 const token = loadToken(userData)
-const chat = new Chat(userData, vault, () => ({ ...store.settings.chat, name: store.settings.pip.name }))
+const chat = new Chat(userData, vault, () => ({ ...store.settings.chat, name: store.settings.pip.name }), undefined,
+  () => (store.settings.chat.actions ? pipTools({ state: () => extras.state, act: a => extras.act(a), sessions: () => hub.list(), widgets: () => [...connectors.widgets.values()] }) : []))
 const hub = new Hub(token, {
   answerPermissions: () => store.settings.agents.claude.answerPermissions,
   webhook: (plugin, key, body) => connectors.deliver(plugin, key, body),
@@ -756,6 +758,8 @@ ipcMain.on(CH.act, (e, a: unknown) => {
   if (a.do === 'focus.sound') { save({ music: { focusSound: a.sound } }); return }
   if (a.do === 'tip.seen') { const seen = store.settings.general.tipsSeen; if (!seen.includes(a.id)) save({ general: { tipsSeen: [...seen, a.id] } }); return }
   if (a.do === 'chat.send') { void chat.send(a.text); return }
+  if (a.do === 'chat.undo') { void chat.undo(a.id); return }
+  if (a.do === 'chat.answer') { chat.answer(a.id, a.yes); return }
   if (a.do === 'chat.stop') { chat.stop(); return }
   if (a.do === 'chat.clear') { chat.clear(); return }
   if (a.do === 'chat.signIn') {
