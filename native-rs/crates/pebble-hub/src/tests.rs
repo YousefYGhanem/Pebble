@@ -11,6 +11,8 @@ use std::thread::{self, JoinHandle};
 const TOKEN: &str = "cccccccccccccccccccccccccccccccccccccccccccccccc";
 const SECOND: Duration = Duration::from_secs(1);
 
+/// Nothing listens here (a free port could be taken by another test's hub meanwhile, with the same token).
+const DEAD_PORT: u16 = 1;
 fn free_port() -> u16 { TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port() }
 
 struct T { hub: Hub, port: u16, events: Receiver<Event> }
@@ -289,7 +291,7 @@ fn relay_cursor_always_gets_continue_also_with_pebble_off() {
     let s = t.s("cur");
     assert_eq!((s.agent, s.project.as_str()), (Agent::Cursor, "app"));
     // the installers write --agent after --hub/--key; any order works
-    let off = ["relay", "--agent", "cursor", "--hub", &free_port().to_string(), "--key", TOKEN, "--reply", "continue"].map(String::from);
+    let off = ["relay", "--agent", "cursor", "--hub", &DEAD_PORT.to_string(), "--key", TOKEN, "--reply", "continue"].map(String::from);
     let started = Instant::now();
     assert_eq!(hook(&off, body), (0, r#"{"continue":true}"#.into(), String::new()));
     assert!(started.elapsed() < 5 * SECOND);
@@ -359,7 +361,7 @@ fn hook_reply_exit_0_when_you_typed_in_the_terminal_instead() {
 #[test]
 fn hook_reply_exit_0_straight_away_when_pebble_is_not_running() {
     let started = Instant::now();
-    let a = ["reply", "--hub", &free_port().to_string(), "--key", TOKEN].map(String::from);
+    let a = ["reply", "--hub", &DEAD_PORT.to_string(), "--key", TOKEN].map(String::from);
     assert_eq!(hook(&a, json!({ "session_id": "x" })).0, 0);
     assert!(started.elapsed() < 5 * SECOND);
     // no flags, no JSON: still a quiet 0
@@ -387,7 +389,7 @@ fn the_status_line_command_prints_the_line_and_feeds_the_usage_ring() {
     assert_eq!(testing::base64("ZWNobyBtaW5l").as_deref(), Some(&b"echo mine"[..]));
     assert_eq!(hook(&args(&t, "status", &["--then-b64", "ZWNobyBtaW5l"]), json!({})).1, "mine");
     // not running and no own line: an empty line, exit 0
-    assert_eq!(hook(&["status", "--hub", &free_port().to_string(), "--key", TOKEN].map(String::from), json!({})), (0, String::new(), String::new()));
+    assert_eq!(hook(&["status", "--hub", &DEAD_PORT.to_string(), "--key", TOKEN].map(String::from), json!({})), (0, String::new(), String::new()));
 }
 
 #[test]
@@ -412,7 +414,7 @@ fn cli_notify_and_ask_waits_for_the_answer() {
 
     // not set up, not running, no arguments
     assert_eq!(testing::cli(&["notify", "x"], &temp("cli-empty")).0, 2);
-    std::fs::write(dir.join("settings.json"), json!({ "server": { "port": free_port() } }).to_string()).unwrap();
+    std::fs::write(dir.join("settings.json"), json!({ "server": { "port": DEAD_PORT } }).to_string()).unwrap();
     assert_eq!(testing::cli(&["notify", "x"], &dir), (2, String::new(), "Pebble Native is not running.".into()));
     assert_eq!(testing::cli(&["notify"], &dir).0, 64);
 }
