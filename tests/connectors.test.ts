@@ -45,6 +45,15 @@ describe('the plugin context', () => {
     expect(() => loadPlugin('while (true) {}', 'x.js', pebble)).toThrow(/timed out/)
   })
 
+  test('the weather card opens a forecast site at your city, in your unit', async () => {
+    const { forecast } = loadPlugin(fs.readFileSync(path.join(ROOT, 'plugins/weather/index.js'), 'utf8'), 'weather', pebble) as { forecast: (name: string, lat: number, lon: number, unit: string) => string }
+    const u = new URL(forecast('Zürich', 47.36667, 8.55, 'celsius'))
+    expect(u.host + decodeURIComponent(u.pathname)).toBe('www.msn.com/en-us/weather/forecast/in-Zürich')
+    expect(JSON.parse(Buffer.from(u.searchParams.get('loc')!, 'base64').toString())).toEqual({ l: 'Zürich', x: '8.55', y: '47.36667' })
+    expect(u.searchParams.get('weadegreetype')).toBe('C')
+    expect(new URL(forecast('New York', 40.7, -74, 'fahrenheit')).searchParams.get('weadegreetype')).toBe('F')
+  })
+
   test('a plugin must export a function', async () => {
     await expect(startPlugin('module.exports = 42', 'x.js', pebble)).rejects.toThrow(/must export a function/)
   })

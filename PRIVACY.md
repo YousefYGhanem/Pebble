@@ -32,6 +32,7 @@ Pebble's developer never receives any of this. Uninstalling removes Pebble; dele
 | Pip's page: translate, explain, summarize | the AI provider you chose for Pip's chat | the text you ask to translate; for explain and summarize, what you copied (only when you press Enter, and they can be switched off) |
 | Lyrics | LRCLIB (lrclib.net) | the playing song's title, artist, album and length |
 | Prayer times, Weather | Open-Meteo | the name of your city when you look it up; for weather, its coordinates |
+| Clicking the weather | MSN Weather, in your browser | your city's name and coordinates, in the link that opens |
 | Live scores | ESPN | the leagues you follow |
 | Other connectors you switch on (GitHub, calendar, news feeds, a value to watch…) | the service you point them at | what that connector needs, with the key you give it |
 | Natural voices (reading aloud, only if you choose them) | GitHub, Hugging Face | a download of the speech engine once, and of a language's voice the first time an answer in it is read; what is read stays on your PC |

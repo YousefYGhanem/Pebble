@@ -169,7 +169,7 @@ export function loadPlugin(code: string, filename: string, pebble: object): unkn
   const context = vm.createContext({
     module, exports: module.exports, pebble,
     console: { log: say, warn: say, error: say },
-    URL, URLSearchParams, TextEncoder, TextDecoder, structuredClone
+    URL, URLSearchParams, TextEncoder, TextDecoder, structuredClone, btoa
   }, { codeGeneration: { strings: false, wasm: false } }) // no eval / new Function inside
   vm.runInContext(code, context, { filename, timeout: 2000 })
   return module.exports
