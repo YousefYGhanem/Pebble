@@ -3,6 +3,7 @@ import { RectSpring, Spring, contentOpacity, jelly } from '../app/renderer/islan
 import { modeFor, rank, sizeFor } from '../app/renderer/island/layout'
 import { DEFAULTS } from '../app/shared/settings'
 import type { Session } from '../app/shared/state'
+import { lapWait } from '../app/renderer/island/light'
 import { islandLength, islandPath, type Box } from '../app/renderer/island/draw'
 
 const run = (s: Spring, response: number, damping: number, seconds: number) => {
@@ -105,4 +106,10 @@ test('sizes come from the settings; pages grow with their content', () => {
   expect(sizeFor('resting', DEFAULTS.island, 0)).toEqual({ w: 180, h: 32, r: 16 })
   expect(sizeFor('open', DEFAULTS.island, 260).h).toBe(260)
   expect(sizeFor('ask', DEFAULTS.island, 10).h).toBe(DEFAULTS.island.height)
+})
+
+test('the running light: about 40 frames a second on the small island, every frame of a 60 Hz screen on the open one', () => {
+  expect(lapWait(islandLength({ x: 0, y: 0, w: 340, h: 36, r: 18 }, false), 3600)).toBeGreaterThan(20)
+  expect(lapWait(islandLength({ x: 0, y: 0, w: 680, h: 379, r: 30 }, false), 3600)).toBe(14)
+  expect(lapWait(1, 3600)).toBe(22)
 })

@@ -27,9 +27,9 @@
   import { playNoise } from './noise'
   import { RectSpring, Spring, contentOpacity, jelly, type Rect } from './spring'
   import { modeFor, rank, sizeFor, type Mode } from './layout'
-  import { drawIsland, drawSplitPill, islandPath } from './draw'
+  import { drawIsland, drawSplitPill, islandLength, islandPath } from './draw'
   import { dayStart, drawSkin, skinFor } from './skins'
-  import { Light, drawLap, drawLight, rgbOf } from './light'
+  import { Light, drawLap, drawLight, lapWait, rgbOf } from './light'
   import Words from './Words.svelte'
   import Icon from './Icon.svelte'
   import StatusMark from './StatusMark.svelte'
@@ -465,7 +465,8 @@
     let id = 0, timer: ReturnType<typeof setTimeout>, from = 0
     const EAR = 10 // the notch's curves reach past its sides
     const step = (t: number) => {
-      timer = setTimeout(() => (id = requestAnimationFrame(step)), 12) // at most ~60 fps, like the island
+      const period = chatBusy ? 3000 : 3600, notch = view?.settings.island.style === 'notch'
+      timer = setTimeout(() => (id = requestAnimationFrame(step)), lapBox ? lapWait(islandLength(lapBox, notch), period) : 22)
       if (!lapBox || !view) return
       from ||= t
       const b = lapBox, dpr = devicePixelRatio, W = Math.ceil((b.w + 2 * EAR) * dpr), H = Math.ceil(b.h * dpr)
@@ -475,7 +476,7 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, W, H)
       const fade = Math.min(1, (t - from) / 400)
-      drawLap(ctx, { ...b, x: EAR, y: 0 }, light, view.settings.island.style === 'notch', (t / (chatBusy ? 3000 : 3600)) % 1, fade * (view.theme.tokens.light ?? 1))
+      drawLap(ctx, { ...b, x: EAR, y: 0 }, light, notch, (t / period) % 1, fade * (view.theme.tokens.light ?? 1))
     }
     id = requestAnimationFrame(step)
     return () => { clearTimeout(timer); cancelAnimationFrame(id) }

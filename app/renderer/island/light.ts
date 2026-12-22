@@ -79,6 +79,13 @@ export function drawLight(ctx: CanvasRenderingContext2D, b: Box, light: Light, o
 }
 
 /**
+ * How long to wait (ms) between two frames of the running light: long enough to have moved about 4.5 px. Every frame of
+ * the see-through window costs the same, whatever is drawn on it, so the small island, where the light is slow, gets
+ * fewer. 14: still each frame of a 60 Hz screen; 22: every second one.
+ */
+export const lapWait = (length: number, period: number) => Math.min(22, Math.max(14, (4.5 * period) / length))
+
+/**
  * Someone works: a light runs round the edge (lap: 0–1), a bright head with a tail that fades out. Strokes that end
  * near the head and start further and further back add up to an even fade.
  */
