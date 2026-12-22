@@ -1,11 +1,12 @@
 <script lang="ts">
   // Music: what plays on this PC (any player, from Windows' media controls). Cover with the player it comes from, song, a
-  // progress line you can click to jump (a wave while it plays), controls, volume, and the lyrics beside it: a column that
-  // follows the song. The album's colour rises from the bottom of the page.
+  // progress line you can click to jump (a wave while it plays), controls, volume, and the lyrics beside it, large: a
+  // column that follows the song. The cover, blurred, colours the page.
   import Empty from './Empty.svelte'
   import { lyricIndex, positionNow, type Action, type ExtrasState } from '../../shared/extras'
   import Icon from './Icon.svelte'
   import Wave from './Wave.svelte'
+  import Words from './Words.svelte'
   import { clock, hhmm } from './pages'
   import { t } from '../i18n.svelte'
 
@@ -47,6 +48,13 @@
     e.preventDefault()
     act({ do: 'media', action: 'seek', positionMs: Math.max(0, Math.min(m.durationMs, Math.round(to))) })
   }
+  // the cover leans toward the mouse
+  let lean = $state('')
+  function tilt(e: PointerEvent) {
+    if (reduced) return
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    lean = `perspective(600px) rotateY(${((e.clientX - r.left) / r.width - 0.5) * 16}deg) rotateX(${(0.5 - (e.clientY - r.top) / r.height) * 16}deg)`
+  }
   function seek(e: MouseEvent) {
     if (!m?.canSeek || !m.durationMs) return
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -54,7 +62,8 @@
   }
 </script>
 
-<div class="page music" style:--album={color ?? '255, 255, 255'}>
+<div class="page music" style:--album={color ?? '255, 255, 255'} style:--line={color ? `rgb(${color})` : 'var(--text)'}>
+  {#if m && extras.art}<div class="wash" aria-hidden="true"><img src={extras.art} alt="" /></div>{/if}
   <div class="page-head"><span class="page-title">{t('i.page.music')}</span>
     <button class="ghost" class:on={mixer} aria-pressed={mixer} onclick={() => (mixer = !mixer)}><Icon name="volume" size={13} />{t('i.mixer.apps')}</button>
     {#if m && extras.lyrics}
@@ -62,7 +71,7 @@
         <button class:on={view === 'player'} aria-pressed={view === 'player'} onclick={() => (view = 'player')}>{t('i.music.player')}</button>
         <button class:on={view === 'lyrics'} aria-pressed={view === 'lyrics'} onclick={() => (view = 'lyrics')}>{t('i.music.lyrics')}</button>
       </div>
-    {/if}<span class="page-time">{hhmm(now)}</span><span class="pip-room"></span></div>
+    {/if}{#if m?.playing}<Wave color="var(--line)" bars={7} height={18} />{/if}<span class="page-time">{hhmm(now)}</span><span class="pip-room"></span></div>
   {#if mixer}
     <div class="mixer">
       {#each extras.mixer ?? [] as app (app.name)}
@@ -81,34 +90,35 @@
   {:else}
     <div class="body" class:withLyrics={!!extras.lyrics} class:lyricsOnly={!!extras.lyrics && view === 'lyrics'}>
     <div class="player">
-    <div class="top">
-      <div class="coverbox">
-        {#if extras.art}<img class="cover" src={extras.art} alt="" />{:else}<div class="cover none"><Icon name="music" size={28} /></div>{/if}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="coverbox" onpointermove={tilt} onpointerleave={() => (lean = '')}>
+      <div class="lean" style:transform={lean || undefined}>
+        {#if extras.art}<img class="cover" src={extras.art} alt="" />{:else}<div class="cover none"><Icon name="music" size={34} /></div>{/if}
         {#if m.app}<span class="source">{sourceOf(m.app)}</span>{/if}
       </div>
-      <div class="info">
-        <div class="title">{m.title}</div>
-        <div class="muted">{m.artist}{m.album ? ` · ${m.album}` : ''}</div>
-        <div class="controls">
-          <button class="icon ghost" aria-label={t('i.music.previous')} disabled={!m.canPrevious} onclick={() => act({ do: 'media', action: 'previous' })}><Icon name="previous" size={16} /></button>
-          <button class="icon play" aria-label={m.playing ? t('i.common.pause') : t('i.common.play')} onclick={() => act({ do: 'media', action: 'toggle' })}><Icon name={m.playing ? 'pause' : 'play'} size={16} /></button>
-          <button class="icon ghost" aria-label={t('i.music.next')} disabled={!m.canNext} onclick={() => act({ do: 'media', action: 'next' })}><Icon name="next" size={16} /></button>
-          {#if m.playing}<Wave color="rgb(var(--album))" bars={7} height={20} />{/if}
-          <label class="vol" title={t('i.music.volume')}><Icon name="volume" size={14} /><input type="range" min="0" max="100" bind:value={volume} oninput={() => { dragging = true; act({ do: 'volume', volume }) }} onchange={() => (dragging = false)} aria-label={t('i.music.volume')} /></label>
-        </div>
-      </div>
     </div>
+    <div class="info">
+      <div class="title" title={m.title}>{m.title}</div>
+      <div class="by">{m.artist}{m.album ? ` · ${m.album}` : ''}</div>
+      <span class="space"></span>
     <div class="progress" role="slider" tabindex="0" aria-label={t('i.music.position')} aria-valuemin={0} aria-valuemax={Math.round((m.durationMs ?? 0) / 1000)} aria-valuenow={Math.round(pos / 1000)} aria-valuetext={clock(pos)} onclick={seek} onkeydown={seekKey} class:seekable={m.canSeek} class:wavy={m.playing && !reduced}>
       <!-- the played part waves while it plays (flat when paused) -->
       <div class="fill" class:wavy={m.playing && !reduced} style:width="{m.durationMs ? (pos / m.durationMs) * 100 : 0}%"></div>
     </div>
     <div class="times muted"><span>{clock(pos)}</span><span>{m.durationMs ? clock(m.durationMs) : ''}</span></div>
+      <div class="controls">
+        <button class="icon ghost" aria-label={t('i.music.previous')} disabled={!m.canPrevious} onclick={() => act({ do: 'media', action: 'previous' })}><Icon name="previous" size={17} /></button>
+        <button class="icon play" aria-label={m.playing ? t('i.common.pause') : t('i.common.play')} onclick={() => act({ do: 'media', action: 'toggle' })}><Icon name={m.playing ? 'pause' : 'play'} size={18} /></button>
+        <button class="icon ghost" aria-label={t('i.music.next')} disabled={!m.canNext} onclick={() => act({ do: 'media', action: 'next' })}><Icon name="next" size={17} /></button>
+        <label class="vol" title={t('i.music.volume')}><Icon name="volume" size={14} /><input type="range" min="0" max="100" bind:value={volume} oninput={() => { dragging = true; act({ do: 'volume', volume }) }} onchange={() => (dragging = false)} aria-label={t('i.music.volume')} /></label>
+      </div>
+    </div>
     </div>
     {#if extras.lyrics}
       <!-- every line in a column that follows the song: the one sung now is bright, the others fade; a click jumps there -->
       <div class="lyrics" bind:this={lyricList}>
         {#each extras.lyrics as l, i (i)}
-          <button class="ly" class:now={i === line} class:past={i < line} disabled={!m.canSeek} onclick={() => act({ do: 'media', action: 'seek', positionMs: l.t })}>{l.text || '♪'}</button>
+          <button class="ly" class:now={i === line} class:past={i < line} disabled={!m.canSeek} onclick={() => act({ do: 'media', action: 'seek', positionMs: l.t })}>{#if i === line && l.text && !reduced}<Words text={l.text} elapsed={positionNow(m, Date.now()) + 250 - l.t} length={(extras.lyrics[i + 1]?.t ?? l.t + 5000) - l.t} playing={m.playing} />{:else}{l.text || '♪'}{/if}</button>
         {/each}
       </div>
     {/if}
@@ -117,7 +127,11 @@
 </div>
 
 <style>
-  .music { background: linear-gradient(to top, rgba(var(--album), 0.22), transparent 70%); border-radius: 0 0 26px 26px; }
+  .music { padding-bottom: 14px; }
+  /* the cover's own colours, over the whole island (behind the page row too) */
+  .wash { position: absolute; z-index: -1; inset: -60px 0 0; overflow: hidden; opacity: 0.42; pointer-events: none; -webkit-mask: linear-gradient(100deg, #000, transparent 80%); mask: linear-gradient(100deg, #000, transparent 80%); }
+  .wash:dir(rtl) { -webkit-mask: linear-gradient(-100deg, #000, transparent 80%); mask: linear-gradient(-100deg, #000, transparent 80%); }
+  .wash img { position: absolute; inset: -20%; width: 140%; height: 140%; object-fit: cover; filter: blur(44px); }
   .mixer { display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow: auto; padding-bottom: 8px; }
   .app { display: flex; align-items: center; gap: 10px; }
   .aname { width: 140px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -125,7 +139,7 @@
   .aval { width: 40px; text-align: end; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.85em; }
   .page-head .ghost.on { color: var(--text); background: var(--surface2); }
   .body { display: flex; flex-direction: column; gap: 10px; }
-  .body.withLyrics { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr); gap: 18px; align-items: start; }
+  .body.withLyrics { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px; align-items: start; }
   .body.lyricsOnly { grid-template-columns: 1fr; }
   .body.lyricsOnly .player { display: none; }
   .body.lyricsOnly .lyrics { height: 190px; padding: 70px 0; }
@@ -134,37 +148,41 @@
   .seg { display: flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--surface1); }
   .seg button { padding: 3px 12px; font-size: 0.84em; background: none; color: var(--muted); }
   .seg button.on { background: var(--surface3); color: var(--text); }
-  .player { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-  .top { display: flex; gap: 14px; align-items: center; }
-  .coverbox { position: relative; flex: none; }
-  .source { position: absolute; inset-inline-end: -6px; bottom: -6px; padding: 1px 7px; border-radius: var(--r-pill); font-size: 10px; font-weight: 600;
+  .player { display: flex; gap: 18px; min-width: 0; }
+  .coverbox { flex: none; }
+  .lean { position: relative; transition: transform 0.25s ease-out; }
+  .source { position: absolute; inset-inline-end: 8px; bottom: 8px; padding: 1px 7px; border-radius: var(--r-pill); font-size: 10px; font-weight: 600;
     background: rgb(var(--album)); color: #111; box-shadow: 0 2px 8px #0006; }
-  .cover { width: 84px; height: 84px; border-radius: 14px; object-fit: cover; flex: none; box-shadow: 0 8px 24px rgba(var(--album), 0.35); }
+  .cover { display: block; width: 148px; height: 148px; border-radius: 20px; object-fit: cover; box-shadow: 0 12px 28px #0007; }
   .cover.none { display: grid; place-items: center; background: var(--surface2); color: var(--muted); }
-  .info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
-  .title { font-weight: 700; font-size: 1.12em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .controls { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
-  .play { background: var(--text); color: var(--background); }
+  .info { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+  .title { font: 600 1.45em/1.15 'Segoe UI Variable Display', var(--font); letter-spacing: -0.01em; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: 2px; }
+  .by { color: color-mix(in srgb, var(--text) 72%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .space { flex: 1; min-height: 14px; }
+  .controls { display: flex; align-items: center; gap: 4px; margin: 4px 0 0 -6px; }
+  .controls .ghost { color: var(--text); }
+  button.play { width: 42px; height: 42px; }
+  .play, .play:hover:not(:disabled) { background: var(--text); color: var(--background); }
   .vol { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
-  .vol input { width: 90px; }
+  .vol input { width: 66px; }
   /* a 5 px line in a 21 px target (Fitts; WCAG 2.5.8) */
   .progress { position: relative; height: 21px; padding: 8px 0; margin: -8px 0; /* border-box: the line is the 5 px inside */
     --wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='10'%3E%3Cpath d='M0 5 Q4.5 0 9 5 T18 5' fill='none' stroke='black' stroke-width='2.4'/%3E%3C/svg%3E") repeat-x 0 0 / 18px 10px; }
   /* the whole song's length: the played line's own shape and colour, faded */
-  .progress::before { content: ''; position: absolute; inset: 8px 0; border-radius: 3px; background: rgba(var(--album), 0.3); }
+  .progress::before { content: ''; position: absolute; inset: 8px 0; border-radius: 3px; background: color-mix(in srgb, var(--line) 30%, transparent); }
   .progress.seekable { cursor: pointer; }
-  .fill { position: relative; height: 100%; border-radius: 3px; background: rgb(var(--album)); transition: width 1s linear; }
+  .fill { position: relative; height: 100%; border-radius: 3px; background: var(--line); transition: width 1s linear; }
   /* a wave cut out of the line and its track, in step (a still shape: no frames to draw); flat again when paused */
   .fill.wavy { height: 10px; margin-top: -2.5px; border-radius: 0; -webkit-mask: var(--wave); mask: var(--wave); }
   .progress.wavy::before { inset: 5.5px 0; border-radius: 0; -webkit-mask: var(--wave); mask: var(--wave); }
-  .times { display: flex; justify-content: space-between; font-size: 0.82em; margin-top: -6px; font-variant-numeric: tabular-nums; }
-  .lyrics { display: flex; flex-direction: column; gap: 2px; height: 150px; overflow-y: auto; scrollbar-width: none; padding: 50px 0;
+  .times { display: flex; justify-content: space-between; font-size: 0.82em; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .lyrics { position: relative; display: flex; flex-direction: column; gap: 6px; height: 150px; overflow-y: auto; scrollbar-width: none; padding: 50px 0;
     -webkit-mask: linear-gradient(transparent, #000 30%, #000 70%, transparent); mask: linear-gradient(transparent, #000 30%, #000 70%, transparent); }
   .lyrics::-webkit-scrollbar { display: none; }
-  .ly { background: none; padding: 2px 6px; border-radius: var(--r-s); font: inherit; text-align: start; color: var(--muted); opacity: 0.75; transition: color 0.3s, opacity 0.3s, transform 0.3s; transform-origin: left center; }
-  .ly:dir(rtl) { transform-origin: right center; }
-  .ly.past { opacity: 0.45; }
-  .ly.now { color: var(--text); opacity: 1; font-weight: 700; transform: scale(1.08); } /* scale, not font-size: no reflow every frame */
+  .ly { background: none; padding: 2px 6px; border-radius: var(--r-s); font: 600 1.3em/1.22 'Segoe UI Variable Display', var(--font); text-align: start; color: var(--text); opacity: 0.38; transition: color 0.3s, opacity 0.3s; }
+  .ly.past { opacity: 0.24; }
+  .ly.now, .ly.now:disabled { opacity: 1; }
   .ly:not(:disabled):hover { color: var(--text); background: var(--surface1); }
-  .ly:disabled { cursor: default; }
+  .ly:disabled { cursor: default; opacity: 0.38; }
+  .ly.past:disabled { opacity: 0.24; }
 </style>

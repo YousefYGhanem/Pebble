@@ -44,6 +44,8 @@ export interface Widget {
   tone?: 'ok' | 'warn' | 'error' | 'info'
   /** a card's extra lines */
   lines?: string[]
+  /** things with a time today (ms since 1970): they show on Home's day line */
+  events?: { title: string; at: number }[]
   /** 0–100: a progress line under an activity */
   progress?: number
   /** since when (ms since 1970): the island counts the time next to an activity (a call) */

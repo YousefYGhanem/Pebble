@@ -23,6 +23,15 @@ export function islandPath(ctx: CanvasRenderingContext2D, b: Box, notch: boolean
   ctx.closePath()
 }
 
+/** How long that outline is (a line that runs round it must meet its own tail). */
+export function islandLength(b: Box, notch: boolean): number {
+  const r = Math.max(0, Math.min(b.r, b.h, b.w / 2))
+  if (!notch) { const q = Math.min(r, b.h / 2); return 2 * (b.w + b.h) - 8 * q + 2 * Math.PI * q }
+  const ear = Math.max(0, Math.min(10, b.h / 3, b.w / 8))
+  // both sides, the bottom with its two corners, the two ears (a quarter curve is 1.623 times its leg), the top
+  return 2 * (b.h - ear - r) + (b.w - 2 * r) + Math.PI * r + 2 * 1.6232 * ear + b.w + 2 * ear
+}
+
 /** edge: "r, g, b" of a thin rim and a faint sheen on top, so the island reads as glass rather than a flat cut-out */
 export function drawIsland(ctx: CanvasRenderingContext2D, b: Box, o: { notch: boolean; fill: string; alpha: number; shadow: boolean; edge?: string }) {
   if (b.w < 1 || b.h < 0.5) return

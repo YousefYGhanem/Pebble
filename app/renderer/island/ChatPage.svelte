@@ -2,17 +2,18 @@
   // Pip's page: one box for everything. Instant answers show above it as you type (sums, conversions, times,
   // colours, translations, timers, clipboard tools: Instant.svelte), and Enter takes them; anything else is a
   // message to Pip, whose answer streams in (who answers: Settings → Pip's chat). Tab always asks Pip.
+  // While he thinks, Pip himself comes to the middle of the page (App draws him there: onstage), and his words land softly.
   // Look shows Pip a window (its picture and text go with your next message); the mic starts Windows voice typing.
   import type { Action, ExtrasState } from '../../shared/extras'
   import type { ChatState } from '../../shared/chat'
   import type { Settings } from '../../shared/settings'
-  import { markdown } from './md'
+  import { land } from './land'
   import Icon from './Icon.svelte'
   import Instant from './Instant.svelte'
   import { t } from '../i18n.svelte'
 
-  let { chat, act, listen = false, heard = () => {}, name = 'Pip', extras, quick }: {
-    chat: ChatState; act: (a: Action) => void; listen?: boolean; heard?: () => void; name?: string; extras?: ExtrasState | null; quick: Settings['quick']
+  let { chat, act, listen = false, heard = () => {}, name = 'Pip', extras, quick, reduced = false, onstage = () => {} }: {
+    chat: ChatState; act: (a: Action) => void; listen?: boolean; heard?: () => void; name?: string; extras?: ExtrasState | null; quick: Settings['quick']; reduced?: boolean; /** the middle of the place kept for Pip while he thinks (on screen), null when he may go back */ onstage?: (at: { x: number; y: number } | null) => void
   } = $props()
   let instant = $state<Instant>()
   const EXAMPLES = ['15% of 80', 'how much is 100 dollars in euros', 'what time is it in Tokyo', 'translate good morning to French', 'set a timer for 10 minutes', '#53e4ff']
@@ -21,6 +22,19 @@
   let box = $state<HTMLTextAreaElement>()
   let speaking = $state<number | null>(null)
   let skip = $state<number[]>([]) // Word fixes you unticked
+
+  const thinking = $derived(chat.busy && !(chat.messages.at(-1)?.role === 'assistant' && chat.messages.at(-1)?.text))
+  let stage = $state<HTMLDivElement>()
+  $effect(() => {
+    if (!stage) return
+    const tell = () => { const r = stage!.getBoundingClientRect(); onstage({ x: r.left + r.width / 2, y: r.top + r.height / 2 }) }
+    tell()
+    const timer = setTimeout(tell, 280) // the page may still be sliding in
+    return () => { clearTimeout(timer); onstage(null) }
+  })
+  // an answer you watched arrive (an old one is just there)
+  let live = $state(0)
+  $effect(() => { if (chat.busy) live = chat.messages.at(-1)?.at ?? 0 })
 
   // keep the newest words in view while the answer grows
   $effect(() => { void chat.messages.at(-1)?.text; list?.scrollTo({ top: list.scrollHeight }) })
@@ -89,7 +103,7 @@
       <button class="ghost" onclick={() => act({ do: 'chat.look', hwnd: 0 })}>{t('i.common.cancel')}</button>
     </div>
   {:else}
-    <div class="log" bind:this={list} aria-live="polite">
+    <div class="log" class:short={thinking} bind:this={list} aria-live="polite">
       {#if !chat.messages.length}
         <div class="empty">{t('i.chat.empty', { name })}</div>
         <!-- what Pip can do, to start with one click (an empty page that teaches) -->
@@ -103,15 +117,15 @@
       {#each chat.messages as m (m.at + m.role)}
         <div class="msg {m.role}">
           {#if m.look}<div class="seen"><Icon name="eye" size={11} />{m.look.title}</div>{/if}
-          {#if m.role === 'assistant'}{@html markdown(m.text)}{:else}{m.text}{/if}
+          {#if m.role === 'assistant'}<div use:land={{ text: m.text, live: !reduced && m.at === live }}></div>{:else}{m.text}{/if}
           {#if m.role === 'assistant' && !(chat.busy && m === chat.messages.at(-1))}
             <button class="say" class:on={speaking === m.at} onclick={() => speak(m.at)} aria-label={speaking === m.at ? t('i.chat.stopReading') : t('i.chat.read')}><Icon name="speaker" size={11} /></button>
           {/if}
         </div>
       {/each}
-      {#if chat.busy && !chat.messages.at(-1)?.text}<div class="msg assistant thinking" aria-label={t('i.chat.thinking', { name })}><i></i><i></i><i></i></div>{/if}
       {#if chat.error}<div class="error">{chat.error}{#if chat.signIn} <button class="ghost" onclick={() => act({ do: 'chat.signIn' })}>{t('i.chat.signIn')}</button>{/if}</div>{/if}
     </div>
+    {#if thinking}<div class="stage" bind:this={stage} role="status" aria-label={t('i.chat.thinking', { name })}></div>{/if}
     {#if chat.look}
       <div class="attached">
         <Icon name="eye" size={12} /><span>{t('i.chat.sees', { name, title: chat.look.title })}</span>
@@ -142,10 +156,14 @@
   .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
   .starters button { display: inline-flex; align-items: center; gap: 6px; font-size: 0.86em; padding: 5px 12px; border-radius: 999px; background: var(--surface1); }
   .who { font-size: 11px; }
+  .log.short { height: 118px; }
+  .stage { height: 62px; margin-bottom: 0; }
   .log { height: 190px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 8px; }
   .msg { position: relative; max-width: 85%; padding: 8px 12px; border-radius: 14px; line-height: 1.45; overflow-wrap: anywhere; animation: pop 0.2s ease-out; }
-  .msg.user { align-self: flex-end; background: var(--accent); color: var(--on-accent); white-space: pre-wrap; border-end-end-radius: 4px; }
-  .msg.assistant { align-self: flex-start; background: color-mix(in srgb, var(--text) 9%, transparent); border-end-start-radius: 4px; padding-inline-end: 30px; }
+  .msg.user { align-self: flex-end; background: color-mix(in srgb, var(--accent) 34%, transparent); white-space: pre-wrap; border-end-end-radius: 5px; }
+  .msg.assistant { align-self: flex-start; max-width: 94%; padding: 4px 30px 4px 6px; font-size: 1.14em; line-height: 1.5; }
+  .msg.assistant:dir(rtl) { padding: 4px 6px 4px 30px; }
+  .msg.assistant.thinking { font-size: 1em; }
   .msg.assistant :global(p) { margin: 0 0 6px; }
   .msg.assistant :global(p:last-child) { margin: 0; }
   .msg.assistant :global(pre) { overflow-x: auto; }

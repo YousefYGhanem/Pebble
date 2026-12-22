@@ -228,6 +228,8 @@ export const themeSchema = z.object({
     surface3: z.string().optional(),
     stroke: z.string().optional(),
     accentText: z.string().optional(),
+    /** how strong Pip's light is, 0 (off) to 1 */
+    light: z.number().min(0).max(1).optional(),
     radius: z.number(),
     font: z.string(),
     fontSize: z.number()

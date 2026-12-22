@@ -45,7 +45,7 @@
       <pre class="command">{ask.summary}</pre>
     {/if}
     <div class="buttons">
-      <button class:likely={!risky(ask.tool)} title={key(keys?.allow)} aria-keyshortcuts={keys?.allow} onclick={() => onanswer({ kind: 'permission', choice: 'allow' })}>{t('i.ask.allow')}</button>
+      <button class="yes" class:likely={!risky(ask.tool)} title={key(keys?.allow)} aria-keyshortcuts={keys?.allow} onclick={() => onanswer({ kind: 'permission', choice: 'allow' })}>{t('i.ask.allow')}</button>
       {#if ask.canAlways}<button onclick={() => onanswer({ kind: 'permission', choice: 'always' })}>{t('i.ask.always')}</button>{/if}
       <button title={key(keys?.deny)} aria-keyshortcuts={keys?.deny} onclick={() => onanswer({ kind: 'permission', choice: 'deny' })}>{t('i.ask.deny')}</button>
     </div>
@@ -90,7 +90,7 @@
   .option small { color: var(--muted); font-size: 0.82em; }
   .option.on { background: var(--accent); color: var(--on-accent); }
   .option.on small { color: inherit; opacity: 0.8; }
-  .plan { max-height: 170px; overflow: auto; padding: 8px 12px; border-radius: 10px; background: var(--surface1); line-height: 1.45; }
+  .plan { max-height: 144px; overflow: auto; padding: 8px 12px; border-radius: 10px; background: var(--surface1); line-height: 1.45; }
   .plan :global(h3), .plan :global(h4), .plan :global(h5) { margin: 6px 0 2px; font-size: 1em; }
   .plan :global(p) { margin: 2px 0; }
   .plan :global(ul), .plan :global(ol) { margin: 2px 0; padding-inline-start: 20px; }

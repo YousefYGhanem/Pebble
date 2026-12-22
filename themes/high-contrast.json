@@ -11,6 +11,7 @@
     "done": "#00e676",
     "error": "#ff5252",
     "question": "#ffd400",
+    "light": 0,
     "radius": 14,
     "font": "'Segoe UI Variable', 'Segoe UI', sans-serif",
     "fontSize": 14

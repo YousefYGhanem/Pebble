@@ -1,5 +1,6 @@
 <script lang="ts">
   // Focus: a timer. Pick a length, start; the island keeps it as a ring around Pip (animation #18) and chimes at the end.
+  // Sixty marks go out one by one; a stone joins the pile for each round you finish.
   import { focusLeft, type Action, type FocusDone, type FocusTimer } from '../../shared/extras'
   import { clock } from './pages'
   import { t } from '../i18n.svelte'
@@ -16,18 +17,18 @@
   const PRESETS = [5, 15, 25, 45, 60]
   let minutes = $state(25)
   const left = $derived(focus ? focusLeft(focus, now) : minutes * 60)
-  const progress = $derived(focus ? left / focus.seconds : 1)
+  const lit = $derived(focus ? Math.ceil((left / focus.seconds) * 60) : 60)
+  // the pile, from the bottom up: [middle, height, half width, half height]
+  const STONES = [[46, 54, 42, 11], [49, 35, 31, 9.5], [46, 18.5, 21, 7.5], [48, 5.5, 12, 5]] as const
 </script>
 
 <div class="page">
-  <div class="page-head"><span class="page-title">{t('i.page.focus')}</span><span class="page-time"></span><span class="pip-room"></span></div>
   <div class="focus">
     <div class="dial">
-      <svg viewBox="0 0 120 120" aria-hidden="true">
-        <circle cx="60" cy="60" r="52" class="track" />
-        <circle cx="60" cy="60" r="52" class="arc" stroke-dasharray="{progress * 326.7} 326.7" />
+      <svg viewBox="0 0 160 160" aria-hidden="true">
+        {#each Array(60) as _, i (i)}<line x1="80" x2="80" y1="5" y2="16" transform="rotate({i * 6} 80 80)" class:lit={i < lit} class:head={!!focus && i === lit - 1} />{/each}
       </svg>
-      <span class="time">{clock(left * 1000)}</span>
+      <span class="time" class:long={left >= 3600}>{clock(left * 1000)}</span>
     </div>
     <div class="side">
       {#if next}
@@ -44,15 +45,12 @@
         <label class="custom muted">{t('i.focus.or')} <input type="number" min="1" max="600" bind:value={minutes} aria-label={t('i.focus.minutes')} /> {t('i.focus.minutes')}</label>
         <button class="likely start" disabled={!(minutes >= 1)} onclick={() => start(Math.round(minutes * 60))}>{t('i.focus.startFor', { n: minutes })}</button>
       {:else}
-        <div class="muted">{focus.break ? t('i.focus.onBreak') : focus.left !== undefined ? t('i.focus.paused') : t('i.focus.roundOf', { n: inCycle + 1, total: ROUNDS })}</div>
+        <div class="title">{focus.break ? t('i.focus.onBreak') : focus.left !== undefined ? t('i.focus.paused') : t('i.focus.roundOf', { n: inCycle + 1, total: ROUNDS })}</div>
         {#if !focus.break}
-          <!-- the cycle: finished rounds full, this one filling with a glowing head, then the long break -->
-          <div class="cycle" aria-hidden="true">
-            {#each Array(ROUNDS) as _, i (i)}
-              <span class="seg" class:full={i < inCycle}>{#if i === inCycle}<i style:width="{(1 - left / focus.seconds) * 100}%"></i>{/if}</span>
-            {/each}
-            <span class="seg long">{t('i.focus.long')}</span>
-          </div>
+          <!-- the cycle: a stone for each finished round, this round's one waiting on top -->
+          <svg class="stones" viewBox="0 0 96 66" aria-hidden="true">
+            {#each STONES as [cx, cy, rx, ry], i (i)}<ellipse {cx} {cy} {rx} {ry} class:full={i < inCycle} class:odd={i % 2} class:next={i === inCycle} />{/each}
+          </svg>
         {/if}
         <div class="row">
           {#if focus.left !== undefined}<button class="likely" onclick={() => act({ do: 'focus.resume' })}>{t('i.common.resume')}</button>
@@ -74,20 +72,21 @@
   .sounds .muted { margin-inline-end: 4px; }
   .sounds button { padding: 2px 10px; background: none; color: var(--muted); }
   .sounds button.on { background: var(--surface3); color: var(--text); }
-  .cycle { display: flex; gap: 5px; align-items: center; margin: 6px 0 4px; }
-  .seg { position: relative; width: 38px; height: 6px; border-radius: 3px; background: var(--surface3); }
-  .seg.full { background: var(--accent); }
-  .seg > i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: 3px; background: var(--accent); }
-  .seg > i::after { content: ''; position: absolute; inset-inline-end: -4px; top: -2px; width: 10px; height: 10px; border-radius: 50%;
-    background: var(--accent); box-shadow: 0 0 10px 2px color-mix(in srgb, var(--accent) 70%, transparent); }
-  .seg.long { width: auto; height: auto; padding: 0 6px; background: none; color: var(--muted); font-size: 0.75em; }
-  .title { font-weight: 600; }
-  .focus { display: flex; gap: 22px; align-items: center; padding-bottom: 10px; }
-  .dial { position: relative; width: 130px; height: 130px; flex: none; display: grid; place-items: center; }
-  .dial svg { position: absolute; inset: 0; transform: rotate(-90deg); }
-  .track { fill: none; stroke: var(--surface2); stroke-width: 7; }
-  .arc { fill: none; stroke: var(--accent); stroke-width: 7; stroke-linecap: round; transition: stroke-dasharray 1s linear; }
-  .time { font-size: 1.7em; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stones { width: 108px; height: 74px; overflow: visible; }
+  .stones ellipse { fill: none; stroke: color-mix(in srgb, var(--text) 26%, transparent); stroke-width: 1.3; stroke-dasharray: 3 3; }
+  .stones .next { stroke: var(--accent-text); }
+  .stones .full { fill: color-mix(in srgb, var(--accent) 60%, var(--text)); stroke: none; animation: settle 0.5s cubic-bezier(.3, 1.3, .5, 1) backwards; }
+  .stones .full.odd { fill: color-mix(in srgb, var(--accent) 36%, var(--text)); }
+  @keyframes settle { from { transform: translateY(-14px); opacity: 0; } }
+  .title { font: 600 1.45em/1.15 'Segoe UI Variable Display', var(--font); padding-inline-end: 50px; }
+  .focus { display: flex; gap: 30px; align-items: center; padding: 14px 10px 14px; }
+  .dial { position: relative; width: 168px; height: 168px; flex: none; display: grid; place-items: center; }
+  .dial svg { position: absolute; inset: 0; }
+  .dial line { stroke: var(--surface3); stroke-width: 2.6; stroke-linecap: round; transition: stroke 0.4s; }
+  .dial .lit { stroke: var(--accent-text); }
+  .dial .head { stroke: var(--text); stroke-width: 4; }
+  .time { font: 600 3em/1 'Segoe UI Variable Display', var(--font); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .time.long { font-size: 2.2em; }
   .side { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
   .presets { display: flex; flex-wrap: wrap; gap: 6px; }
   .presets .on { background: var(--accent); color: var(--on-accent); }

@@ -89,6 +89,7 @@ pebble.widget('id', {
   icon: 'agents',       // an icon name (agents, music, files, notes, focus, grid, phone…) or one emoji: '⚽'
   tone: 'warn',         // 'ok' | 'warn' | 'error' | 'info': the card's colour line
   lines: ['Review: Fix cart total'],  // up to 6 smaller lines (cards)
+  events: [{ title: 'Design review', at: 1790000000000 }],  // up to 12 things with a time (ms): shown on Home's day line
   progress: 40,         // 0–100 (activities)
   link: 'https://…'     // opened on a click (http/https)
 })

@@ -12,6 +12,8 @@ export interface SceneSetup {
   sessions: Session[]
   open?: boolean
   tucked?: boolean
+  /** as if the mouse is on it */
+  hover?: boolean
   split?: boolean
   /** pretend music, files, notes… */
   extras?: Partial<ExtrasState>
@@ -28,7 +30,7 @@ function demoExtras(now: number): Partial<ExtrasState> {
   return {
     media: { app: 'Spotify.exe', title: 'Paper Planes at Dawn', artist: 'The Quiet Maps', album: 'Low Orbit', playing: true, positionMs: 62_000, durationMs: 214_000, updatedAt: now, canSeek: true, canNext: true, canPrevious: true },
     art: COVER,
-    lyrics: [{ t: 52_000, text: 'We folded every letter into wings' }, { t: 58_000, text: 'and let the morning carry what we meant' }, { t: 66_000, text: 'over rooftops, over everything' }],
+    lyrics: [{ t: 52_000, text: 'We folded every letter into wings' }, { t: 58_000, text: 'and let the morning carry what we meant' }, { t: 66_000, text: 'over rooftops, over everything' }, { t: 73_000, text: 'till the quiet said it back again' }],
     shelf: [
       { path: 'C:\\demo\\report.pdf', name: 'report.pdf', icon: '', size: 482_000, addedAt: now },
       { path: 'C:\\demo\\logo.png', name: 'logo.png', icon: COVER, size: 38_000, addedAt: now },
@@ -48,6 +50,11 @@ function demoExtras(now: number): Partial<ExtrasState> {
 
 // the recording mode can show another agent in the scenes (`--record-agent=codex` adds ?agent=codex)
 const demoAgent = (new URLSearchParams(location.search).get('agent') ?? 'claude') as Session['agent']
+
+const demoWeather = (now: number): Widget[] => [
+  { plugin: 'weather', id: 'now', kind: 'chip', text: '🌦️ 14°', at: now },
+  { plugin: 'weather', id: 'card', kind: 'card', title: 'Amsterdam', icon: '🌦️', text: '14°', lines: ['Rain in the next hour'], at: now }
+]
 
 export function sceneSetup(scene: Scene, now = Date.now()): SceneSetup {
   const steps: Step[] = [
@@ -69,6 +76,7 @@ export function sceneSetup(scene: Scene, now = Date.now()): SceneSetup {
   })
   const extras = demoExtras(now)
   switch (scene) {
+    case 'peek': return { sessions: [], hover: true, widgets: demoWeather(now) }
     case 'music': return { sessions: [], extras }
     case 'music-agent': return { sessions: [working], extras }
     case 'focus': return { sessions: [], extras: { focus: { seconds: 1500, endsAt: now + 1_122_000 } } }
@@ -82,7 +90,9 @@ export function sceneSetup(scene: Scene, now = Date.now()): SceneSetup {
       { plugin: 'deepseek', id: 'card', kind: 'card', title: 'DeepSeek', icon: 'agents', text: '$4.12 left', tone: 'ok', at: now },
       { plugin: 'rss', id: 'card', kind: 'card', title: 'News', icon: 'notes', text: 'Electron 46 released', lines: ['Svelte 6 preview', 'Node 27 is out'], at: now }
     ] }
-    case 'page-home': return { sessions: [working], extras: { ...extras, focus: { seconds: 1500, endsAt: now + 1_122_000 } }, open: true, page: 'home' }
+    case 'page-home': return { sessions: [working], open: true, page: 'home',
+      extras: { ...extras, focus: { seconds: 1500, endsAt: now + 1_122_000 }, todos: [{ id: 't1', text: 'Call Sam', at: now, done: false, due: now + 4 * 3_600_000 }, { id: 't2', text: 'Stand-up notes', at: now, done: true, doneAt: now - 3_000_000 }] },
+      widgets: [...demoWeather(now), { plugin: 'calendar', id: 'card', kind: 'card', title: 'Next', icon: 'focus', text: 'Design review', lines: ['in 24 min'], at: now, events: [{ title: 'Design review', at: now + 1_440_000 }, { title: 'Lunch with Sam', at: now + 9_000_000 }] }] }
     case 'page-music': return { sessions: [], extras, open: true, page: 'music' }
     case 'page-files': return { sessions: [], extras, open: true, page: 'files' }
     case 'page-phone': return { sessions: [], extras: { ...extras, drop: { url: 'http://192.168.1.20:51234/demo', qr: COVER, connected: false, received: 0, expiresAt: now + 3_400_000 } }, open: true, page: 'files' }
@@ -95,6 +105,7 @@ export function sceneSetup(scene: Scene, now = Date.now()): SceneSetup {
       { role: 'user', text: 'translate "see you tomorrow" to French', at: now - 20_000 },
       { role: 'assistant', text: '**À demain !**', at: now - 18_000 }
     ] } }
+    case 'pip-thinks': return { sessions: [], open: true, page: 'chat', chat: { provider: 'Claude', ready: true, busy: true, messages: [{ role: 'user', text: 'What should I do before my 10 o’clock review?', at: now }] } }
     case 'strip': return { sessions: [working], extras: { ...extras, strip: true, system: { cpu: 41, ram: 58, gpu: 87, gpuTemp: 71, cpuTemp: 64 } } }
     case 'working': return { sessions: [working] }
     case 'ask': return { sessions: [base('question', 'Bash: npm install stripe', { ask: { kind: 'permission', tool: 'Bash', summary: 'Bash: npm install stripe', input: { command: 'npm install stripe' }, canAlways: true } })] }

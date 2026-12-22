@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test, expect, vi } from 'vitest'
-import { addTask, addUsage, daysAt, emptyDay, spentOf, usageAlerts, type Days } from '../app/shared/today'
+import { addTask, addUsage, dayLine, daysAt, emptyDay, spentOf, usageAlerts, type Days } from '../app/shared/today'
 import { restLevel } from '../app/main/rest'
 import { moodFor } from '../app/shared/pip'
 import { validSettingsAction } from '../app/shared/settings-ui'
@@ -91,4 +91,19 @@ test('theme colours: only real colours and a sane radius pass; an edit saves and
   expect(store.theme.tokens.background).toBeTruthy() // the rest comes from the theme in use
   store.editTheme({ radius: 8 })
   expect([store.theme.tokens.accent, store.theme.tokens.radius]).toEqual(['#ff00aa', 8])
+})
+
+test('the day line: things with a time today, 8 to 20 or longer when needed, and what comes next', () => {
+  const now = at('2026-11-07T09:41')
+  const todo = (text: string, due?: string, extra = {}) => ({ id: text, text, at: 0, done: false, due: due ? at(due) : undefined, ...extra })
+  const none = { todos: [], focus: null, prayer: null, timers: [], events: [] }
+  expect(dayLine({ now, ...none })).toEqual({ from: at('2026-11-07T08:00'), to: at('2026-11-07T20:00'), marks: [], next: null })
+  const d = dayLine({ now, ...none,
+    todos: [todo('call Sam', '2026-11-07T22:30'), todo('tomorrow', '2026-11-08T09:00'), todo('early', undefined, { done: true, doneAt: at('2026-11-07T06:20') })],
+    focus: { seconds: 1500, endsAt: now + 600_000 }, events: [{ title: 'Design review', at: at('2026-11-07T10:05') }, { title: 'missed', at: at('2026-11-07T09:00') }] })
+  expect(d.marks.map(m => m.text || m.kind)).toEqual(['early', 'missed', 'focus', 'Design review', 'call Sam'])
+  expect([d.from, d.to, d.next?.text]).toEqual([at('2026-11-07T06:00'), at('2026-11-07T23:00'), 'Design review'])
+  // the last hour of the day: the line ends at midnight, never later
+  expect(dayLine({ now: at('2026-11-07T23:40'), ...none, prayer: { name: 'fajr', at: at('2026-11-08T05:00') } })).toMatchObject({ to: at('2026-11-08T00:00'), marks: [], next: null })
+  expect(dayLine({ now, ...none, focus: { seconds: 1500, left: 900 } }).marks).toEqual([]) // paused: no end to show
 })

@@ -3,6 +3,7 @@ import { RectSpring, Spring, contentOpacity, jelly } from '../app/renderer/islan
 import { modeFor, rank, sizeFor } from '../app/renderer/island/layout'
 import { DEFAULTS } from '../app/shared/settings'
 import type { Session } from '../app/shared/state'
+import { islandLength, islandPath, type Box } from '../app/renderer/island/draw'
 
 const run = (s: Spring, response: number, damping: number, seconds: number) => {
   let max = s.value
@@ -61,6 +62,20 @@ test('jelly fades out', () => {
 
 const S = (id: string, status: Session['status'], extra: Partial<Session> = {}): Session => ({ id, agent: 'claude', project: id, status, detail: '', at: 0, steps: [], files: [], ...extra })
 const ask = { kind: 'permission' as const, tool: 'Bash', summary: 'Bash: ls', input: {}, canAlways: false }
+
+test('the outline is as long as the line drawn along it (the running light must not jump where it closes)', () => {
+  // the same curves islandPath asks the canvas for, walked in small steps
+  const walk = (b: Box, notch: boolean) => {
+    let x = 0, y = 0, sum = 0, sx = 0, sy = 0
+    const to = (a: number, c: number) => { sum += Math.hypot(a - x, c - y); x = a; y = c }
+    islandPath({ beginPath() {}, closePath() { to(sx, sy) }, moveTo(a: number, c: number) { x = sx = a; y = sy = c }, lineTo: to,
+      quadraticCurveTo(cx: number, cy: number, ex: number, ey: number) { const x0 = x, y0 = y; for (let i = 1; i <= 200; i++) { const t = i / 200, u = 1 - t; to(u * u * x0 + 2 * u * t * cx + t * t * ex, u * u * y0 + 2 * u * t * cy + t * t * ey) } },
+      arcTo(_a: number, _b: number, ex: number, ey: number, r: number) { sum += Math.PI * r / 2; x = ex; y = ey },
+      roundRect(_x: number, _y: number, w: number, h: number, r: number) { sum = 2 * (w + h - 4 * r) + 2 * Math.PI * r } } as unknown as CanvasRenderingContext2D, b, notch)
+    return sum
+  }
+  for (const b of [{ x: 5, y: 0, w: 340, h: 36, r: 18 }, { x: 5, y: 8, w: 680, h: 379, r: 30 }]) for (const notch of [true, false]) expect(Math.abs(islandLength(b, notch) - walk(b, notch))).toBeLessThan(0.5)
+})
 
 test('mode: a question beats tucked; open beats ask; busy → medium; nothing → resting', () => {
   expect(modeFor({ tucked: true, open: false, sessions: [S('a', 'question', { ask })] })).toBe('ask')

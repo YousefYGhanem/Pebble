@@ -1,5 +1,6 @@
 import type { Agent } from './state'
 import type { Usage } from './ipc'
+import type { FocusTimer, Todo } from './extras'
 
 // Two things about your agents' day, pure so they are testable: the usage limits they just went past (alerts), and
 // what they did today (the summary card on the island's Home page).
@@ -72,3 +73,27 @@ export function addUsage(d: Days, now: number, agent: Agent, u: Usage): Days {
 }
 
 export const spentOf = (s: Spent) => Math.max(0, s.acc + s.prev - s.base)
+
+// ---------- the day line (Home) ----------
+
+export interface DayMark { kind: 'event' | 'task' | 'timer' | 'prayer' | 'focus'; at: number; /** focus: when the round ends */ end?: number; text: string; done?: boolean }
+export interface DayLine { from: number; to: number; marks: DayMark[]; /** the next thing with a time */ next: DayMark | null }
+
+/** Everything with a time today, on one line: 8:00 to 20:00, longer when now or a mark is outside it. */
+export function dayLine(o: { now: number; todos: Todo[]; focus: FocusTimer | null; prayer: { name: string; at: number } | null; timers: { name: string; endsAt: number }[]; events: { title: string; at: number }[] }): DayLine {
+  const hour = (h: number) => new Date(o.now).setHours(h, 0, 0, 0)
+  const start = hour(0), end = hour(24)
+  const marks: DayMark[] = [
+    ...o.events.map(e => ({ kind: 'event' as const, at: e.at, text: e.title })),
+    ...o.todos.filter(t => t.due && !t.done).map(t => ({ kind: 'task' as const, at: t.due!, text: t.text })),
+    ...o.todos.filter(t => t.doneAt).map(t => ({ kind: 'task' as const, at: t.doneAt!, text: t.text, done: true })),
+    ...o.timers.map(t => ({ kind: 'timer' as const, at: t.endsAt, text: t.name })),
+    ...(o.prayer ? [{ kind: 'prayer' as const, at: o.prayer.at, text: o.prayer.name }] : []),
+    ...(o.focus?.endsAt ? [{ kind: 'focus' as const, at: o.focus.endsAt - o.focus.seconds * 1000, end: o.focus.endsAt, text: '' }] : [])
+  ].filter(m => m.at >= start && m.at < end).sort((a, b) => a.at - b.at)
+  const times = [o.now, ...marks.flatMap(m => [m.at, m.end ?? m.at])]
+  const first = new Date(Math.min(...times)).getHours(), last = Math.max(...times)
+  let to = hour(20)
+  for (let h = 21; last > to && h <= 24; h++) to = hour(h)
+  return { from: hour(Math.min(8, first)), to, marks, next: marks.find(m => m.kind !== 'focus' && !m.done && m.at > o.now) ?? null }
+}
