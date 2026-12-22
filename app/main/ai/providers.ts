@@ -101,6 +101,11 @@ export function geminiEvent(d: string): string {
   return (c?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('')
 }
 
+/** The free service said no: it is limited (one answer at a time, about one a minute per network) or down; with the way out. */
+export const freeError = (status: number) => (status === 402 || status === 429
+  ? 'The free AI gives about one answer a minute. Wait a minute and try again'
+  : `The free AI has a problem on its side right now (${status}). Try again later`) + ', or pick your own Claude, ChatGPT or an API key in Settings → Pip\'s chat.'
+
 const FREE_URL = 'https://text.pollinations.ai/openai'
 
 async function openaiCompatible(a: Ask, base: string, vision: boolean) {
@@ -112,8 +117,7 @@ async function openaiCompatible(a: Ask, base: string, vision: boolean) {
       content: m.look && vision ? [{ type: 'text', text: textOf(m) }, { type: 'image_url', image_url: { url: `data:image/png;base64,${png(a, m)}` } }] : textOf(m)
     }))] })
   })
-  // the free service, busy or limited: say so plainly, with the way out
-  if (base === FREE_URL && (res.status === 402 || res.status === 429 || res.status >= 500)) throw new Error('The free AI is busy right now. Try again in a few seconds, or pick your own Claude, ChatGPT or an API key in Settings → Pip\'s chat.')
+  if (base === FREE_URL && !res.ok) throw new Error(freeError(res.status))
   await sse(res, d => { const t = openaiEvent(d); if (t) a.onText(t) })
 }
 

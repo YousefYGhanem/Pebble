@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test, expect } from 'vitest'
 import { Chat } from '../app/main/ai/chat'
-import { cliError, geminiEvent, openaiEvent, transcript, type Ask } from '../app/main/ai/providers'
+import { cliError, freeError, geminiEvent, openaiEvent, transcript, type Ask } from '../app/main/ai/providers'
 import type { ProviderId } from '../app/shared/chat'
 
 const vault = { encrypt: (s: string) => 'enc:' + Buffer.from(s).toString('base64'), decrypt: (s: string) => Buffer.from(s.slice(4), 'base64').toString() }
@@ -78,4 +78,9 @@ test('a question that hangs can be stopped, and an empty answer is an error', as
   await expect(asked).rejects.toThrow('Stopped.')
   const { chat: empty } = setup('claude-cli', async () => {})
   await expect(empty.complete('sys', 'hello')).rejects.toThrow(/sent no answer/)
+})
+
+test('the free AI: a limit says to wait, anything else says it is their side', () => {
+  for (const s of [402, 429]) expect(freeError(s)).toMatch(/one answer a minute.*Settings/)
+  for (const s of [400, 404, 503]) expect(freeError(s)).toMatch(new RegExp(`on its side right now \\(${s}\\).*Settings`))
 })
