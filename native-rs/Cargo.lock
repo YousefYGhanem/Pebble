@@ -573,6 +573,7 @@ dependencies = [
 name = "pebble-connectors"
 version = "0.7.1"
 dependencies = [
+ "base64",
  "pebble-core",
  "pebble-win",
  "regex",

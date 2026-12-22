@@ -449,7 +449,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | GitHub: unread notifications; chip "N reviews · M unread" | M4 | wip | |
 | GitHub: open PRs' CI as a live activity (checks done of all, a look every 30 s), then passed or failed | M4 | wip | notifications "CI passed", "CI failed" |
 | GitHub: card on Home | M4 | wip | |
-| Weather: Open-Meteo, city (or your prayer city when blank), celsius or fahrenheit | M4 | done | Amman checked live |
+| Weather: Open-Meteo, city (or your prayer city when blank), celsius or fahrenheit | M4 | done | Amman checked live; a click opens MSN Weather at that city, in that unit |
 | Weather: chip with icon and temperature, card, "Rain in the next hour" | M4 | done | notification "Rain is coming" once; chip and card live; the rain notification not seen live |
 | Calendar: secret iCal link (encrypted); next event card and chip | M4 | wip | |
 | Calendar: reminder N minutes before | M4 | wip | `remindMinutes` |
