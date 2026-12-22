@@ -436,6 +436,8 @@ impl Inner {
         if !matches!(h.on, On::Field(_)) { self.leave_field(); }
         if !matches!(h.on, On::Select(_)) && !matches!(&h.on, On::Act(_)) { self.st.select = None; }
         if !matches!(h.on, On::Record(_)) { self.st.recording = None; }
+        // "Click again to remove" holds only until you click something else
+        if h.on != On::Local("removing".into()) { self.st.local.remove("removing"); }
         self.focus = Some(h.id());
         match h.on.clone() {
             On::Act(a) => self.act(a),

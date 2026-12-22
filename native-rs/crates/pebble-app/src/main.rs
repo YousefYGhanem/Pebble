@@ -31,6 +31,7 @@ mod phone;
 mod settings;
 mod updates;
 mod talk;
+mod voice;
 mod tray;
 
 use pebble_core::store::{self, Store};
@@ -61,6 +62,10 @@ const T_LATER: usize = 4;
 const T_DAY: usize = 5;
 /// peeks, game mode and the rest level, every 400 ms
 const T_PC: usize = 6;
+/// voice typing: have you stopped talking? (talk.rs)
+const T_VOICE: usize = 7;
+/// the box gets the keyboard back after what you said was sent
+const T_VOICE_END: usize = 8;
 /// the goodbye finished: the window goes
 const WM_GONE: u32 = WM_APP + 7;
 /// a second launch asks the running one to open its island
@@ -356,6 +361,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_TIMER if wp.0 == T_LATER => { app.run_later(); app.changed(); }
             WM_TIMER if wp.0 == T_DAY => app.day_tick(),
             WM_TIMER if wp.0 == T_PC => app.pc_tick(),
+            WM_TIMER if wp.0 == T_VOICE => app.voice_tick(),
+            WM_TIMER if wp.0 == T_VOICE_END => app.voice_end(),
             pebble_shell::clipwatch::WM_CLIPBOARDUPDATE => { app.clip_changed(); app.changed(); }
             day::WM_DROP => { app.dropped(wp.0); app.changed(); }
             WM_TIMER if wp.0 == T_BLINK => {
@@ -383,7 +390,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                     app.island.open_page(pebble_island::day::PageId::Chat);
                     app.island.chat_focus();
                     app.take_keyboard();
-                    if wp.0 as i32 == hotkeys::VOICE { std::thread::sleep(std::time::Duration::from_millis(150)); app.chat_do(pebble_island::day::Do::ChatDictate); }
+                    if wp.0 as i32 == hotkeys::VOICE { app.chat_do(pebble_island::day::Do::ChatDictate); }
                     app.changed();
                 }
                 _ => {}
@@ -472,6 +479,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
             // the keyboard, while a field in the island has it (typing, emoji, IMEs), else Tab / Enter / Esc
             _ => {
+                if msg == WM_KEYDOWN { app.voice_key(wp.0 as u16, (lp.0 >> 16) as u8); }
                 let (gfx, scale) = (&app.gfx, app.scale);
                 match app.island.focused_field().map(|f| f.message(gfx, hwnd, msg, wp, lp, scale)) {
                     Some(Outcome::Submit(_)) => app.island.field_submit(),
@@ -710,6 +718,21 @@ fn main() -> Result<()> {
         }
     });
     updates::start(hwnd, WM_UPDATE, installed(), store.settings.general.updates, VERSION);
+    // only the installed copy: a build from the source tree would point your terminals at itself
+    if installed() {
+        let min = store.settings.terminals.min_seconds.clamp(1, 3600) as u32;
+        let _ = std::thread::Builder::new().name("terminals".into()).spawn(move || {
+            use pebble_agents::terminals as tm;
+            let (docs, exe) = (settings::documents(), std::env::current_exe().unwrap_or_default());
+            for sh in tm::shells(&docs) {
+                match tm::refresh(sh, &exe, min, &tm::profile_file(sh, &docs)) {
+                    Ok(true) => info!("terminals", "{sh:?}: written again for this copy"),
+                    Ok(false) => {}
+                    Err(e) => warn!("terminals", "{sh:?}: {e}"),
+                }
+            }
+        });
+    }
     store.watch(move || unsafe { let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_SETTINGS, WPARAM(0), LPARAM(0)); });
 
     let island = Island::new(store.settings.clone(), store.theme.clone(), w as f32 / scale);

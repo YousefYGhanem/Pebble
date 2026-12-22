@@ -270,6 +270,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             if !c.model.is_empty() && !list.iter().any(|(id, _)| *id == c.model) { opts.push(choice(c.model.clone(), true, set("chat.model", json!(c.model)))); }
             opts.extend(list.iter().map(|(id, name)| choice(if name == id { id.clone() } else { format!("{name} ({id})") }, *id == c.model, set("chat.model", json!(id)))));
             ui.select_row(&t("chat.model"), Some(&hint), "model", opts)?;
+            ui.switch_row(&t("chat.voiceSend"), Some(&t("chat.voiceSendHint")), c.voice_send, toggle("chat.voiceSend"))?;
             ui.switch_row(&t("chat.readAloud"), Some(&t("chat.readAloudHint")), c.read_aloud, toggle("chat.readAloud"))?;
             let engine = v.voice_engine.as_str();
             let hint = if c.voice != "natural" { t("chat.voiceWindowsHint") } else if engine == "downloading" { t("chat.voiceDownloading") }
@@ -472,6 +473,14 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             let ow = ui.button_size(&open)?;
             let f = ui.row(&t("report.github"), None, None, ow, 30.0)?;
             ui.button(f.x, f.y, &open, On::Local("report:open".into()), true, waiting)?;
+            ui.end()?;
+
+            ui.card()?;
+            let sure = ui.st.local.contains("removing");
+            let (label, on) = if sure { ("advanced.removeAllConfirm", On::Act(Act::RemoveEverywhere)) } else { ("advanced.remove", On::Local("removing".into())) };
+            let w = ui.button_size(&t(label))?;
+            let f = ui.row(&t("advanced.removeAll"), Some(&t("advanced.removeAllHint")), None, w, 30.0)?;
+            ui.button(f.x, f.y, &t(label), on, sure, false)?;
             ui.end()?;
 
             let y = ui.y + 6.0;

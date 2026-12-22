@@ -10,7 +10,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 const FREE_URL: &str = "https://text.pollinations.ai/openai";
-const FREE_BUSY: &str = "The free AI is busy right now. Try again in a few seconds, or pick your own Claude, ChatGPT or an API key in Settings → Pip's chat.";
+
+/// The free service said no: it is limited (one answer at a time, about one a minute per network) or down; with the way out.
+fn free_error(status: u16) -> AiError {
+    let what = if matches!(status, 402 | 429) { "The free AI gives about one answer a minute. Wait a minute and try again".to_string() }
+        else { format!("The free AI has a problem on its side right now ({status}). Try again later") };
+    AiError::Provider(format!("{what}, or pick your own Claude, ChatGPT or an API key in Settings → Pip's chat."))
+}
 const NO_WINDOW: u32 = 0x0800_0000;
 
 /// One question. `key` is the chosen provider's own (never another's); `stop` ends the answer early (not an error).
@@ -144,9 +150,7 @@ pub(crate) fn openai_compatible(a: &Ask, base: &str, vision: bool, on_text: &mut
     let auth = a.key.map(|k| format!("Bearer {k}"));
     let headers: Vec<(&str, &str)> = auth.as_deref().map(|v| ("authorization", v)).into_iter().collect();
     let res = post(&format!("{base}/chat/completions"), &headers, &openai_body(a, vision)?)?;
-    // the free service, busy or limited: say so plainly, with the way out
-    let s = res.status().as_u16();
-    if base == FREE_URL && (s == 402 || s == 429 || s >= 500) { return Err(AiError::Provider(FREE_BUSY.into())) }
+    if base == FREE_URL && !res.status().is_success() { return Err(free_error(res.status().as_u16())) }
     sse(res, a.stop, |e| { let t = openai_event(&e)?; if !t.is_empty() { on_text(&t) } Ok(()) })
 }
 
@@ -260,6 +264,12 @@ fn codex_cli(a: &Ask, on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    #[test]
+    fn the_free_ai_says_what_is_wrong() {
+        assert!([402, 429].iter().all(|s| super::free_error(*s).to_string().contains("one answer a minute")));
+        assert!(super::free_error(400).to_string().contains("on its side right now (400)"));
+    }
+
     #[test]
     fn an_error_or_a_block_inside_a_200_stream_is_an_error() {
         use serde_json::json;

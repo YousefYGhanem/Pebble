@@ -1159,6 +1159,11 @@ impl Island {
     /// Pip's box gets the keyboard (its page opened, or its shortcut).
     pub fn chat_focus(&mut self) { let t = self.field_text(&FieldId::Chat); self.set_box(&t); }
 
+    /// The words in Pip's box, and whether Windows may still change some (an IME, voice typing).
+    pub fn chat_words(&self) -> (String, bool) {
+        self.fields.get(&FieldId::Chat).map_or_else(Default::default, |f| (f.edit.text.clone(), !f.edit.composing.is_empty()))
+    }
+
     fn set_box(&mut self, s: &str) {
         let pal = crate::ui::Pal::new(&self.theme);
         let f = self.fields.entry(FieldId::Chat).or_insert_with(|| pebble_ui::field::Field::area(pal.font(1.0), "", 0.0, 0.0, 0.0, 0.0));

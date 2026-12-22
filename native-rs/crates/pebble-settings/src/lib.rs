@@ -129,6 +129,8 @@ pub enum Act {
     WelcomeDone,
     Gallery,
     ClearHistory,
+    /// Pebble's hooks out of every agent and shell, and kept off
+    RemoveEverywhere,
     Import,
     Restart,
     Quit,

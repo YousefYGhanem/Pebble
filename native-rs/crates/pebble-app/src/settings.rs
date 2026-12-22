@@ -202,6 +202,15 @@ impl App {
                     self.prefs.error = r.err();
                 }
             }
+            Act::RemoveEverywhere => {
+                let off: serde_json::Map<String, serde_json::Value> = ["claude", "codex", "gemini", "cursor", "opencode", "aider", "dsh"].iter().map(|a| (a.to_string(), json!({ "enabled": false }))).collect();
+                self.save(&json!({ "agents": off })); // each connected one lets go (Agents::apply)
+                let docs = documents();
+                let failed: Vec<String> = pebble_agents::terminals::shells(&docs).into_iter()
+                    .filter_map(|sh| pebble_agents::terminals::remove(&pebble_agents::terminals::profile_file(sh, &docs)).err()).collect();
+                if !failed.is_empty() { self.prefs.error = Some(failed.join("; ")); }
+                pebble_core::info!("settings", "removed from every agent and shell");
+            }
             Act::Connector(id) => {
                 let on = self.connectors.views().iter().any(|v| v.id == id && v.enabled);
                 self.connectors.set_enabled(&id, !on);

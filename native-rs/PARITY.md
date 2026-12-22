@@ -168,6 +168,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Background sessions (`claude agents --json`) listed, marked "background", with "Open in a terminal" | M1 | wip | built (M7 audit); not checked live yet — was: reply is copied and a notification explains; claude agents --json has no time limit yet |
 | Session model: steps (read, edit, run, search, web, task), files, diff, answer message, prompt, model, context | M1 | wip | reducer ported with its tests |
 | Terminals: lines added to Windows PowerShell, PowerShell 7 and Git Bash between `# >>> pebble >>>` markers | M1 | wip | opens in new terminals; Settings → Terminals adds and removes it; not checked live |
+| Terminals: a block written for another exe path or other settings is written again at start | after 0.5.5 | wip | `terminals::refresh` with its test; the installed copy only, so a build from the source tree leaves your profiles alone |
 | Commands that ran at least `terminals.minSeconds` (default 10) tell you when they end; red on failure | M1 | wip | built with the terminal block above; not checked live |
 | VS Code / Cursor extension link shows the exact terminal tab | M1 | done | M7: Jump to terminal opens the extension's link when the agent runs in VS Code, Insiders or Cursor with the extension installed; the extension finds Pebble Native too (its token, port and header) for long-command notices; not checked in VS Code |
 | Jump to terminal brings the agent's window forward | M1 | done | |
@@ -381,7 +382,8 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Look: suggestion chip per app (page, code, error, text, sheet, any) | M3 | done | checked live: Notepad → "Make this text clearer" |
 | Look: screenshots in `chat` folder, deleted with Clear | M3 | done | checked live: Clear deleted the screenshot |
 | Look: failure notification "Pip could not look" | M3 | wip | |
-| Voice: Ctrl+Alt+Space or the mic starts Windows voice typing in the box | M3 | wip | `voiceShortcut` |
+| Voice: Ctrl+Alt+Space or the mic starts Windows voice typing in the box | M3 | wip | `voiceShortcut`; the mic takes the keyboard to the box first (checked live with another app in front) |
+| Voice: what you said is sent after 2 s without new words; typing or editing by hand turns that off | after 0.5.5 | wip | `chat.voiceSend`, `voice.rs` with its tests; checked live with typed-in words; not tried with a real voice |
 | Read aloud: speaker on each answer; stop reading | M3 | wip | checked live with a Windows voice; stop not yet |
 | Read answers aloud automatically | M3 | wip | `chat.readAloud` |
 | Voices: Windows voices, each answer read in its own language | M3 | wip | Windows voice checked live (English) |
@@ -393,7 +395,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Instant: unit conversion (length, mass, volume, data, time, speed, temperature) | M3 | wip | "how many miles is 5 km" |
 | Instant: currency conversion with today's rates (Frankfurter), money words and signs | M3 | wip | rates fetched live from Frankfurter (`live_rates`, run by hand) |
 | Instant: time in another city ("what time is it in Tokyo", "9am tokyo in hebron") | M3 | wip | Windows time zones; about 115 cities and zones (Tokyo checked against Windows) |
-| Instant: translate ("translate good morning to French") via the chat provider | M3 | wip | `quick.translateTo`, `auto` for Arabic and English into each other |
+| Instant: translate ("translate good morning to French") via the chat provider | M3 | wip | `quick.translateTo`, `auto` for Arabic and English into each other; a refused one is asked again only by Enter |
 | Instant: timers from words ("set a timer for 10 minutes for tea", "remind me in 5 min", `timer 10m pasta`) | M3 | wip | 1 s to 7 days |
 | Instant: `timers` lists and stops timers | M3 | wip | |
 | Instant: colours (`#53e4ff`, `rgb(...)`, `hsl(...)`) shown in the other two forms | M3 | wip | |
@@ -567,6 +569,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Connectors tab: list with On or Off, fields, Find values, Copy webhook address, Edit connectors.json | M5 | done | connectors themselves M4; shots checked; live check pending |
 | Advanced: Test mode scene picker and "Off (real sessions)" | M5 | done | M7 |
 | Advanced: port for agents (47911) with restart note | M5 | done | `server.port` 1024–65535; shots checked; live check pending |
+| Advanced: Remove Pebble from all agents and shells (a second click confirms) | after 0.5.5 | wip | built; the button not pressed on this PC (it would take the hooks out) |
 | Advanced: Edit settings.json, Open log, Clear history, Restart, Quit | M5 | done | shots checked; live check pending |
 | Advanced: Report a problem (kind, description, diagnostics and recent log with the user folder hidden, GitHub problem form; tray item opens it) | M6 | wip | built; not checked live yet (added after 0.5.3; see ROADMAP "Changes to Pebble after 0.5.3") |
 | Crashes: a crashed window reloads by itself; crashes and a run that didn't end through Quit go in the log | M6 | wip | built; not checked live yet (added after 0.5.3) |

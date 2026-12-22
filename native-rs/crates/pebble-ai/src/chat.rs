@@ -182,7 +182,7 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    fn settings(provider: &str) -> settings::Chat { settings::Chat { provider: provider.into(), model: String::new(), read_aloud: false, voice: "windows".into() } }
+    fn settings(provider: &str) -> settings::Chat { settings::Chat { provider: provider.into(), model: String::new(), voice_send: true, read_aloud: false, voice: "windows".into() } }
 
     fn roles(c: &Chat, s: &settings::Chat) -> Vec<(Role, String)> { c.state(s).messages.into_iter().map(|m| (m.role, m.text)).collect() }
 
