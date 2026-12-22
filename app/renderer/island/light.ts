@@ -82,18 +82,18 @@ export function drawLight(ctx: CanvasRenderingContext2D, b: Box, light: Light, o
  * Someone works: a light runs round the edge (lap: 0–1), a bright head with a tail that fades out. Strokes that end
  * near the head and start further and further back add up to an even fade.
  */
-export function drawLap(ctx: CanvasRenderingContext2D, b: Box, light: Light, notch: boolean, lap: number, strength: number) {
-  const length = islandLength(b, notch), head = lap * length, tail = Math.min(length * 0.34, 420), n = 20
+export function drawLap(ctx: CanvasRenderingContext2D, box: Box, light: Light, notch: boolean, lap: number, strength: number) {
+  // just inside the outline: clipping every stroke to it instead costs several times as much
+  const b = { x: box.x + 1, y: box.y + 1, w: box.w - 2, h: box.h - 2, r: Math.max(0, box.r - 1) }
+  const length = islandLength(b, notch), head = lap * length, tail = Math.min(length * 0.34, 420), n = 12
   ctx.save()
+  ctx.lineWidth = 2
   islandPath(ctx, b, notch)
-  ctx.clip()
-  ctx.lineWidth = 4 // half of it is outside, clipped away
-  ctx.strokeStyle = `rgba(${rgbText(light)}, ${0.13 * strength})`
+  ctx.strokeStyle = `rgba(${rgbText(light)}, ${0.2 * strength})`
   for (let i = 1; i <= n; i++) {
     const part = tail * (i / n) ** 1.5
     ctx.setLineDash([part, length - part])
     ctx.lineDashOffset = part - head + 16 * (1 - i / n) // not all quite at the head: a soft front
-    islandPath(ctx, b, notch)
     ctx.stroke()
   }
   ctx.restore()
