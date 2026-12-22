@@ -548,12 +548,12 @@ fn shots(dir: &std::path::Path) -> Result<()> {
             surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
         // Pip's page: empty, a conversation (Markdown, a window seen, reading aloud), an instant answer, no key
-        use pebble_island::chat::{Chat, Instant as Quick, Message};
+        use pebble_island::chat::{Chat, Did, Instant as Quick, Message};
         let talk = Chat {
             name: "Pip".into(), provider: "Free AI".into(), ready: true, speaking: Some(2),
             look: Some(("main.rs - pebble - Visual Studio Code".into(), "Code.exe".into())),
             messages: vec![
-                Message { id: 1, user: true, text: "Why does this test fail?".into(), look: Some("main.rs - pebble - Visual Studio Code".into()) },
+                Message { id: 1, user: true, text: "Why does this test fail?".into(), look: Some("main.rs - pebble - Visual Studio Code".into()), acts: vec![] },
                 Message { id: 2, user: false, text: "## The cause
 The test expects **3 rounds**, but `ROUNDS` is 4:
 1. the counter starts at *zero*
@@ -562,13 +562,19 @@ The test expects **3 rounds**, but `ROUNDS` is 4:
 ```
 assert_eq!(round, ROUNDS - 1);
 ```
-Change the test, not the timer.".into(), look: None },
+Change the test, not the timer.".into(), look: None, acts: vec![] },
             ],
             ..Default::default()
         };
         let chats = [
             ("chat", Chat { messages: vec![], look: None, ..talk.clone() }),
             ("chat-talk", talk.clone()),
+            ("chat-acts", Chat { look: None, speaking: None, messages: vec![
+                Message { id: 1, user: true, text: "Pasta timer for 10 minutes, remind me to call Sam at six, and stop the tea timer".into(), look: None, acts: vec![] },
+                Message { id: 2, user: false, text: "The timer runs and the reminder is set.".into(), look: None, acts: vec![
+                    Did { id: 1, text: "Timer: pasta, 10:00".into(), done: true, undo: true, ..Did::default() },
+                    Did { id: 2, text: "Reminder: Call Sam, 18:00".into(), note: "undone".into(), ..Did::default() },
+                    Did { id: 3, text: "Stop the timer: tea".into(), waiting: true, ..Did::default() }] }], busy: true, ..talk.clone() }),
             ("chat-instant", Chat { messages: vec![], look: None, instant: Some(Quick::Answer { text: "12".into(), sub: "15% of 80".into(), swatch: None, copied: false }), set_box: Some((1, "15% of 80".into())), ..talk.clone() }),
             ("chat-word", Chat { look: Some(("Essay.docx - Word".into(), "WINWORD.EXE".into())), word: Some(pebble_island::chat::Word { doc: "Essay.docx".into(), fixes: vec![
                 pebble_island::chat::WordFix { find: "Teh cat".into(), replace: "The cat".into(), why: "spelling".into(), on: true },

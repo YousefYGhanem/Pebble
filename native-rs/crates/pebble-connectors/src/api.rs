@@ -196,13 +196,7 @@ pub(crate) fn lines(v: impl IntoIterator<Item = String>) -> Vec<Item> { v.into_i
 
 // ---------- local time (calendar and countdown dates are this PC's wall time) ----------
 
-/// UTC ms of a local wall time.
-pub(crate) fn local_to_utc(y: i64, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> i64 {
-    use pebble_core::time::{days_from_civil, utc_offset_minutes};
-    let wall = (days_from_civil(y, mo, d) * 86_400 + i64::from(h * 3600 + mi * 60 + s)) * 1000;
-    let guess = wall - i64::from(utc_offset_minutes(wall)) * 60_000;
-    wall - i64::from(utc_offset_minutes(guess)) * 60_000
-}
+pub(crate) use pebble_core::time::local_to_utc;
 
 /// (local day number since 1970, ms into that local day)
 pub(crate) fn local_day(ms: i64) -> (i64, i64) {

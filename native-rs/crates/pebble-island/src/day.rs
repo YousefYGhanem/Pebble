@@ -226,6 +226,8 @@ pub enum Do {
     /// list the windows to look at; look at one (0: none, cancel)
     ChatWindows, ChatLook(isize),
     ChatDictate, ChatSignIn,
+    /// your answer to what Pip asks to do; take back something he did
+    ChatAnswer(u64, bool), ChatUndo(u64),
     /// read an answer aloud, or stop reading it
     ChatSay(u64),
     /// put words in the box (a starter, a suggestion); the island does it itself

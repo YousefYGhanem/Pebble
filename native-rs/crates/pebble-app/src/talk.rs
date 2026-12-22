@@ -3,6 +3,7 @@
 // Workers post `Ev` back through the agents' channel; `push_chat` turns it all into the island's `Chat`.
 use crate::App;
 use crate::agents::{Msg, post};
+use pebble_ai::actions::{Act, Did, Done, State};
 use pebble_ai::chat::Chat as Ai;
 use pebble_ai::voices::{EngineState, Voices};
 use pebble_ai::{Look, Role};
@@ -33,6 +34,8 @@ pub enum Ev {
     Translated(String, Result<String, String>),
     /// Fix in Word moved on
     Word(WordEv),
+    /// Pip wants to do something (or, false, asks whether he could): the AI's thread waits for the answer
+    Act(Act, bool, std::sync::mpsc::Sender<Result<Done, String>>),
 }
 
 pub enum WordEv { Read(String), Fixes(Vec<pebble_ai::word::Fix>), Applied { applied: usize, picked: usize }, Failed(String) }
@@ -81,6 +84,18 @@ impl Talk {
     }
 }
 
+/// What Pip did in the island's words ("Timer: pasta, 10:00").
+fn did(d: &Did) -> pebble_island::chat::Did {
+    let l = &d.label;
+    let name = if l.name.is_empty() { t("i.timer.name", &[]) } else { l.name.clone() };
+    let time = l.at.map_or_else(|| pebble_island::chat::clock(l.seconds), |at| crate::day::when(at, pebble_core::time::now_ms()));
+    pebble_island::chat::Did {
+        id: d.id, text: t(&format!("i.act.{}", l.key), &[("name", &name), ("n", &l.n.to_string()), ("time", &time)]),
+        waiting: d.state == State::Waiting, done: d.state == State::Done, undo: d.undo,
+        note: if matches!(d.state, State::Waiting | State::Done) { String::new() } else { t(&format!("i.act.state.{}", d.state.key()), &[]) },
+    }
+}
+
 /// Answers read aloud: no code, no Markdown marks, at most 5000 characters.
 pub fn speakable(text: &str) -> String {
     let mut out = String::new();
@@ -102,7 +117,7 @@ impl App {
             name: s.pip.name.clone(),
             provider: pebble_ai::provider(&s.chat.provider).name.to_string(),
             ready: st.ready,
-            messages: st.messages.iter().map(|m| Message { id: m.at as u64, user: m.role == Role::User, text: m.text.clone(), look: m.look.as_ref().map(|l| l.title.clone()) }).collect(),
+            messages: st.messages.iter().map(|m| Message { id: m.at as u64, user: m.role == Role::User, text: m.text.clone(), look: m.look.as_ref().map(|l| l.title.clone()), acts: m.actions.iter().map(did).collect() }).collect(),
             busy: st.busy,
             error: st.error,
             sign_in: st.sign_in,
@@ -129,7 +144,12 @@ impl App {
         if text.eq_ignore_ascii_case("/login") || text.eq_ignore_ascii_case("/log in") { self.chat_do(Do::ChatSignIn); return }
         let (ai, s, name) = (self.talk.ai.clone(), self.store.settings.chat.clone(), self.store.settings.pip.name.clone());
         let _ = std::thread::Builder::new().name("chat".into()).spawn(move || {
-            let answer = ai.send(&s, &name, &text, &|| post(Msg::Talk(Ev::Changed)));
+            let world = |a: &Act, go: bool| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                post(Msg::Talk(Ev::Act(a.clone(), go, tx)));
+                rx.recv().unwrap_or_else(|_| Err("Pebble is closing".into()))
+            };
+            let answer = ai.send(&s, &name, &text, &|| post(Msg::Talk(Ev::Changed)), &world);
             post(Msg::Talk(Ev::Changed));
             if let Some(a) = answer { post(Msg::Talk(Ev::Answered(a))); }
         });
@@ -143,6 +163,8 @@ impl App {
             Do::ChatEnter(text) => if !self.instant_enter(&text) { self.chat_send(&text) },
             Do::ChatAsk(text) => self.chat_send(&text),
             Do::ChatStop => self.talk.ai.stop(),
+            Do::ChatAnswer(id, yes) => self.talk.ai.answer(id, yes),
+            Do::ChatUndo(id) => self.pip_undo(id),
             Do::ChatClear => { self.talk.ai.clear(); self.stop_reading(); }
             Do::ChatWindows => {
                 let me = std::process::id();
@@ -295,6 +317,7 @@ impl App {
     pub fn talk_msg(&mut self, ev: Ev) {
         match ev {
             Ev::Changed => {}
+            Ev::Act(a, go, reply) => return self.pip_act(&a, go, reply),
             Ev::Answered(text) => if self.store.settings.chat.read_aloud {
                 let id = self.talk.ai.state(&self.store.settings.chat).messages.last().map_or(0, |m| m.at as u64);
                 self.say(id, &text);

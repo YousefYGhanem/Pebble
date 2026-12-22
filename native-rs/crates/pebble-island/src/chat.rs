@@ -14,7 +14,19 @@ use pebble_ui::layout::Frame;
 use windows::core::Result;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Message { pub id: u64, pub user: bool, pub text: String, pub look: Option<String> }
+pub struct Message { pub id: u64, pub user: bool, pub text: String, pub look: Option<String>, pub acts: Vec<Did> }
+
+/// Something Pip did, or asks to do, under his answer, in words ("Timer: pasta, 10:00").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Did {
+    pub id: u64,
+    pub text: String,
+    pub waiting: bool,
+    pub done: bool,
+    pub undo: bool,
+    /// what became of it when it is not done ("undone", "not done")
+    pub note: String,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Window { pub hwnd: isize, pub title: String, pub process: String }
@@ -55,6 +67,11 @@ pub struct Chat {
     pub set_box: Option<(u64, String)>,
     /// Fix in Word: the fixes for the document Pip sees
     pub word: Option<Word>,
+}
+
+impl Chat {
+    /// Pip asks before he does something: the island stays open for it.
+    pub fn waiting(&self) -> bool { self.messages.last().is_some_and(|m| m.acts.iter().any(|d| d.waiting)) }
 }
 
 /// Fix in Word, as in ChatPage.svelte: reading, the fixes (each ticked or not), what went in, or what went wrong.
@@ -173,11 +190,11 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
     } else {
         let clip = ui.c.gfx.rrect(log.x - 2.0, log.y, log.w + 4.0, log.h, 0.0, 0.0)?;
         // an answer that hasn't begun shows as the thinking dots, not an empty bubble
-        let shown: Vec<&Message> = chat.messages.iter().filter(|m| m.user || !m.text.is_empty()).collect();
+        let shown: Vec<&Message> = chat.messages.iter().filter(|m| m.user || !m.text.is_empty() || !m.acts.is_empty()).collect();
         let mut bubbles = Vec::with_capacity(shown.len());
         let mut total = 0.0;
         for m in &shown { let b = bubble(ui, m, w)?; total += b.h + 8.0; bubbles.push(b); }
-        let thinking = chat.busy && chat.messages.last().is_none_or(|m| m.user || m.text.is_empty());
+        let thinking = chat.busy && !chat.waiting() && chat.messages.last().is_none_or(|m| m.user || m.text.is_empty());
         if thinking { total += 34.0; }
         cx.views.chat_scroll_max = (total - LOG_H).max(0.0);
         cx.views.chat_scroll = cx.views.chat_scroll.min(cx.views.chat_scroll_max);
@@ -273,7 +290,7 @@ fn starters(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<()> {
 }
 
 /// A message laid out: its size, the window it came with, and its words (Pip's as Markdown).
-struct Bubble { w: f32, h: f32, look: Option<pebble_ui::gfx::Text>, body: Body }
+struct Bubble { w: f32, h: f32, look: Option<pebble_ui::gfx::Text>, body: Body, body_h: f32, acts: Vec<pebble_ui::gfx::Text> }
 enum Body { Words(pebble_ui::gfx::Text), Md(md::Laid) }
 
 const MD_FONT: f32 = 0.93;
@@ -291,11 +308,54 @@ fn bubble(ui: &Ui, m: &Message, w: f32) -> Result<Bubble> {
         (Body::Words(tt), w, h)
     } else {
         let l = md::lay(ui.c.gfx, &pal.font(MD_FONT), &m.text, inner)?;
-        let (w, h) = (l.w, l.h.max(16.0));
+        let (w, h) = (l.w, if m.text.is_empty() { 0.0 } else { l.h.max(16.0) });
         (Body::Md(l), w, h)
     };
     let lw = look.as_ref().map_or(0.0, |t| t.width + 16.0);
-    Ok(Bubble { w: (bw.max(lw) + pad).min(max).max(44.0), h: 16.0 + top + bh, look, body })
+    let font = pal.font(ACT_FONT);
+    let side = |d: &Did| -> Result<f32> { Ok(if d.waiting { 0.0 } else { 20.0 + if d.undo { ui.layout(&t("i.act.undo", &[]), &pal.font(0.93), 120.0)?.width + 22.0 } else if d.note.is_empty() { 0.0 } else { ui.layout(&d.note, &font, 120.0)?.width + 8.0 } }) };
+    let (mut acts, mut aw, mut ah) = (Vec::with_capacity(m.acts.len()), 0.0f32, 0.0);
+    for d in &m.acts {
+        let s = side(d)?;
+        // a question shows whole; what was done stays on one line
+        let l = ui.layout(&d.text, &if d.waiting { font.clone().wrapped() } else { font.clone() }, inner - 24.0 - s)?;
+        aw = aw.max(l.width + 24.0 + s).max(if d.waiting { ASK_W } else { 0.0 });
+        ah += act_h(d, &l) + 6.0;
+        acts.push(l);
+    }
+    if bh == 0.0 && ah > 0.0 { ah -= 6.0; }
+    Ok(Bubble { w: (bw.max(lw).max(aw) + pad).min(max).max(44.0), h: 16.0 + top + bh + ah, look, body, body_h: bh, acts })
+}
+
+const ACT_FONT: f32 = 0.86;
+/// room for "Do it" and "Not now" side by side
+const ASK_W: f32 = 190.0;
+
+/// A thing Pip did is one line; one he asks for has its two buttons under it.
+fn act_h(d: &Did, text: &pebble_ui::gfx::Text) -> f32 { if d.waiting { text.height + 54.0 } else { 28.0 } }
+
+/// What Pip did, or asks to do, on its own plate in his answer.
+fn act(ui: &mut Ui, d: &Did, text: &pebble_ui::gfx::Text, x: f32, y: f32, w: f32, log: Frame) -> Result<()> {
+    let pal = ui.pal;
+    let h = act_h(d, text);
+    ui.rect(x, y, w, h, 12.0, if d.waiting { pal.s2 } else { pal.s1 })?;
+    // a button half out of the page's view takes no clicks
+    let whole = |by: f32, bh: f32| by >= log.y && by + bh <= log.y + log.h;
+    if d.waiting {
+        ui.c.text(text, x + 12.0, y + 9.0, pal.text);
+        let by = y + text.height + 16.0;
+        if whole(by, 30.0) {
+            let bw = ui.button(&t("i.act.yes", &[]), None, x + 10.0, by, 0.0, Style::Likely, Action::Do(Do::ChatAnswer(d.id, true)))?;
+            ui.button(&t("i.act.no", &[]), None, x + 18.0 + bw, by + 3.0, 0.0, Style::Ghost, Action::Do(Do::ChatAnswer(d.id, false)))?;
+        }
+        return Ok(())
+    }
+    icons::draw(ui.c, if d.done { "check" } else { "close" }, x + 12.0, y + 8.0, 12.0, if d.done { pal.done } else { pal.muted })?;
+    ui.c.text(text, x + 32.0, y + (h - text.height) / 2.0, if d.done { pal.text } else { pal.muted });
+    let ex = x + 32.0 + text.width;
+    if d.undo { if whole(y + 2.0, 24.0) { ui.button(&t("i.act.undo", &[]), None, ex + 4.0, y + 2.0, 0.0, Style::Ghost, Action::Do(Do::ChatUndo(d.id)))?; } }
+    else if !d.note.is_empty() { ui.text(&d.note, &pal.font(ACT_FONT), ex + 8.0, y + (h - text.height) / 2.0, 120.0, pal.muted)?; }
+    Ok(())
 }
 
 fn draw_bubble(ui: &mut Ui, chat: &Chat, m: &Message, b: &Bubble, x: f32, y: f32, w: f32, log: Frame) -> Result<()> {
@@ -325,6 +385,11 @@ fn draw_bubble(ui: &mut Ui, chat: &Chat, m: &Message, b: &Bubble, x: f32, y: f32
     match &b.body {
         Body::Words(tt) => ui.c.text(tt, bx + 12.0, ty, fg),
         Body::Md(l) => md::draw(ui.c, l, bx + 12.0, ty, fg, pal.bg.alpha(0.5))?,
+    }
+    let mut ay = ty + b.body_h + if b.body_h > 0.0 { 6.0 } else { 0.0 };
+    for (d, text) in m.acts.iter().zip(&b.acts) {
+        act(ui, d, text, bx + 12.0, ay, b.w - 24.0, log)?;
+        ay += act_h(d, text) + 6.0;
     }
     let streaming = chat.busy && chat.messages.last().is_some_and(|l| l.id == m.id);
     if !m.user && !streaming && !m.text.is_empty() {

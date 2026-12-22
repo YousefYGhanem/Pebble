@@ -99,7 +99,7 @@ pub fn encode(s: &str) -> String {
 }
 
 pub fn respond(w: &mut impl Write, status: u16, content_type: Option<&str>, body: &str) -> io::Result<()> {
-    let reason = match status { 200 => "OK", 400 => "Bad Request", 403 => "Forbidden", _ => "Not Found" };
+    let reason = match status { 200 => "OK", 202 => "Accepted", 400 => "Bad Request", 403 => "Forbidden", 405 => "Method Not Allowed", _ => "Not Found" };
     let ctype = content_type.map(|t| format!("Content-Type: {t}\r\n")).unwrap_or_default();
     write!(w, "HTTP/1.1 {status} {reason}\r\n{ctype}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())?;
     w.flush()

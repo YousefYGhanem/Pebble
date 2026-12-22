@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 pub mod cli;
-mod http;
+pub mod http;
 #[cfg(test)]
 mod tests;
 
@@ -152,7 +152,7 @@ fn find_line(file: &str, text: &str) -> u32 {
 }
 
 /// Constant-time comparison, so the token cannot be guessed a byte at a time.
-fn same(a: &[u8], b: &[u8]) -> bool { a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0 }
+pub fn same(a: &[u8], b: &[u8]) -> bool { a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0 }
 
 fn cut(s: &str, n: usize) -> String { s.chars().take(n).collect() }
 
@@ -412,10 +412,10 @@ fn window_info(d: &Json) -> WindowInfo {
     }
 }
 
-fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
+pub fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
 
 /// N bytes from the system's CSPRNG.
-fn random<const N: usize>() -> [u8; N] {
+pub fn random<const N: usize>() -> [u8; N] {
     use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
     let mut b = [0u8; N];
     // cannot fail with the system RNG and a valid buffer; a predictable token would be worse than stopping

@@ -4,10 +4,12 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+pub mod actions;
 pub mod chat;
 pub mod keys;
 pub mod models;
 pub mod providers;
+mod tool_server;
 pub mod voices;
 pub mod word;
 
@@ -45,10 +47,13 @@ pub struct Message {
     pub at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub look: Option<Look>,
+    /// what Pip did, or asks to do, under this answer
+    #[serde(skip)]
+    pub actions: Vec<actions::Did>,
 }
 
 impl Message {
-    pub fn user(text: &str) -> Message { Message { role: Role::User, text: text.into(), at: pebble_core::time::now_ms(), look: None } }
+    pub fn user(text: &str) -> Message { Message { role: Role::User, text: text.into(), at: pebble_core::time::now_ms(), look: None, actions: vec![] } }
 }
 
 /// What went wrong, as the island shows it. `SignIn`: the claude or codex command is not signed in (the island offers
@@ -81,10 +86,11 @@ impl fmt::Display for AiError {
 }
 impl std::error::Error for AiError {}
 
-/// Pip's instructions.
-pub fn system(name: &str) -> String {
+/// Pip's instructions, with the time it is.
+pub fn system(name: &str, now: i64) -> String {
+    let day = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][pebble_core::time::local(now).2 as usize % 7];
     format!("You are {name}, a small friendly helper who lives in Pebble, an island at the top of the user's Windows screen. \
-             Answer briefly and plainly. Use Markdown only when it helps (lists, code).")
+             Answer briefly and plainly. Use Markdown only when it helps (lists, code). It is {day} {}, the user's local time.", actions::local_time(now))
 }
 
 /// A message as text: a window you showed comes first, with what OCR read on it (models that cannot see images get only this).
@@ -117,7 +123,7 @@ fn js_slice(s: &str, n: usize) -> &str {
 mod tests {
     use super::*;
 
-    fn msg(role: Role, text: &str) -> Message { Message { role, text: text.into(), at: 0, look: None } }
+    fn msg(role: Role, text: &str) -> Message { Message { role, text: text.into(), at: 0, look: None, actions: vec![] } }
 
     #[test]
     fn the_clis_get_the_conversation_written_out() {

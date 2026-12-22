@@ -1,6 +1,7 @@
 //! Asking each provider for one answer, streamed (app/main/ai/providers.ts). The APIs speak server-sent events; the
 //! claude and codex commands run in an empty folder (they get no project to look at) with the prompt on stdin.
-use crate::{AiError, Message, Role, text_of, transcript};
+use crate::tool_server::Server;
+use crate::{AiError, Message, Role, actions, text_of, transcript};
 use base64::Engine;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -19,6 +20,12 @@ fn free_error(status: u16) -> AiError {
 }
 const NO_WINDOW: u32 = 0x0800_0000;
 
+/// So many times may the AI act before it has to answer.
+pub const MAX_ROUNDS: usize = 8;
+
+/// Does one of Pip's tools (its name, its input, whether nobody waits for it any more) and says how it went.
+pub type UseFn<'a> = dyn Fn(&str, &Value, &(dyn Fn() -> bool + Sync)) -> Result<String, String> + Sync + 'a;
+
 /// One question. `key` is the chosen provider's own (never another's); `stop` ends the answer early (not an error).
 pub struct Ask<'a> {
     pub provider: &'a str,
@@ -29,6 +36,8 @@ pub struct Ask<'a> {
     /// the chat folder: the CLIs run in it, and Look's screenshots are in it
     pub sandbox: &'a Path,
     pub stop: &'a AtomicBool,
+    /// what Pip can do (actions.rs), where the provider can
+    pub act: Option<&'a UseFn<'a>>,
 }
 
 /// Streams one answer into `on_text`; returns when it is complete or stopped. Blocking: call it from a worker.
@@ -131,19 +140,77 @@ fn sse(mut res: Response, stop: &AtomicBool, mut on: impl FnMut(Value) -> Result
 }
 
 pub(crate) fn anthropic(a: &Ask, base: &str, limits: (u64, bool), on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
-    let res = post(&format!("{base}/v1/messages"), &[("x-api-key", a.key.unwrap_or("")), ("anthropic-version", "2023-06-01")], &anthropic_body(a, limits)?)?;
-    let mut refused = false;
-    sse(res, a.stop, |e| {
+    let mut body = anthropic_body(a, limits)?;
+    if a.act.is_some() { body["tools"] = actions::tools("input_schema"); }
+    let mut said = false;
+    for round in 0.. {
+        if round == MAX_ROUNDS && a.act.is_some() { body["tool_choice"] = json!({ "type": "none" }); }
+        let res = post(&format!("{base}/v1/messages"), &[("x-api-key", a.key.unwrap_or("")), ("anthropic-version", "2023-06-01")], &body)?;
+        let (mut blocks, mut first) = (Blocks::default(), true);
+        sse(res, a.stop, |e| {
+            if e["type"] == "error" { return Err(AiError::Provider(e["error"]["message"].as_str().unwrap_or("Anthropic failed").into())) }
+            if e["type"] == "content_block_delta" && let Some(t) = e["delta"]["text"].as_str() {
+                if first && said { on_text("\n\n"); }
+                (first, said) = (false, true);
+                on_text(t);
+            }
+            blocks.event(&e);
+            Ok(())
+        })?;
+        if a.stop.load(Ordering::Relaxed) { return Ok(()) }
+        if blocks.stop_reason == "refusal" { return Err(AiError::Provider("Claude declined to answer this one.".into())) }
+        let Some(act) = a.act.filter(|_| blocks.stop_reason == "tool_use" && round < MAX_ROUNDS) else { return Ok(()) };
+        // one after the other: a card may wait for you, and Stop ends the rest
+        let mut results = vec![];
+        for (b, input) in blocks.uses() {
+            let r = match input { Ok(input) => act(b["name"].as_str().unwrap_or(""), &input, &|| false), Err(e) => Err(e) };
+            if a.stop.load(Ordering::Relaxed) { return Ok(()) }
+            results.push(json!({ "type": "tool_result", "tool_use_id": b["id"], "is_error": r.is_err(), "content": r.unwrap_or_else(|e| e) }));
+        }
+        let messages = body["messages"].as_array_mut().expect("anthropic_body made it");
+        messages.push(json!({ "role": "assistant", "content": blocks.list })); // its thinking goes back unchanged
+        messages.push(json!({ "role": "user", "content": results }));
+    }
+    Ok(())
+}
+
+/// Claude's answer put together from its stream: the blocks go back as they came when it wants a tool.
+#[derive(Default)]
+struct Blocks { list: Vec<Value>, /** a tool's input arrives as pieces of JSON text */ input: Vec<String>, stop_reason: String }
+
+impl Blocks {
+    fn event(&mut self, e: &Value) {
+        let i = e["index"].as_u64().unwrap_or(0) as usize;
         match e["type"].as_str() {
-            Some("content_block_delta") => if let Some(t) = e["delta"]["text"].as_str() { on_text(t) },
-            Some("message_delta") => refused |= e["delta"]["stop_reason"] == "refusal",
-            Some("error") => return Err(AiError::Provider(e["error"]["message"].as_str().unwrap_or("Anthropic failed").into())),
+            Some("content_block_start") => { self.list.push(e["content_block"].clone()); self.input.push(String::new()); }
+            Some("content_block_delta") => {
+                let Some(b) = self.list.get_mut(i) else { return };
+                let d = &e["delta"];
+                let mut add = |k: &str| if let Some(s) = d[k].as_str() { b[k] = json!(format!("{}{s}", b[k].as_str().unwrap_or(""))) };
+                match d["type"].as_str() {
+                    Some("text_delta") => add("text"),
+                    Some("thinking_delta") => add("thinking"),
+                    Some("signature_delta") => add("signature"),
+                    Some("input_json_delta") => self.input[i] += d["partial_json"].as_str().unwrap_or(""),
+                    _ => {}
+                }
+            }
+            Some("content_block_stop") => if let (Some(b), Some(s)) = (self.list.get_mut(i), self.input.get(i)) && !s.is_empty() {
+                // input that is not JSON is told to the AI (uses), not run
+                if let Ok(v) = serde_json::from_str(s) { b["input"] = v; }
+            },
+            Some("message_delta") => if let Some(r) = e["delta"]["stop_reason"].as_str() { self.stop_reason = r.into() },
             _ => {}
         }
-        Ok(())
-    })?;
-    if refused { return Err(AiError::Provider("Claude declined to answer this one.".into())) }
-    Ok(())
+    }
+
+    /// The tools it wants, each with its input or what is wrong with it.
+    fn uses(&self) -> Vec<(&Value, Result<Value, String>)> {
+        self.list.iter().zip(&self.input).filter(|(b, _)| b["type"] == "tool_use").map(|(b, s)| {
+            let input = if s.is_empty() || serde_json::from_str::<Value>(s).is_ok() { Ok(b["input"].clone()) } else { Err("Not done: the input was not valid JSON".to_string()) };
+            (b, input)
+        }).collect()
+    }
 }
 
 pub(crate) fn openai_compatible(a: &Ask, base: &str, vision: bool, on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
@@ -233,18 +300,36 @@ fn claude_cli(a: &Ask, on_text: &mut dyn FnMut(&str)) -> Result<(), AiError> {
     let settings = a.sandbox.join("pebble-chat-settings.json");
     std::fs::write(&settings, json!({ "disableAllHooks": true, "permissions": { "deny": ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"] } }).to_string())
         .map_err(|e| AiError::Provider(e.to_string()))?;
-    let mut cmd = format!("claude -p --output-format stream-json --verbose --include-partial-messages --strict-mcp-config --settings \"{}\"", settings.display());
+    let mut cmd = format!("claude -p --output-format stream-json --verbose --include-partial-messages --strict-mcp-config --settings \"{}\" --tools Read", settings.display()); // Read: for the picture of a window you show
     if !a.model.is_empty() { cmd += &format!(" --model {}", safe_model(a.model)?) }
+    let no = |e: std::io::Error| AiError::Provider(e.to_string());
+    let server = a.act.map(Server::new).transpose().map_err(no)?;
+    let config = a.sandbox.join(format!("tools-{}.json", pebble_hub::hex(&pebble_hub::random::<8>())));
+    if let Some(s) = &server {
+        // timeout: a card may wait for you longer than the minute Claude Code gives a tool by itself
+        let timeout = actions::CARD.as_millis() as u64 + 60_000;
+        std::fs::write(&config, json!({ "mcpServers": { "pebble": { "type": "http", "url": s.url, "headers": { "Authorization": format!("Bearer {}", s.key) }, "timeout": timeout } } }).to_string()).map_err(no)?;
+        cmd += &format!(" --mcp-config \"{}\" --allowedTools mcp__pebble", config.display());
+    }
     let (mut streamed, mut failed) = (false, None);
-    let ran = run(a, &cmd, " A screenshot of it is the file {file} in the current folder: look at it.", |l| {
+    let line = |l: &str| {
         let Ok(e) = serde_json::from_str::<Value>(l) else { return };
-        if e["type"] == "stream_event" && e["event"]["type"] == "content_block_delta" && e["event"]["delta"]["type"] == "text_delta" {
+        if e["type"] == "stream_event" && e["event"]["type"] == "content_block_start" && e["event"]["content_block"]["type"] == "text" && streamed {
+            on_text("\n\n") // more words after it did something
+        } else if e["type"] == "stream_event" && e["event"]["type"] == "content_block_delta" && e["event"]["delta"]["type"] == "text_delta" {
             if let Some(t) = e["event"]["delta"]["text"].as_str() { streamed = true; on_text(t) }
         } else if e["type"] == "result" && e["is_error"] == true {
             // e.g. "Not logged in · Please run /login"
             failed = Some(format!("Claude Code: {}", e["result"].as_str().unwrap_or("failed")));
         } else if e["type"] == "result" && !streamed && let Some(t) = e["result"].as_str() { on_text(t) }
+    };
+    let ran = std::thread::scope(|sc| {
+        if let Some(s) = &server { sc.spawn(|| s.serve(sc)); }
+        let ran = run(a, &cmd, " A screenshot of it is the file {file} in the current folder: look at it.", line);
+        if let Some(s) = &server { s.close(); }
+        ran
     });
+    if server.is_some() { let _ = std::fs::remove_file(&config); }
     match failed { Some(f) => Err(AiError::cli(f)), None => ran }
 }
 
@@ -300,7 +385,7 @@ pub(crate) mod tests {
         let stop = AtomicBool::new(false);
         let msgs = [crate::Message::user("Reply with the single word: pebble")];
         let dir = std::env::temp_dir();
-        let a = Ask { provider: "free", model: crate::provider("free").model, key: None, system: "You are terse.", messages: &msgs, sandbox: &dir, stop: &stop };
+        let a = Ask { provider: "free", model: crate::provider("free").model, key: None, system: "You are terse.", messages: &msgs, sandbox: &dir, stop: &stop, act: None };
         let mut out = String::new();
         ask(&a, &mut |t| out.push_str(t)).expect("an answer");
         assert!(!out.trim().is_empty(), "streamed text");
@@ -308,12 +393,14 @@ pub(crate) mod tests {
     }
 
     /// A one-request HTTP server on this PC: answers `response` and hands back the request it got.
-    pub fn serve(response: impl Into<String>) -> (String, mpsc::Receiver<String>) {
+    pub fn serve(response: impl Into<String>) -> (String, mpsc::Receiver<String>) { serve_each(vec![response.into()]) }
+
+    /// The same for as many requests as there are responses.
+    pub fn serve_each(responses: Vec<String>) -> (String, mpsc::Receiver<String>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());
-        let response = response.into();
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
+        std::thread::spawn(move || for response in responses {
             let (s, _) = l.accept().unwrap();
             let mut r = BufReader::new(s.try_clone().unwrap());
             let (mut head, mut len) = (String::new(), 0);
@@ -337,7 +424,7 @@ pub(crate) mod tests {
 
     fn with_ask<T>(provider: &str, messages: &[Message], dir: &Path, f: impl FnOnce(&Ask) -> T) -> T {
         let stop = AtomicBool::new(false);
-        f(&Ask { provider, model: "m/1", key: Some("sk-secret-1"), system: "Be Pip.", messages, sandbox: dir, stop: &stop })
+        f(&Ask { provider, model: "m/1", key: Some("sk-secret-1"), system: "Be Pip.", messages, sandbox: dir, stop: &stop, act: None })
     }
 
     #[test]
@@ -367,6 +454,62 @@ pub(crate) mod tests {
         let (url, _) = serve("HTTP/1.1 401 Unauthorized\r\nconnection: close\r\ncontent-length: 11\r\n\r\nbad api key");
         let r = with_ask("anthropic", &[Message::user("hi")], Path::new("."), |a| anthropic(a, &url, (64000, true), &mut |_| {}));
         assert_eq!(r, Err(AiError::Provider("401: bad api key".into())));
+    }
+
+    const THINKS: [&str; 4] = [r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}"#,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig"}}"#,
+        r#"{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"#,
+        r#"{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"One moment."}}"#];
+    const TOOL_A: [&str; 4] = [r#"{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"a","name":"start_timer","input":{}}}"#,
+        r#"{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"seco"}}"#,
+        r#"{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"nds\":60}"}}"#,
+        r#"{"type":"content_block_stop","index":2}"#];
+    const TOOL_B: [&str; 3] = [r#"{"type":"content_block_start","index":3,"content_block":{"type":"tool_use","id":"b","name":"start_timer","input":{}}}"#,
+        r#"{"type":"content_block_delta","index":3,"delta":{"type":"input_json_delta","partial_json":"{\"sec"}}"#,
+        r#"{"type":"content_block_stop","index":3}"#];
+    const WANTS: &str = r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"}}"#;
+
+    /// Runs the Anthropic loop against these answers: how it ended, its words, what was used and the requests' bodies.
+    fn acting(answers: Vec<String>, stop_after: usize) -> (String, Vec<Value>, Vec<Value>) {
+        let (url, req) = serve_each(answers);
+        let (stop, used, mut out) = (AtomicBool::new(false), std::sync::Mutex::new(vec![]), String::new());
+        let act = |_: &str, i: &Value, _: &(dyn Fn() -> bool + Sync)| {
+            let mut u = used.lock().unwrap();
+            u.push(i.clone());
+            if u.len() == stop_after { stop.store(true, Ordering::Relaxed); }
+            Ok("ok".to_string())
+        };
+        let a = Ask { provider: "anthropic", model: "m", key: None, system: "", messages: &[Message::user("x")], sandbox: Path::new("."), stop: &stop, act: Some(&act) };
+        anthropic(&a, &url, (1000, true), &mut |t| out += t).unwrap();
+        let bodies = req.try_iter().map(|r| serde_json::from_str(r.split_once("\r\n\r\n").unwrap().1).unwrap()).collect();
+        (out, used.into_inner().unwrap(), bodies)
+    }
+
+    #[test]
+    fn the_loop_two_at_once_results_in_one_message_thinking_back_unchanged() {
+        let first = events(&[&THINKS[..], &TOOL_A[..], &TOOL_B[..], &[WANTS]].concat());
+        let last = events(&[r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Done."}}"#, r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"}}"#]);
+        let (out, used, bodies) = acting(vec![first, last], 0);
+        assert_eq!(out, "One moment.\n\nDone.");
+        assert_eq!(used, [json!({ "seconds": 60 })], "a cut-off input is told to the AI, never run");
+        assert_eq!(bodies[0]["tools"][1]["name"], "start_timer");
+        let m = &bodies[1]["messages"];
+        assert_eq!(m[1]["content"][0], json!({ "type": "thinking", "thinking": "", "signature": "sig" }));
+        assert_eq!(m[1]["content"][2]["input"], json!({ "seconds": 60 }));
+        assert_eq!(m[2]["content"][0], json!({ "type": "tool_result", "tool_use_id": "a", "is_error": false, "content": "ok" }));
+        assert_eq!((m[2]["content"][1]["tool_use_id"].as_str(), m[2]["content"][1]["is_error"].as_bool()), (Some("b"), Some(true)));
+    }
+
+    #[test]
+    fn the_loop_ends_after_8_rounds_on_stop_and_never_runs_a_cut_off_call() {
+        let again = || events(&[&THINKS[..], &TOOL_A[..], &[WANTS]].concat());
+        let (_, used, bodies) = acting(vec![again(); MAX_ROUNDS + 1], 0);
+        assert_eq!((used.len(), bodies.len()), (MAX_ROUNDS, MAX_ROUNDS + 1));
+        assert!(bodies[MAX_ROUNDS - 1]["tool_choice"].is_null() && bodies[MAX_ROUNDS]["tool_choice"]["type"] == "none");
+        let (_, used, bodies) = acting(vec![again(), again()], 1);
+        assert_eq!((used.len(), bodies.len()), (1, 1));
+        let cut = events(&[&THINKS[..], &TOOL_A[..], &[r#"{"type":"message_delta","delta":{"stop_reason":"max_tokens"}}"#]].concat());
+        assert_eq!(acting(vec![cut], 0).1.len(), 0);
     }
 
     #[test]

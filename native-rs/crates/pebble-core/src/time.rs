@@ -84,6 +84,13 @@ pub fn utc_offset_minutes(ms: i64) -> i32 {
     (local_min - utc_min) as i32
 }
 
+/// UTC ms of a local wall time.
+pub fn local_to_utc(y: i64, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> i64 {
+    let wall = (days_from_civil(y, mo, d) * 86_400 + i64::from(h * 3600 + mi * 60 + s)) * 1000;
+    let guess = wall - i64::from(utc_offset_minutes(wall)) * 60_000;
+    wall - i64::from(utc_offset_minutes(guess)) * 60_000
+}
+
 /// Days since 1970-01-01 of a calendar date (the inverse of `civil`).
 pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };

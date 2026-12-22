@@ -270,6 +270,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             if !c.model.is_empty() && !list.iter().any(|(id, _)| *id == c.model) { opts.push(choice(c.model.clone(), true, set("chat.model", json!(c.model)))); }
             opts.extend(list.iter().map(|(id, name)| choice(if name == id { id.clone() } else { format!("{name} ({id})") }, *id == c.model, set("chat.model", json!(id)))));
             ui.select_row(&t("chat.model"), Some(&hint), "model", opts)?;
+            ui.switch_row(&tv("chat.actions", &[("pip", &v.settings.pip.name)]), Some(&t("chat.actionsHint")), c.actions, toggle("chat.actions"))?;
             ui.switch_row(&t("chat.voiceSend"), Some(&t("chat.voiceSendHint")), c.voice_send, toggle("chat.voiceSend"))?;
             ui.switch_row(&t("chat.readAloud"), Some(&t("chat.readAloudHint")), c.read_aloud, toggle("chat.readAloud"))?;
             let engine = v.voice_engine.as_str();

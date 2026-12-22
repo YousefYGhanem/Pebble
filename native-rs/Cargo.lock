@@ -522,6 +522,7 @@ dependencies = [
  "base64",
  "md-5",
  "pebble-core",
+ "pebble-hub",
  "serde",
  "serde_json",
  "sha2",
@@ -553,6 +554,7 @@ dependencies = [
  "pebble-update",
  "pebble-win",
  "serde_json",
+ "tempfile",
  "windows 0.101.0",
 ]
 

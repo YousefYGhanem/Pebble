@@ -131,7 +131,7 @@ mod tests {
             on("[{\"find\":\"aa\",\"replace\":\"bb\",\"why\":\"w\"}]");
             Ok(())
         }));
-        let f = fixes_for(&chat, &settings::Chat { provider: "free".into(), model: String::new(), voice_send: true, read_aloud: false, voice: String::new() }, &"aa".repeat(MAX_TEXT), &Default::default()).unwrap();
+        let f = fixes_for(&chat, &settings::Chat { provider: "free".into(), model: String::new(), actions: true, voice_send: true, read_aloud: false, voice: String::new() }, &"aa".repeat(MAX_TEXT), &Default::default()).unwrap();
         assert_eq!(f.len(), 1);
     }
 }

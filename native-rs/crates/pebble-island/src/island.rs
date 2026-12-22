@@ -526,7 +526,7 @@ impl Island {
         if let Some(left) = self.left_at && t - left > 0.7 {
             self.left_at = None;
             let typing = matches!(self.focus, Some(Action::Field(_)));
-            if self.open && !self.sessions.iter().any(|s| s.ask.is_some()) && !typing { self.open = false; self.effects.push(Effect::Release); self.retarget(); }
+            if self.open && !self.sessions.iter().any(|s| s.ask.is_some()) && !self.chat.waiting() && !typing { self.open = false; self.effects.push(Effect::Release); self.retarget(); }
         }
     }
 
@@ -1145,7 +1145,8 @@ impl Island {
 
     /// Pip's page: what the app says changed (the conversation, the instant answer, words for the box).
     pub fn set_chat(&mut self, chat: crate::chat::Chat) {
-        let grew = chat.messages.len() > self.chat.messages.len();
+        // new words, or a card that waits for you: back to the newest
+        let grew = chat.messages.len() > self.chat.messages.len() || (chat.waiting() && !self.chat.waiting());
         if let Some((n, s)) = &chat.set_box && *n != self.views.chat_set { self.views.chat_set = *n; self.set_box(s); }
         self.chat = chat;
         if grew { self.views.chat_scroll = 0.0; }

@@ -384,6 +384,10 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Look: failure notification "Pip could not look" | M3 | wip | |
 | Voice: Ctrl+Alt+Space or the mic starts Windows voice typing in the box | M3 | wip | `voiceShortcut`; the mic takes the keyboard to the box first (checked live with another app in front) |
 | Voice: what you said is sent after 2 s without new words; typing or editing by hand turns that off | after 0.5.5 | wip | `chat.voiceSend`, `voice.rs` with its tests; checked live with typed-in words; not tried with a real voice |
+| Pip can do things: timers, tasks (with a time, daily), notes, music, volume, focus, and what is in Pebble now | after 0.5.5 | wip | `chat.actions`; Claude Code and the Anthropic API; `actions.rs`, `day/pip.rs` with their tests; live: Claude Code against a pretend Pebble (`live_claude_code_acts`, run by hand); the API path only in tests |
+| Pip asks first: finish a task, stop a timer, stop focus (2 minutes, silence is no; Stop and a CLI that gave up take the card away) | after 0.5.5 | wip | the island stays open while a card waits |
+| What Pip did under his answer, with Undo; the AI hears what became of it with your next message | after 0.5.5 | wip | |
+| Claude Code gets the tools from a server made for each message (own port and key, at most 24 calls, gone with the answer) | after 0.5.5 | done | `tool_server.rs` |
 | Read aloud: speaker on each answer; stop reading | M3 | wip | checked live with a Windows voice; stop not yet |
 | Read answers aloud automatically | M3 | wip | `chat.readAloud` |
 | Voices: Windows voices, each answer read in its own language | M3 | wip | Windows voice checked live (English) |

@@ -229,6 +229,7 @@ pub struct Quick {
 pub struct Chat {
     pub provider: String,
     pub model: String,
+    pub actions: bool,
     pub voice_send: bool,
     pub read_aloud: bool,
     pub voice: String,
@@ -271,7 +272,7 @@ pub fn defaults_json() -> Value {
             "notify": { "asks": true, "done": true, "connectors": true, "extras": true }, "rest": { "away": true, "games": true, "battery": true }, "doneSeconds": 8 },
         "strip": { "items": ["time", "cpu", "gpu", "gpuTemp", "ram"] },
         "quick": { "translateTo": "auto", "tools": true, "copyToAi": true },
-        "chat": { "provider": "free", "model": "", "voiceSend": true, "readAloud": false, "voice": "windows" },
+        "chat": { "provider": "free", "model": "", "actions": true, "voiceSend": true, "readAloud": false, "voice": "windows" },
         "chatApps": { "desktop": [] },
         "server": { "port": DEFAULT_PORT }
     })

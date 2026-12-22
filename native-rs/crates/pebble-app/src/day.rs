@@ -2,6 +2,9 @@
 // radios, the shelf, the clipboard list, notes, to-dos, focus, timers, water and stand-up, prayer, screen time), and
 // what those pages ask for. Windows' blocking calls run on one worker thread (and the sound's level on another);
 // their results come back through the agents' channel as Msg::Day.
+mod pip;
+pub(crate) use pip::when;
+
 use crate::App;
 use crate::agents::{Msg, post};
 use pebble_core::time::{clock_time, now_ms, utc_offset_minutes};
@@ -164,9 +167,14 @@ impl Today {
                 std::thread::sleep(Duration::from_millis(250));
             }
         });
+        Today::with(dir, tx)
+    }
+
+    /// The day read from its files; `jobs` go to the worker.
+    fn with(dir: &Path, jobs: Sender<Job>) -> Today {
         let (now, l) = (now_ms(), local());
         Today {
-            dir: dir.to_path_buf(), jobs: tx, np: None, track: String::new(), cover: None, lyrics: Default::default(), sound: Sound::default(),
+            dir: dir.to_path_buf(), jobs, np: None, track: String::new(), cover: None, lyrics: Default::default(), sound: Sound::default(),
             apps: vec![], clips: History::default(), thumbs: HashMap::new(), shelf: load_shelf(dir), shelf_saved: load_shelf(dir), snip: None,
             notes: Notes::load(dir), todos: Todos::load(dir), focus: focus::Focus::default(), timers: Timers::default(),
             screen: Screen::load(dir, now, l), well: wellness::fresh(now, l), undo: None, remind: None, guard: Default::default(), prayer: None, minute: 0, fg: String::new(),
@@ -309,7 +317,7 @@ impl App {
         let td = &mut self.today;
         match what {
             d @ (Do::ChatTyped(_) | Do::ChatEnter(_) | Do::ChatAsk(_) | Do::ChatStop | Do::ChatClear | Do::ChatWindows | Do::ChatLook(_)
-                | Do::ChatDictate | Do::ChatSignIn | Do::ChatSay(_) | Do::ChatSetBox(_)
+                | Do::ChatDictate | Do::ChatSignIn | Do::ChatSay(_) | Do::ChatSetBox(_) | Do::ChatAnswer(..) | Do::ChatUndo(_)
                 | Do::WordCheck | Do::WordTick(_) | Do::WordApply | Do::WordClose) => return self.chat_do(d),
             d @ Do::WidgetOpen(..) => return self.pc_do(d),
             Do::MediaToggle => {
