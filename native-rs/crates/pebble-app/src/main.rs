@@ -1,4 +1,4 @@
-// Pebble Native (experimental): Pebble rebuilt in native Rust. One process: the island window, the tray, and (from M1)
+// Pebble Native (beta): Pebble rebuilt in native Rust. One process: the island window, the tray, and (from M1)
 // the agent hub, hooks, CLI and MCP server.
 //
 //   PebbleNative.exe                 start (or tell the running one to open its island)

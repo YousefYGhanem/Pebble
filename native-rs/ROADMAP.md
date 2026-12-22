@@ -4,8 +4,8 @@ Pebble rebuilt as a native Windows app in Rust, with every feature, screen, anim
 Pebble (0.5.3), or better. No web view, no Node, no .NET. English first; Arabic and other languages come after
 parity.
 
-It ships as **Pebble Native (experimental)**: a separate app that installs next to the current Pebble, released on
-GitHub as pre-releases and shown on the website as experimental until it's ready for daily use.
+It ships as **Pebble Native (beta)**, "experimental" until 0.8: a separate app that installs next to the current Pebble, released on
+GitHub as pre-releases and shown on the website as a beta until it's ready for daily use.
 
 ## Why
 

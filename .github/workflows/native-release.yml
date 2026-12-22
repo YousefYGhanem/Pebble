@@ -53,7 +53,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --prerelease --latest=false \
-            --title "Pebble Native $VERSION (experimental)" \
+            --title "Pebble Native $VERSION (beta)" \
             --notes-file "native-rs/release-notes/$VERSION.md" \
             "native-rs/target/PebbleNative-Setup-$VERSION.exe" \
             "native-rs/target/PebbleNative-Setup-$VERSION.exe.sig" \

@@ -1,4 +1,4 @@
-; Pebble Native (experimental): per-user installer, no admin.
+; Pebble Native (beta): per-user installer, no admin.
 ;   makensis /DVERSION=0.1.0 native-rs\installer\PebbleNative.nsi      (run from the repo root, after cargo build --release)
 ; Silent install: PebbleNative-Setup-0.1.0.exe /S
 ;
@@ -33,7 +33,7 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "English"
 
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "Pebble Native (experimental)"
+VIAddVersionKey "ProductName" "Pebble Native (beta)"
 VIAddVersionKey "CompanyName" "Yousef Ghanem"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "Pebble Native installer"
@@ -66,7 +66,7 @@ Section "Pebble Native"
   CreateShortcut "$SMPROGRAMS\Pebble Native.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\icon.ico"
 
   WriteRegStr HKCU "Software\Pebble Native" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "Pebble Native (experimental)"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "Pebble Native (beta)"
   WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "Yousef Ghanem"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\icon.ico"

@@ -1,4 +1,4 @@
-# Pebble Native (experimental)
+# Pebble Native (beta)
 
 Pebble rebuilt as a native Windows app in Rust: no web view, Node or .NET. The plan is [ROADMAP.md](ROADMAP.md); what
 already works, feature by feature against Pebble 0.5.3, is [PARITY.md](PARITY.md).
