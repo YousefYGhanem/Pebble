@@ -15,7 +15,14 @@ module.exports = pebble => {
   const watch = ports(pebble.settings.ports)
   // what answered at the last look, since Pebble started (not kept: after a reboot every server is gone, and you know)
   let was = null
-  pebble.every('15s', async () => {
+  const stopped = new Set() // the ones you stopped here: no news
+  pebble.onAction(async ({ row }) => {
+    const port = Number(row)
+    stopped.add(port)
+    try { await pebble.stopPort(port) } catch (err) { stopped.delete(port); throw err }
+    await look()
+  })
+  async function look() {
     const up = []
     for (const port of watch) {
       try { await pebble.fetch(`http://localhost:${port}/`); up.push(port) } catch { /* not running */ }
@@ -26,12 +33,15 @@ module.exports = pebble => {
     pebble.widget('card', {
       kind: 'card', title: 'Local servers', icon: 'web', tone: up.length ? 'ok' : 'info',
       text: up.length ? `${up.length} running` : 'None running',
-      lines: watch.map(p => `${up.includes(p) ? '●' : '○'} localhost:${p}`),
+      rows: up.map(p => ({ id: String(p), text: `localhost:${p}`, tone: 'ok', link: `http://localhost:${p}/`, buttons: [{ id: 'stop', label: 'Stop', sure: true }] })),
+      lines: watch.length > up.length ? [`Not running: ${watch.filter(p => !up.includes(p)).join(', ')}`] : [],
       link: up.length ? `http://localhost:${up[0]}/` : undefined
     })
     // one that was up and stopped answering
-    if (was && pebble.settings.stopped !== false) for (const p of was) if (!up.includes(p)) pebble.notify({ title: 'A local server stopped', body: `localhost:${p} is not answering any more` })
+    if (was && pebble.settings.stopped !== false) for (const p of was) if (!up.includes(p) && !stopped.has(p)) pebble.notify({ title: 'A local server stopped', body: `localhost:${p} is not answering any more` })
+    for (const p of up) stopped.delete(p)
     was = up
-  })
+  }
+  pebble.every('15s', look)
 }
 module.exports.ports = ports

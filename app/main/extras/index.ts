@@ -536,7 +536,9 @@ export function validAction(a: unknown): a is Action {
     case 'word.check': case 'word.close': return true
     case 'word.apply': return Array.isArray(o.picks) && o.picks.length <= 25 && o.picks.every(Number.isInteger)
     case 'chat.send': return typeof o.text === 'string' && o.text.length <= 20000
-    case 'widget.open': return str(o.plugin) && str(o.id)
+    case 'widget.open': return str(o.plugin) && str(o.id) && (o.row === undefined || str(o.row))
+    case 'widget.act': return str(o.plugin) && str(o.id) && str(o.row) && str(o.button)
+    case 'awake': return typeof o.on === 'boolean'
     default: return false
   }
 }

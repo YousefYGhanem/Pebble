@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { manifestSchema, type ConnectorInfo, type Manifest, type Widget } from '../../shared/connectors'
+import { manifestSchema, type ConnectorInfo, type Manifest, type Widget, type WidgetRow } from '../../shared/connectors'
 import type { FromMain, ToMain } from './runner'
 import { writeJsonAtomic } from '../store'
 import { logger } from '../log'
@@ -50,6 +50,8 @@ export class ConnectorHost extends EventEmitter {
     /** asked for a plugin you added: may it run with these permissions? */
     approve: (m: Manifest) => Promise<boolean>
     windows: () => Promise<{ title: string; process: string }[]>
+    /** ends the program that listens on this port of this PC; throws why not */
+    stopPort?: (port: number) => Promise<void>
     /** your city (Settings → Reminders): a connector's own "city" setting left blank means this one */
     city?: () => string
   }) {
@@ -219,7 +221,30 @@ export class ConnectorHost extends EventEmitter {
     this.dropWidgets(id)
   }
 
-  private dropWidgets(id: string) { for (const k of this.widgets.keys()) if (k.startsWith(id + '/')) this.widgets.delete(k) }
+  /** What a row's button does, being carried out: "<plugin>/<widget>/<row>" → the button. A new card keeps showing it. */
+  private acting = new Map<string, string>()
+
+  /** A row's button, pressed on the island: only one the card shows now, and once at a time. */
+  act(id: string, widget: string, row: string, button: string) {
+    const key = `${id}/${widget}/${row}`, r = this.widgets.get(`${id}/${widget}`)?.rows?.find(x => x.id === row)
+    const child = this.running.get(id)
+    if (!child || this.acting.has(key) || !r?.buttons?.some(b => b.id === button)) return
+    this.acting.set(key, button)
+    this.markRow(id, widget, row, { busy: button, note: undefined })
+    child.post({ type: 'action', id: widget, row, button })
+  }
+
+  private markRow(id: string, widget: string, row: string, mark: Pick<WidgetRow, 'busy' | 'note'>) {
+    const w = this.widgets.get(`${id}/${widget}`)
+    if (!w?.rows) return
+    this.widgets.set(`${id}/${widget}`, { ...w, rows: w.rows.map(r => (r.id === row ? { ...r, ...mark } : r)) })
+    this.emit('change')
+  }
+
+  private dropWidgets(id: string) {
+    for (const k of this.acting.keys()) if (k.startsWith(id + '/')) this.acting.delete(k)
+    for (const k of this.widgets.keys()) if (k.startsWith(id + '/')) this.widgets.delete(k)
+  }
 
   stopAll() { for (const id of [...this.running.keys()]) this.stop(id) }
 
@@ -232,7 +257,17 @@ export class ConnectorHost extends EventEmitter {
         setTimeout(() => { if (this.running.get(id) === child) this.restarts.set(id, 0) }, 60_000).unref()
         log.info(`${name} started`); return
       }
-      case 'widget': this.widgets.set(`${id}/${m.widget.id}`, { ...m.widget, plugin: id, at: Date.now() }); this.emit('change'); return
+      case 'widget':
+        this.widgets.set(`${id}/${m.widget.id}`, { ...m.widget, rows: m.widget.rows?.map(r => ({ ...r, busy: this.acting.get(`${id}/${m.widget.id}/${r.id}`) })), plugin: id, at: Date.now() })
+        this.emit('change'); return
+      case 'acted':
+        this.acting.delete(`${id}/${m.id}/${m.row}`)
+        this.markRow(id, m.id, m.row, { busy: undefined, note: m.error }); return
+      case 'stopPort': {
+        const f = this.found.get(id), answer = (error?: string) => this.running.get(id)?.post({ type: 'portStopped', port: m.port, error })
+        if (!f?.builtIn || !f.manifest.permissions.stopServers || !this.o.stopPort) { answer('not allowed'); return }
+        this.o.stopPort(m.port).then(() => answer(), err => answer((err as Error).message)); return
+      }
       case 'remove': this.widgets.delete(`${id}/${m.id}`); this.emit('change'); return
       case 'notify': this.emit('notify', { title: m.title, body: m.body, link: m.link }); return
       case 'log': log[m.level](`${name}: ${m.text}`); if (m.level === 'error') { this.problems.set(id, m.text.slice(0, 200)); this.emit('change') } return

@@ -334,3 +334,29 @@ test('built-in connectors share one process; yours get their own; it ends with i
   mine.kill()
   expect(forks[1]!.killed).toBe(true)
 })
+
+test('a row\'s button: only one the card shows, once at a time, and what went wrong shows under it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-act-')), plug = path.join(dir, 'builtin', 'x')
+  fs.mkdirSync(plug, { recursive: true })
+  fs.writeFileSync(path.join(plug, 'plugin.json'), JSON.stringify({ id: 'x', name: 'X' }))
+  const posted: FromMain[] = []
+  let say: (m: ToMain) => void = () => {}
+  const spawn = (() => ({ post: (m: FromMain) => posted.push(m), on: (e: string, f: (m: ToMain) => void) => { if (e === 'message') say = f }, kill() {} })) as unknown as Spawner
+  const stopPort = vi.fn(async () => {})
+  const host = new ConnectorHost({ dataDir: dir, builtInDir: path.join(dir, 'builtin'), spawn, vault: { encrypt: s => s, decrypt: s => s }, approve: async () => true, windows: async () => [], stopPort })
+  host.discover(); host.loadConfig()
+  await host.setEnabled('x', true)
+  const card = { type: 'widget', widget: { id: 'c', kind: 'card', text: '', rows: [{ id: 'r', text: 'R', buttons: [{ id: 'go', label: 'Go' }] }] } } as ToMain
+  const row = () => host.widgets.get('x/c')!.rows![0]!
+  say(card)
+  host.act('x', 'c', 'r', 'other'); host.act('x', 'c', 'nope', 'go')
+  host.act('x', 'c', 'r', 'go'); host.act('x', 'c', 'r', 'go')
+  expect(posted.filter(m => m.type === 'action')).toHaveLength(1)
+  say(card)
+  expect(row().busy).toBe('go') // a newer card in the meantime
+  say({ type: 'acted', id: 'c', row: 'r', error: 'no' })
+  expect(row()).toMatchObject({ busy: undefined, note: 'no' })
+  say({ type: 'stopPort', port: 3000 }) // not in its permissions
+  expect(stopPort).not.toHaveBeenCalled()
+  host.stopAll()
+})

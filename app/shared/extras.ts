@@ -170,7 +170,9 @@ export type Action =
   | { do: 'chat.say'; at: number | null }
   | { do: 'word.check' | 'word.close' }
   | { do: 'word.apply'; picks: number[] }
-  | { do: 'widget.open'; plugin: string; id: string }
+  | { do: 'widget.open'; plugin: string; id: string; /** a row's own link */ row?: string }
+  | { do: 'widget.act'; plugin: string; id: string; row: string; button: string }
+  | { do: 'awake'; on: boolean }
 
 /** The lyric line sung at positionMs (index into lines), or -1 before the first. */
 export function lyricIndex(lines: LyricLine[], positionMs: number): number {
@@ -245,7 +247,8 @@ export type Notice =
   | { kind: 'connected'; name: string; device: Accessory['kind']; level?: number; charging?: boolean }
   | { kind: 'wellness'; what: 'water' | 'stand' }
   | { kind: 'prayer'; name: string }
-  | { kind: 'usage'; agent: string; window: 'fiveHour' | 'sevenDay' | 'spend'; level: number; when: string }
+  | { kind: 'usage'; agent: string; window: 'fiveHour' | 'sevenDay' | 'spend'; level: number; when: string; /** at this pace, full at… */ full?: string }
+  | { kind: 'usageReset'; agent: string; window: 'fiveHour' | 'sevenDay' | 'spend' }
 
 export interface PcState { muted: boolean; device: string; mic: boolean | null; caps: boolean; keyboard: string }
 

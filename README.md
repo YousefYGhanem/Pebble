@@ -168,6 +168,15 @@ once (Settings → Reminders) and the Weather connector uses it too when its own
 **Screen time** (Settings → Extras, on): how long each app is in front today, counted on this PC only and only while
 you are there; the top app shows on Home (`%APPDATA%\Pebble\screentime.json`, today only).
 
+**Usage forecast** (Agents → Usage): each plan limit shows where it is heading at the pace since its window started
+("at this pace, full at 16:10"), and Pebble tells you when a limit that was at 90% or more starts over.
+
+**Your week** (Agents → History): tasks, time and cost of the last seven days, per agent (`%APPDATA%\Pebble\today.json`).
+Cost comes from Claude Code's status line: its own estimate at list prices, not your bill.
+
+**Stay awake** (the cup on the Agents page, off until you switch it on): the PC does not go to sleep while an agent works,
+only when plugged in; the screen may still turn off.
+
 **Disk space**: when the Windows drive gets almost full (under 8% or 5 GB free), a peek and a notification, at most once a day.
 
 **Calendar Join**: two minutes before an online meeting from your calendar connector (Teams, Zoom, Meet, Webex), the
@@ -192,8 +201,8 @@ there moves into encrypted storage (Windows DPAPI) when you save, and the file t
 
 | Connector | Needs | Shows |
 | --- | --- | --- |
-| GitHub | a token | reviews waiting for you, unread notifications, and your open PRs' CI: live in the island while it runs (checks done of all, a look every 30 s), then passed or failed |
-| Local servers | – | which of your dev servers answer on this PC (3000, 5173, 8080, 4200, 8000 or your own ports) as a chip and a card you click to open, a notification when one stops (nothing leaves the PC) |
+| GitHub | a token | reviews waiting for you, unread notifications, and your open PRs' CI: live in the island while it runs (checks done of all, a look every 30 s), then passed or failed. **Approve**, **Merge** (the commit the card shows) and **Run again** (failed checks) sit on each line; they need a token with write access to pull requests, contents and actions |
+| Local servers | – | which of your dev servers answer on this PC (3000, 5173, 8080, 4200, 8000 or your own ports) as a chip and a card to open or **stop** each one, a notification when one stops (nothing leaves the PC) |
 | Weather | your city | temperature chip (Open-Meteo, no account), rain in the next hour |
 | Live scores | your team (+ league) | your match live in the island, a notification per goal (ESPN's unofficial scoreboard endpoint: not a documented or licensed API, so it may stop working) |
 | Calendar | your calendar's secret iCal link | the next event, a reminder a few minutes before |

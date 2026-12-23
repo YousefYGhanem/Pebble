@@ -54,7 +54,7 @@ interface Held { res: http.ServerResponse; agent: Agent; tool?: string; input?: 
  *    answers (the socket closes), or the wait runs out (no decision: the agent's own prompt decides);
  *  - reply waits from the Stop hook (pebble-reply), answered with the text you type after the agent stopped;
  *  - `pebble ask` from the CLI.
- * Emits 'change', 'question' (id), 'finished' (session), 'notify' ({title, body, id}), 'pid' (id, pid of the agent's process), 'usage' (agent, before, now).
+ * Emits 'change', 'question' (id), 'finished' (session), 'notify' ({title, body, id}), 'pid' (id, pid of the agent's process), 'usage' (agent, before, now), 'cost' (agent, session id, its dollars so far).
  */
 /** The tool call that ended is the one held. A question or plan comes back with your answers added to its input. */
 const isAsked = (h: Held, e: HookEvent) => h.tool === e.tool_name
@@ -357,6 +357,8 @@ export class Hub extends EventEmitter {
       this.noteUsage('claude', { fiveHour: window(five), sevenDay: window(week), spend: sp && { ...sp, usd: num(spend.used_usd), limitUsd: num(spend.limit_usd) } })
     }
     const model = typeof obj(d.model).display_name === 'string' ? String(obj(d.model).display_name) : undefined
+    const cost = num(obj(d.cost).total_cost_usd)
+    if (cost && typeof d.session_id === 'string') this.emit('cost', 'claude', d.session_id, cost)
     const context = num(obj(d.context_window).used_percentage)
     if (typeof d.session_id === 'string' && this.sessions.has(d.session_id)) this.patch(d.session_id, { model, context, provider: providerOf(model) })
     else this.emit('change')

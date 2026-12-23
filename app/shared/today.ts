@@ -23,6 +23,27 @@ export function usageAlerts(prev: Usage | undefined, next: Usage): { window: Usa
   return out
 }
 
+type Limit = { used: number; resetsAt: number }
+
+/** A limit as of now: once its reset has passed it is empty again, whatever the last report said. */
+export const limitNow = <T extends Limit>(l: T, now: number): T => (l.resetsAt && l.resetsAt <= now ? { ...l, used: 0, resetsAt: 0 } : l)
+
+export const usageNow = (u: Usage, now: number): Usage => ({ ...u, fiveHour: u.fiveHour && limitNow(u.fiveHour, now), sevenDay: u.sevenDay && limitNow(u.sevenDay, now), spend: u.spend && limitNow(u.spend, now), extra: u.extra?.map(e => limitNow(e, now)) })
+
+const WINDOW_MS = { fiveHour: 5 * 3_600_000, sevenDay: 7 * 86_400_000 }
+
+/**
+ * Where a limit is heading at the pace since its window started: when it is full (only if that is before the reset), and
+ * how much is used by the reset. null: too early to say (the first tenth of a window), hardly used, or already full.
+ */
+export function forecast(l: Limit | undefined, window: UsageWindow, now: number): { fullAt: number | null; atReset: number } | null {
+  if (!l || window === 'spend' || l.resetsAt <= now || l.used < 5 || l.used >= 100) return null
+  const length = WINDOW_MS[window], gone = length - (l.resetsAt - now)
+  if (gone < length / 10) return null
+  const atReset = (l.used / gone) * length
+  return { atReset, fullAt: atReset > 100 ? now + ((100 - l.used) / l.used) * gone : null }
+}
+
 // ---------- the day ----------
 
 /** How much of a CLI's usage went today: % of the week (plans) or tokens (pay as you go). */
@@ -34,29 +55,60 @@ export interface Day {
   tasks: number
   seconds: number
   files: number
-  agents: Partial<Record<Agent, { tasks: number; seconds: number }>>
+  /** cost: US dollars, as the CLI estimates it (Claude Code: at list prices) */
+  agents: Partial<Record<Agent, { tasks: number; seconds: number; cost?: number }>>
   spent: Partial<Record<Agent, Spent>>
 }
 
-export interface Days { today: Day; yesterday: Day | null }
+export interface Days {
+  today: Day
+  yesterday: Day | null
+  /** the days before today that had something, newest first (six at most: with today, a week) */
+  past?: Day[]
+  /** each session's cost so far, to know what a new report adds (the last 50) */
+  costs?: Record<string, number>
+}
 
 const dayKey = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 export const emptyDay = (t: number): Day => ({ day: dayKey(t), tasks: 0, seconds: 0, files: 0, agents: {}, spent: {} })
+
+/** noon, n days before now (noon: no daylight-saving change moves it to another day) */
+const daysBack = (now: number, n: number) => { const d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return d.getTime() }
+export const costOf = (d: Day) => Object.values(d.agents).reduce((n, a) => n + (a?.cost ?? 0), 0)
+
+/** The last seven days, oldest first; a day without tasks is there too, empty. */
+export function weekOf(d: Days, now: number): { at: number; day: Day }[] {
+  const v = daysAt(d, now), known = [v.today, ...(v.past ?? (v.yesterday ? [v.yesterday] : []))]
+  return Array.from({ length: 7 }, (_, i) => { const at = daysBack(now, 6 - i); return { at, day: known.find(x => x.day === dayKey(at)) ?? emptyDay(at) } })
+}
 
 /** Today and yesterday as of `now` (a new day moves today to yesterday; an older one is forgotten). */
 export function daysAt(d: Days, now: number): Days {
   const key = dayKey(now)
   if (d.today.day === key) return d
   const yesterday = dayKey(new Date(now).setHours(0, 0, 0, 0) - 1)
-  return { today: emptyDay(now), yesterday: d.today.day === yesterday && d.today.tasks ? d.today : null }
+  const first = dayKey(daysBack(now, 6))
+  const past = [d.today, ...(d.past ?? (d.yesterday ? [d.yesterday] : []))].filter(x => x.day >= first && (x.tasks || costOf(x)))
+  return { ...d, today: emptyDay(now), yesterday: d.today.day === yesterday && d.today.tasks ? d.today : null, past }
 }
 
 /** A finished task. */
 export function addTask(d: Days, now: number, t: { agent: Agent; seconds: number; files: number }): Days {
-  const { today, yesterday } = daysAt(d, now)
+  const v = daysAt(d, now), { today } = v
   const a = today.agents[t.agent] ?? { tasks: 0, seconds: 0 }
-  return { yesterday, today: { ...today, tasks: today.tasks + 1, seconds: today.seconds + t.seconds, files: today.files + t.files,
-    agents: { ...today.agents, [t.agent]: { tasks: a.tasks + 1, seconds: a.seconds + t.seconds } } } }
+  return { ...v, today: { ...today, tasks: today.tasks + 1, seconds: today.seconds + t.seconds, files: today.files + t.files,
+    agents: { ...today.agents, [t.agent]: { ...a, tasks: a.tasks + 1, seconds: a.seconds + t.seconds } } } }
+}
+
+/** A session's cost so far, in dollars: what it adds since its last report goes to today. A lower total started over. */
+export function addCost(d: Days, now: number, agent: Agent, session: string, total: number): Days {
+  const v = daysAt(d, now), before = v.costs?.[session] ?? 0
+  const more = total < before ? total : total - before
+  if (!(more > 0)) return v
+  const a = v.today.agents[agent] ?? { tasks: 0, seconds: 0 }
+  const { [session]: _, ...others } = v.costs ?? {}
+  return { ...v, costs: Object.fromEntries([...Object.entries(others), [session, total]].slice(-50)),
+    today: { ...v.today, agents: { ...v.today.agents, [agent]: { ...a, cost: (a.cost ?? 0) + more } } } }
 }
 
 /** A usage report: the first one of the day is the starting point; a window that resets mid-day keeps what went before. */
@@ -64,12 +116,12 @@ export function addUsage(d: Days, now: number, agent: Agent, u: Usage): Days {
   const unit = u.sevenDay ? '%' : u.tokens ? 'tokens' : null
   if (!unit) return d
   const v = unit === '%' ? u.sevenDay!.used : u.tokens!.week
-  const { today, yesterday } = daysAt(d, now)
+  const v0 = daysAt(d, now), { today } = v0
   const s = today.spent[agent]
   const next: Spent = !s || s.unit !== unit ? { unit, base: v, prev: v, acc: 0 }
     : v < s.prev ? { unit, base: 0, prev: v, acc: s.acc + s.prev - s.base }
     : { ...s, prev: v }
-  return { yesterday, today: { ...today, spent: { ...today.spent, [agent]: next } } }
+  return { ...v0, today: { ...today, spent: { ...today.spent, [agent]: next } } }
 }
 
 export const spentOf = (s: Spent) => Math.max(0, s.acc + s.prev - s.base)

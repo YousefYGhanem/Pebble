@@ -38,7 +38,7 @@
   import { pipColors, restingEyes } from '../../shared/pip'
   import { confetti, hearts, particlesAlive, stepParticles } from './particles'
   import { moodFor, outfitFor, type Mood } from '../../shared/pip'
-  import { sceneSetup } from './scenes'
+  import { sceneSetup, type SceneSetup } from './scenes'
 
   // ---------- state (Svelte) ----------
   let view = $state<IslandState | null>(null)
@@ -65,6 +65,9 @@
   let sceneExtras = $state<Partial<ExtrasState>>({})
   let sceneWidgets = $state<Widget[] | null>(null)
   let sceneChat = $state<ChatState | null>(null)
+  let sceneUsage = $state<SceneSetup['usage']>()
+  let sceneDays = $state<SceneSetup['days']>()
+  let sceneTab = $state<SceneSetup['tab']>()
 
   const sessions = $derived(scene ? sceneSessions : (view?.sessions ?? []))
   // when each session stopped (an error, a usage limit), as the island first saw it: a stop goes quiet after a while
@@ -355,7 +358,8 @@
     else if (n.kind === 'timer') { peek({ icon: 'focus', title: t('i.timer.done'), sub: n.text || t('i.timer.name'), tone: 'ok' }); say('done') }
     else if (n.kind === 'prayer') { peek({ icon: 'moon', title: t(`prayer.${n.name}`), sub: t('i.prayer.now'), tone: 'ok' }); say('done') }
     else if (n.kind === 'usage') peek({ icon: 'agents', title: t(n.level >= 100 ? 'i.peek.usageReached' : 'i.peek.usageTitle', { agent: n.agent, n: n.level }),
-      sub: `${t(`i.usage.${n.window}`)}${n.when ? ` · ${t('i.usage.resets', { when: n.when })}` : ''}`, value: `${n.level}%`, ring: n.level / 100, tone: 'warn' })
+      sub: `${t(`i.usage.${n.window}`)}${n.when ? ` · ${t('i.usage.resets', { when: n.when })}` : ''}${n.full ? ` · ${t('i.usage.full', { when: n.full })}` : ''}`, value: `${n.level}%`, ring: n.level / 100, tone: 'warn' })
+    else if (n.kind === 'usageReset') { peek({ icon: 'agents', title: t('i.peek.usageFresh', { agent: n.agent }), sub: t(`i.usage.${n.window}`), value: '0%', ring: 0, tone: 'ok' }); cheer('done') }
     else if (n.kind === 'device') peek({ icon: 'speaker', title: /\(([^)]+)\)/.exec(n.name)?.[1] ?? n.name, sub: t('i.peek.deviceSub') })
     else if (n.kind === 'caps') peek({ icon: 'keyboard', title: 'Caps Lock', value: t(n.on ? 'i.peek.on' : 'i.peek.off'), tone: n.on ? 'warn' : 'info' })
     else if (n.kind === 'keyboard') peek({ icon: 'keyboard', title: t('i.peek.keyboardTitle'), value: languageName(n.lang) })
@@ -374,6 +378,9 @@
     sceneExtras = setup.extras ?? {}
     sceneWidgets = setup.widgets ?? null
     sceneChat = setup.chat ?? null
+    sceneUsage = setup.usage
+    sceneDays = setup.days
+    sceneTab = setup.tab
     dropping = !!setup.dropping
     open = !!setup.open; tucked = !!setup.tucked; hover = !!setup.hover; split = !!setup.split
     if (setup.page) { const p = setup.page; queueMicrotask(() => (page = p)) }
@@ -862,10 +869,10 @@
         <div class="pages" onclick={e => e.stopPropagation()}>
           <!-- the page tabs on top, where the pointer comes in; the page you are on shows its name -->
           <PageNav bind:page name={view.settings.pip.name} hidden={view.settings.island.hiddenPages} badges={{ agents: shown.some(x => x.ask || x.status === 'error') }} />
-          {#key page}
+          {#key page + (sceneTab ?? '')}
             <div in:fly={{ x: reduced ? 0 : 24 * pageDir, duration: reduced ? 0 : 240, opacity: 0.15 }}>
               {#if page === 'agents'}
-                <AgentsPage sessions={shown} usage={view.usage} history={view.history} {now} bind:selected keys={{ allow: view.settings.general.allowShortcut, deny: view.settings.general.denyShortcut }}
+                <AgentsPage sessions={shown} usage={sceneUsage ?? view.usage} day={sceneDays ?? view.day} history={view.history} tab={sceneTab} awake={view.settings.features.keepAwake} onawake={on => act({ do: 'awake', on })} {now} bind:selected keys={{ allow: view.settings.general.allowShortcut, deny: view.settings.general.denyShortcut }}
                   onanswer={answer} onreply={reply} onjump={jump} ondismiss={dismiss} onseen={seen} />
               {:else if page === 'home' && extras}<HomePage sessions={shown} {extras} {widgets} day={view.day} usage={view.usage} update={view.update} {now} {act} go={p => (page = p)} />
               {:else if page === 'music' && extras}<MusicPage {extras} {now} {act} {reduced} color={album} />

@@ -75,6 +75,7 @@ That is this whole connector: it is in [examples/plugins/hacker-news](../example
 | `pebble.remove(id)` | takes a widget away (an activity that ended) |
 | `pebble.notify({ title, body, link? })` | a Windows notification; a click opens `link` |
 | `pebble.onWebhook(body => …)` | messages POSTed to the connector's address (Settings → Connectors → *Copy its webhook address*) |
+| `pebble.onAction(({ id, row, button }) => …)` | a row's button was pressed (`id`: the widget). The row waits until `fn` is done; what it throws shows under the row |
 | `pebble.windows()` | `[{ title, process }]` of open windows |
 | `pebble.store.get(key)` / `.set(key, value)` | a little memory that survives restarts (what you already told the user…) |
 | `pebble.log(…)` | a line in Pebble's log |
@@ -89,6 +90,8 @@ pebble.widget('id', {
   icon: 'agents',       // an icon name (agents, music, files, notes, focus, grid, phone…) or one emoji: '⚽'
   tone: 'warn',         // 'ok' | 'warn' | 'error' | 'info': the card's colour line
   lines: ['Review: Fix cart total'],  // up to 6 smaller lines (cards)
+  rows: [{ id: 'pr7', text: 'Fix cart total', sub: 'webshop #7', tone: 'ok', link: 'https://…',  // up to 8 lines with buttons (cards)
+    buttons: [{ id: 'merge', label: 'Merge', sure: true }] }],  // sure: asks for a second press
   events: [{ title: 'Design review', at: 1790000000000 }],  // up to 12 things with a time (ms): shown on Home's day line
   progress: 40,         // 0–100 (activities)
   link: 'https://…'     // opened on a click (http/https)

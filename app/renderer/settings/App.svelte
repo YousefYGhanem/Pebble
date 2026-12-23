@@ -230,6 +230,8 @@
             <input type="checkbox" class="switch" checked={s.features.batteries} onchange={() => set('features.batteries', !s.features.batteries)} /></label>
           <label class="row"><span>{t('notify.usage')}<small>{t('notify.usageHint')}</small></span>
             <input type="checkbox" class="switch" checked={s.features.usageAlerts} onchange={() => set('features.usageAlerts', !s.features.usageAlerts)} /></label>
+          <label class="row"><span>{t('notify.awake')}<small>{t('notify.awakeHint')}</small></span>
+            <input type="checkbox" class="switch" checked={s.features.keepAwake} onchange={() => set('features.keepAwake', !s.features.keepAwake)} /></label>
         </section>
 
       {:else if tab === 'island'}

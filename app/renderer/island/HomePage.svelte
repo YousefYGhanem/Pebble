@@ -11,7 +11,7 @@
   import { locale, t } from '../i18n.svelte'
   import { AGENT_NAMES, type Agent } from '../../shared/state'
   import type { Usage } from '../../shared/ipc'
-  import { dayLine, daysAt, spentOf, type DayMark, type Days, type Spent } from '../../shared/today'
+  import { dayLine, daysAt, spentOf, usageNow, type DayMark, type Days, type Spent } from '../../shared/today'
 
   let { sessions, extras, widgets = [], day, usage = {}, update = null, now, act, go }: { usage?: Partial<Record<Agent, Usage>>; sessions: Session[]; extras: ExtrasState; widgets?: Widget[]; day: Days; update?: string | null; now: number; act: (a: Action) => void; go: (p: Page) => void } = $props()
   // what your agents did today (yesterday's, until today has something)
@@ -41,7 +41,7 @@
   const date = $derived(new Date(now))
   const busy = $derived(sessions.filter(s => s.status === 'running' || s.status === 'question'))
   const lead = $derived(busy[0] ?? sessions[0])
-  const limits = $derived(usage[lead?.agent ?? 'claude'])
+  const limits = $derived(usageNow(usage[lead?.agent ?? 'claude'] ?? {}, now))
   const ring = (n: number | undefined) => `${Math.min(100, n ?? 0)} 100`
   const r = $derived(extras.radios)
   const ICON = { mouse: 'mouse', keyboard: 'keyboard', headset: 'headset', controller: 'gamepad', device: 'battery' } as const

@@ -1,9 +1,11 @@
 import type { Scene } from '../../shared/island'
-import type { Session, Step } from '../../shared/state'
+import type { Agent, Session, Step } from '../../shared/state'
 import type { ExtrasState } from '../../shared/extras'
 import type { Page } from './pages'
 import type { Widget } from '../../shared/connectors'
 import type { ChatState } from '../../shared/chat'
+import type { Usage } from '../../shared/ipc'
+import { emptyDay, type Days } from '../../shared/today'
 
 // Test mode (tray → Test mode): what each demo scene shows. Pretend sessions only live in the renderer;
 // answering one changes it here and never reaches an agent.
@@ -22,6 +24,10 @@ export interface SceneSetup {
   widgets?: Widget[]
   /** a pretend conversation with Pip */
   chat?: ChatState
+  usage?: Partial<Record<Agent, Usage>>
+  days?: Days
+  /** the Agents page opens on this tab */
+  tab?: 'history' | 'usage'
 }
 
 const COVER = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6b6b"/><stop offset="1" stop-color="#6b5bff"/></linearGradient></defs><rect width="120" height="120" fill="url(#g)"/><circle cx="60" cy="60" r="26" fill="#fff" opacity=".85"/></svg>')
@@ -90,6 +96,25 @@ export function sceneSetup(scene: Scene, now = Date.now()): SceneSetup {
       { plugin: 'deepseek', id: 'card', kind: 'card', title: 'DeepSeek', icon: 'agents', text: '$4.12 left', tone: 'ok', at: now },
       { plugin: 'rss', id: 'card', kind: 'card', title: 'News', icon: 'notes', text: 'Electron 46 released', lines: ['Svelte 6 preview', 'Node 27 is out'], at: now }
     ] }
+    case 'page-actions': return { sessions: [], open: true, page: 'widgets', widgets: [
+      { plugin: 'github', id: 'card', kind: 'card', title: 'GitHub', icon: 'agents', text: '1 review for you', tone: 'error', lines: ['3 unread notifications'], link: 'https://github.com', at: now, rows: [
+        { id: 'a', text: 'Add Mollie to checkout', sub: 'webshop #41 · waits for your review', tone: 'warn', link: 'https://github.com', buttons: [{ id: 'approve', label: 'Approve', sure: true }] },
+        { id: 'b', text: 'Fix cart total with a coupon', sub: 'webshop #39 · checks passed', tone: 'ok', link: 'https://github.com', buttons: [{ id: 'merge', label: 'Merge', sure: true }] },
+        { id: 'c', text: 'Faster product search', sub: 'webshop #37 · 2 checks failed', tone: 'error', link: 'https://github.com', busy: 'rerun', buttons: [{ id: 'rerun', label: 'Run again' }] }
+      ] },
+      { plugin: 'localhost', id: 'card', kind: 'card', title: 'Local servers', icon: 'web', text: '2 running', tone: 'ok', lines: ['Not running: 8080'], link: 'http://localhost:3000', at: now, rows: [
+        { id: '3000', text: 'localhost:3000', tone: 'ok', link: 'http://localhost:3000', buttons: [{ id: 'stop', label: 'Stop', sure: true }] },
+        { id: '5173', text: 'localhost:5173', tone: 'ok', link: 'http://localhost:5173', note: 'com.docker.backend.exe runs this one: stop it there', buttons: [{ id: 'stop', label: 'Stop', sure: true }] }
+      ] }
+    ] }
+    case 'page-usage': return { sessions: [working], open: true, page: 'agents', tab: 'usage', usage: {
+      claude: { fiveHour: { used: 64, resetsAt: now + 2.4 * 3_600_000 }, sevenDay: { used: 31, resetsAt: now + 4 * 86_400_000 }, extra: [{ name: 'Opus', used: 78, resetsAt: now + 4 * 86_400_000 }] },
+      codex: { fiveHour: { used: 12, resetsAt: now + 1.5 * 3_600_000 }, sevenDay: { used: 93, resetsAt: now + 0.4 * 86_400_000 } }
+    } }
+    case 'page-week': {
+      const past = [[9, 7400, 6.1], [4, 3100, 2.4], [0, 0, 0], [12, 11_800, 9.8], [7, 5200, 4.2], [3, 1900, 1.1]].map(([tasks, seconds, cost], i) => ({ ...emptyDay(now - (i + 1) * 86_400_000), tasks: tasks!, seconds: seconds!, agents: { claude: { tasks: tasks! - Math.floor(tasks! / 3), seconds: seconds! * 0.7, cost }, codex: { tasks: Math.floor(tasks! / 3), seconds: seconds! * 0.3 } } }))
+      return { sessions: [working], open: true, page: 'agents', tab: 'history', days: { today: { ...emptyDay(now), tasks: 6, seconds: 5400, files: 14, agents: { claude: { tasks: 4, seconds: 4100, cost: 3.2 }, codex: { tasks: 2, seconds: 1300 } } }, yesterday: past[0]!, past } }
+    }
     case 'page-home': return { sessions: [working], open: true, page: 'home',
       extras: { ...extras, focus: { seconds: 1500, endsAt: now + 1_122_000 }, todos: [{ id: 't1', text: 'Call Sam', at: now, done: false, due: now + 4 * 3_600_000 }, { id: 't2', text: 'Stand-up notes', at: now, done: true, doneAt: now - 3_000_000 }] },
       widgets: [...demoWeather(now), { plugin: 'calendar', id: 'card', kind: 'card', title: 'Next', icon: 'focus', text: 'Design review', lines: ['in 24 min'], at: now, events: [{ title: 'Design review', at: now + 1_440_000 }, { title: 'Lunch with Sam', at: now + 9_000_000 }] }] }

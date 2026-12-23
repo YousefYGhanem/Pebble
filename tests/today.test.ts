@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test, expect, vi } from 'vitest'
-import { addTask, addUsage, dayLine, daysAt, emptyDay, spentOf, usageAlerts, type Days } from '../app/shared/today'
+import { addCost, addTask, addUsage, costOf, dayLine, daysAt, emptyDay, forecast, limitNow, spentOf, usageAlerts, weekOf, type Days } from '../app/shared/today'
 import { restLevel } from '../app/main/rest'
 import { moodFor } from '../app/shared/pip'
 import { validSettingsAction } from '../app/shared/settings-ui'
@@ -106,4 +106,42 @@ test('the day line: things with a time today, 8 to 20 or longer when needed, and
   // the last hour of the day: the line ends at midnight, never later
   expect(dayLine({ now: at('2026-11-07T23:40'), ...none, prayer: { name: 'fajr', at: at('2026-11-08T05:00') } })).toMatchObject({ to: at('2026-11-08T00:00'), marks: [], next: null })
   expect(dayLine({ now, ...none, focus: { seconds: 1500, left: 900 } }).marks).toEqual([]) // paused: no end to show
+})
+
+test('forecast: the pace since the window started, and only when it says something', () => {
+  const now = at('2026-11-07T12:00'), h = 3_600_000
+  // 2.5 h into the 5-hour session, 80% used: full in 37.5 minutes, before the reset
+  const f = forecast({ used: 80, resetsAt: now + 2.5 * h }, 'fiveHour', now)!
+  expect(f.atReset).toBeCloseTo(160)
+  expect(f.fullAt).toBeCloseTo(now + 0.625 * h, -3)
+  expect(forecast({ used: 30, resetsAt: now + 2.5 * h }, 'fiveHour', now)).toEqual({ atReset: 60, fullAt: null })
+  expect(forecast({ used: 20, resetsAt: now + 4.8 * h }, 'fiveHour', now)).toBeNull() // too early to say
+  expect(forecast({ used: 100, resetsAt: now + h }, 'fiveHour', now)).toBeNull()
+  expect(forecast({ used: 60, resetsAt: 0 }, 'sevenDay', now)).toBeNull() // no reset known
+  expect(forecast({ used: 60, resetsAt: now + h }, 'spend', now)).toBeNull() // its length is not known
+  expect(limitNow({ used: 97, resetsAt: now - 1 }, now).used).toBe(0) // it started over
+  expect(limitNow({ used: 97, resetsAt: 0 }, now).used).toBe(97)
+})
+
+test('the week: seven days oldest first, older ones forgotten, yesterday from before weeks were kept', () => {
+  const task = { agent: 'claude' as const, seconds: 60, files: 1 }
+  let d: Days = { today: { ...emptyDay(at('2026-11-01T09:00')), tasks: 9 }, yesterday: null }
+  for (const day of ['02', '04', '05']) d = addTask(d, at(`2026-11-${day}T09:00`), task)
+  let w = weekOf(d, at('2026-11-07T09:00'))
+  expect(w.map(x => x.day.tasks)).toEqual([9, 1, 0, 1, 1, 0, 0])
+  w = weekOf(d, at('2026-11-09T09:00'))
+  expect(w.map(x => x.day.tasks)).toEqual([0, 1, 1, 0, 0, 0, 0])
+  const old: Days = { today: emptyDay(at('2026-11-07T09:00')), yesterday: { ...emptyDay(at('2026-11-06T09:00')), tasks: 3 } }
+  expect(weekOf(old, at('2026-11-07T10:00')).at(-2)!.day.tasks).toBe(3)
+  expect(weekOf(old, at('2026-11-08T10:00')).at(-3)!.day.tasks).toBe(3)
+})
+
+test('cost: what each report adds, a session that starts over, over midnight', () => {
+  const t = at('2026-11-07T22:00')
+  let d: Days = { today: emptyDay(t), yesterday: null }
+  for (const [s, n] of [['a', 1], ['a', 1.5], ['a', 1.5], ['b', 2], ['a', 0.25]] as const) d = addCost(d, t, 'claude', s, n)
+  expect(costOf(d.today)).toBeCloseTo(3.75)
+  d = addCost(d, t + 3 * 3_600_000, 'claude', 'b', 3)
+  expect(costOf(d.today)).toBeCloseTo(1)
+  expect(costOf(d.past![0]!)).toBeCloseTo(3.75) // a day with a cost but no finished task is kept too
 })

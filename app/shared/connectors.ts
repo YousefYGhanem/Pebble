@@ -17,7 +17,9 @@ export const manifestSchema = z.object({
     notify: z.boolean().default(false),
     webhook: z.boolean().default(false),
     /** the titles and programs of open windows */
-    windows: z.boolean().default(false)
+    windows: z.boolean().default(false),
+    /** end the program that answers on a local port; built-in connectors only (optional: no default, so what you allowed before still counts) */
+    stopServers: z.boolean().optional()
   }).default({ net: [], secrets: [], notify: false, webhook: false, windows: false }),
   settings: z.array(z.object({
     key: z.string().regex(/^\w{1,40}$/),
@@ -32,6 +34,20 @@ export const manifestSchema = z.object({
 
 export type Manifest = z.infer<typeof manifestSchema>
 
+/** A line of a card with its own link and buttons (a pull request, a server). */
+export interface WidgetRow {
+  id: string
+  text: string
+  sub?: string
+  tone?: Widget['tone']
+  link?: string
+  /** sure: asks for a second press first (it cannot be taken back) */
+  buttons?: { id: string; label: string; sure?: boolean }[]
+  /** set by Pebble: the button that is being carried out, or why it did not work */
+  busy?: string
+  note?: string
+}
+
 /** What a plugin shows. chip: next to Pip; activity: the island while it is live; card: Home and the Widgets page. */
 export interface Widget {
   plugin: string
@@ -44,6 +60,8 @@ export interface Widget {
   tone?: 'ok' | 'warn' | 'error' | 'info'
   /** a card's extra lines */
   lines?: string[]
+  /** a card's lines with buttons */
+  rows?: WidgetRow[]
   /** things with a time today (ms since 1970): they show on Home's day line */
   events?: { title: string; at: number }[]
   /** 0–100: a progress line under an activity */

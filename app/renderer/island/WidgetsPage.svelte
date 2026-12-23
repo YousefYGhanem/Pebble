@@ -19,7 +19,7 @@
   {/if}
   {#if cards.length}
     <div class="grid">
-      {#each cards as w (w.plugin + '/' + w.id)}<WidgetCard {w} onopen={() => act({ do: 'widget.open', plugin: w.plugin, id: w.id })} />{/each}
+      {#each cards as w (w.plugin + '/' + w.id)}<WidgetCard {w} {act} onopen={() => act({ do: 'widget.open', plugin: w.plugin, id: w.id })} />{/each}
     </div>
   {/if}
   {#each trouble as c (c.id)}

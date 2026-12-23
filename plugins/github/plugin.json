@@ -1,7 +1,7 @@
 {
   "id": "github",
   "name": "GitHub",
-  "description": "Reviews waiting for you, your notifications, and your pull requests' CI: live on the island while it runs, then passed or failed.",
+  "description": "Reviews waiting for you, your notifications, and your pull requests' CI: live on the island while it runs, then passed or failed. Approve, merge or run failed checks again from the card.",
   "permissions": {
     "net": [
       "api.github.com"
@@ -14,7 +14,7 @@
   "settings": [
     {
       "key": "token",
-      "label": "A GitHub token (read access to notifications and pull requests; stored encrypted)",
+      "label": "A GitHub token: reads notifications and pull requests; the buttons need write access (stored encrypted)",
       "required": true
     }
   ]

@@ -11,16 +11,23 @@
   import AskView from './AskView.svelte'
   import DiffView from './DiffView.svelte'
   import Icon from './Icon.svelte'
+  import WeekView from './WeekView.svelte'
+  import { forecast, usageNow, type Days } from '../../shared/today'
 
-  let { sessions, usage, history, now, selected = $bindable(), keys, onanswer, onreply, onjump, ondismiss, onseen }: {
+  let { sessions, usage, history, day, now, selected = $bindable(), keys, awake, onawake, tab, onanswer, onreply, onjump, ondismiss, onseen }: {
     /** the allow / deny shortcuts, shown on the answer buttons */
     keys?: { allow: string; deny: string }
-    sessions: Session[]; usage: Partial<Record<Agent, Usage>>; history: HistoryItem[]; now: number; selected: string | undefined
+    /** Settings → Notifications: the PC stays awake while an agent works */
+    awake: boolean; onawake: (on: boolean) => void
+    /** opens on this tab (test mode) */
+    tab?: 'history' | 'usage'
+    sessions: Session[]; usage: Partial<Record<Agent, Usage>>; history: HistoryItem[]; day: Days; now: number; selected: string | undefined
     onanswer: (id: string, a: Answer) => void; onreply: (id: string, text: string) => void
     onjump: (id: string) => void; ondismiss: (id: string) => void; onseen: (ids: string[]) => void
   } = $props()
 
-  let showHistory = $state(false)
+  // svelte-ignore state_referenced_locally
+  let showHistory = $state(tab === 'history')
   let draft = $state('')
   const s = $derived(sessions.find(x => x.id === selected) ?? sessions[0])
   const time = $derived(hhmm(now))
@@ -42,23 +49,24 @@
 
   // usage ring: r = 9 → circumference ≈ 56.5
   // the usage of the CLI this session runs (Claude Code's when nothing is selected)
-  const u = $derived(usage[s?.agent ?? 'claude'] ?? {})
+  const u = $derived(usageNow(usage[s?.agent ?? 'claude'] ?? {}, now))
   const tokens = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n))
   const ring = (used: number) => `${(Math.min(100, used) / 100) * 56.5} 56.5`
   const tone = (used: number) => (used >= 90 ? 'var(--error)' : used >= 75 ? 'var(--question)' : 'var(--text)')
-  let showUsage = $state(false)
+  // svelte-ignore state_referenced_locally
+  let showUsage = $state(tab === 'usage')
   type Limit = { key: 'fiveHour' | 'sevenDay' | 'spend'; used: number; resetsAt: number; extra?: string; name?: string }
-  const limitsOf = (x: Usage): Limit[] => [
+  const limitsOf = (reported: Usage): Limit[] => { const x = usageNow(reported, now); return [
     x.fiveHour && { key: 'fiveHour' as const, ...x.fiveHour },
     x.sevenDay && { key: 'sevenDay' as const, ...x.sevenDay },
     x.spend && { key: 'spend' as const, used: x.spend.used, resetsAt: x.spend.resetsAt, extra: x.spend.usd !== undefined && x.spend.limitUsd ? `$${x.spend.usd.toFixed(0)} / $${x.spend.limitUsd.toFixed(0)}` : undefined },
     ...(x.extra ?? []).map(e => ({ key: 'sevenDay' as const, name: e.name, used: e.used, resetsAt: e.resetsAt }))
-  ].filter(Boolean) as Limit[]
+  ].filter(Boolean) as Limit[] }
   // the closest any limit is to being reached (the Usage tab gets a dot from 75%)
   const nearest = $derived(Math.max(0, ...Object.values(usage).flatMap(x => (x ? limitsOf(x).map(l => l.used) : []))))
   const resetText = (at: number) => {
     const d = new Date(at), soon = at - now < 20 * 3600_000
-    return soon ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString(locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+    return soon ? d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString(locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' })
   }
 </script>
 
@@ -88,11 +96,14 @@
         {#if x}
           {#if x.note === 'expired' && !limitsOf(x).length}<div class="empty">{t('i.usage.expired')}</div>{/if}
           {#each limitsOf(x) as l (l.key + (l.name ?? ''))}
+            {@const f = forecast(l, l.key, now)}
             <div class="limit">
-              <span class="lname">{AGENT_NAMES[agent as Agent]} · {t(`i.usage.${l.key}`)}{#if l.name} ({l.name}){/if}</span>
-              <span class="lbar"><i style:width="{Math.min(100, l.used)}%" style:background={tone(l.used)}></i></span>
+              <span class="lname">{AGENT_NAMES[agent as Agent]} · {t(`i.usage.${l.key}`)}{l.name ? ` (${l.name})` : ''}</span>
+              <!-- filled: used; the faint part: where it is heading by the reset -->
+              <span class="lbar" style:--c={tone(l.used)}>{#if f}<i class="ahead" style:width="{Math.min(100, f.atReset)}%"></i>{/if}<i class="used" style:width="{Math.min(100, l.used)}%"></i></span>
               <span class="lval" style:color={tone(l.used)}>{Math.round(l.used)}%{#if l.extra} · {l.extra}{/if}</span>
               <span class="lreset">{l.resetsAt ? t('i.usage.resets', { when: resetText(l.resetsAt) }) : ''}</span>
+              {#if f}<span class="lpace" class:soon={f.fullAt}>{f.fullAt ? t('i.usage.full', { when: resetText(f.fullAt) }) : t('i.usage.pace', { n: Math.round(f.atReset) })}</span>{/if}
             </div>
           {/each}
           {#if x.tokens}
@@ -105,6 +116,7 @@
     </div>
   {:else if showHistory}
     <div class="history">
+      <WeekView days={day} {now} />
       {#each history as h (h.at)}
         <div class="h-item">
           <div class="h-top"><b>{h.project}</b><span>{AGENT_NAMES[h.agent]} · {clock(h.seconds * 1000)}{h.files ? ` · ${h.files > 1 ? t('i.agents.files', { n: h.files }) : t('i.agents.file')}` : ''} · {ago(h.at)}</span></div>
@@ -176,6 +188,7 @@
       {#if s?.context !== undefined}<span class="meta">{t('i.agents.context', { n: Math.round(s.context) })}</span>{/if}
       {#if s}<span class="meta">{AGENT_NAMES[s.agent]}{s.background ? ` · ${t('i.agents.background')}` : ''}{s.provider ? ` · ${s.provider}` : ''}{s.model ? ` · ${s.model}` : ''}</span>{/if}
       <span class="grow"></span>
+      <button class="cup" class:on={awake} aria-pressed={awake} aria-label={t('i.agents.awakeOff')} title={t(awake ? 'i.agents.awakeOn' : 'i.agents.awakeOff')} onclick={e => { e.stopPropagation(); onawake(!awake) }}><Icon name="cup" size={14} /></button>
       {#if s?.windowPid || s?.background}<button class="link" onclick={e => { e.stopPropagation(); onjump(s.id) }}><Icon name="jump" size={13} />{t(s.background ? 'i.agents.attach' : 'i.agents.jump')}</button>{/if}
       {#if s && !s.ask}<button class="link" title={t('i.agents.hideHint')} onclick={e => { e.stopPropagation(); ondismiss(s.id) }}>{t('i.agents.hide')}</button>{/if}
     </footer>
@@ -183,11 +196,16 @@
 </div>
 
 <style>
-  .limits { display: flex; flex-direction: column; gap: 10px; padding: 6px 2px 10px; }
-  .limit { display: grid; grid-template-columns: minmax(150px, 1.2fr) 2fr auto minmax(120px, auto); align-items: center; gap: 12px; font-size: 0.9em; }
+  .limits { display: flex; flex-direction: column; gap: 13px; padding: 6px 2px 10px; max-height: 300px; overflow: auto; scrollbar-width: none; }
+  .limit { display: grid; grid-template-columns: minmax(150px, 1.2fr) 2fr auto minmax(120px, auto); align-items: center; gap: 2px 12px; font-size: 0.9em; }
   .lname { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .lbar { height: 6px; border-radius: 3px; background: var(--surface3); overflow: hidden; }
-  .lbar > i { display: block; height: 100%; border-radius: 3px; }
+  .lbar { position: relative; height: 10px; border-radius: 5px; background: var(--surface2); }
+  .lbar > i { position: absolute; inset-block: 0; inset-inline-start: 0; min-width: 10px; border-radius: 5px; transition: width 0.6s cubic-bezier(.2, .8, .2, 1); animation: fill 0.6s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .lbar .used { background: var(--c); box-shadow: 0 0 12px color-mix(in srgb, var(--c) 40%, transparent); }
+  .lbar .ahead { background: color-mix(in srgb, var(--c) 26%, transparent); animation-delay: 0.18s; }
+  @keyframes fill { from { width: 0; } }
+  .lpace { grid-column: 2 / -1; color: var(--muted); font-size: 0.88em; }
+  .lpace.soon { color: var(--question); }
   .lval { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .lval.wide { grid-column: 2 / -1; font-weight: 400; }
   .lreset { color: var(--muted); font-size: 0.9em; text-align: end; white-space: nowrap; }
@@ -229,7 +247,7 @@
   .reply textarea { flex: 1; font: inherit; color: var(--text); background: var(--surface1); border: 1px solid var(--stroke); border-radius: 12px; padding: 6px 10px; resize: none; max-height: 90px; field-sizing: content; }
   .reply textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; }
 
-  .history { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow: auto; }
+  .history { display: flex; flex-direction: column; gap: 6px; max-height: 310px; overflow: auto; scrollbar-width: none; }
   .h-item { padding: 7px 0; border-top: 1px solid var(--stroke); }
   .h-top { display: flex; gap: 10px; align-items: baseline; }
   .h-top span { color: var(--muted); font-size: 0.85em; }
@@ -243,9 +261,11 @@
   .track { fill: none; stroke: var(--surface3); stroke-width: 3; }
   .arc { fill: none; stroke-width: 3; stroke-linecap: round; transition: stroke-dasharray 0.6s ease-out; }
   .grow { flex: 1; }
+  .cup { width: 28px; height: 28px; padding: 0; display: inline-grid; place-items: center; background: none; color: var(--muted); transition: background 0.2s, color 0.2s; }
+  .cup.on, .cup.on:hover:not(:disabled) { background: var(--text); color: var(--background); }
   .link { display: inline-flex; align-items: center; gap: 5px; background: none; color: var(--muted); padding: 2px 6px; }
   .link:hover { color: var(--text); }
 
   @keyframes pulse { 50% { opacity: 0.35; } }
-  @media (prefers-reduced-motion: reduce) { .steps li, .steps li.current :global(svg) { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .steps li, .steps li.current :global(svg), .lbar > i { animation: none; } .lbar > i { transition: none; } }
 </style>

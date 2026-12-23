@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { execFile, spawn } from 'node:child_process'
 import path from 'node:path'
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, Notification, powerMonitor, safeStorage, screen, shell, utilityProcess } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, Notification, powerMonitor, powerSaveBlocker, safeStorage, screen, shell, utilityProcess } from 'electron'
 import { CH, type Answer, type IslandState, type Usage } from '../shared/ipc'
 import { SCENES, type Scene } from '../shared/island'
 import { AGENT_NAMES, type Agent, type Session } from '../shared/state'
@@ -18,7 +18,7 @@ import { Native, nativeExe } from './native'
 import { History } from './history'
 import { Today } from './today'
 import { restLevel, type RestLevel } from './rest'
-import { emptyDay, usageAlerts } from '../shared/today'
+import { emptyDay, forecast, usageAlerts, type UsageWindow } from '../shared/today'
 import { freshWellness, wellnessAnswer, wellnessCheck } from '../shared/wellness'
 import { appName, countTime, freshScreen, topApps, type ScreenDay } from '../shared/screentime'
 import { LANG_NAMES } from '../shared/quick'
@@ -35,6 +35,7 @@ import { DropServer } from './extras/drop'
 import { allowInFirewall, checkReach } from './extras/reach'
 import { FocusGuard, guardPage, guardPreload } from './extras/guard'
 import { diskLow, emptyExtras } from '../shared/extras'
+import { stopPort } from './connectors/ports'
 import { sharedSpawner, type Child } from './connectors/shared'
 import { ConnectorHost } from './connectors/host'
 import { describePermissions } from '../shared/connectors'
@@ -196,6 +197,7 @@ const connectors = new ConnectorHost({
     return r.response === 0
   },
   windows: () => native.request('windows.list'),
+  stopPort,
   city: () => store.settings.prayer.city
 })
 const history = new History(userData)
@@ -474,6 +476,7 @@ function applySettings() {
   guard.apply()
   updateVisibility()
   applyRest()
+  applyAwake()
 }
 
 // ---------- resting: away, a full-screen game, on battery (settings: features.rest) ----------
@@ -489,7 +492,39 @@ function applyRest() {
   applyScreen()
 }
 
-// ---------- usage alerts: 80% and 95% of a CLI's session or week ----------
+// ---------- the PC stays awake while an agent works (Settings → Notifications; plugged in only) ----------
+let awakeId: number | undefined
+function applyAwake() {
+  const want = store.settings.features.keepAwake && !onBattery && hub.list().some(s => s.status === 'running' && s.agent !== 'cli' && s.agent !== 'web')
+  if (want === (awakeId !== undefined)) return
+  if (want) awakeId = powerSaveBlocker.start('prevent-app-suspension') // the screen may still turn off
+  else { powerSaveBlocker.stop(awakeId!); awakeId = undefined }
+  log.info(want ? 'the PC stays awake: an agent works' : 'the PC may sleep again')
+}
+
+// ---------- usage alerts: 75%, 90% and 100% of a CLI's session or week, and when a nearly full one starts over ----------
+/** A time as people say it: the hour within a day, the weekday with it further away. */
+const whenText = (at: number) => at - Date.now() < 20 * 3_600_000 ? new Date(at).toLocaleTimeString(store.settings.general.language, { hour: '2-digit', minute: '2-digit' })
+  : new Date(at).toLocaleString(store.settings.general.language, { weekday: 'long', hour: '2-digit', minute: '2-digit' })
+const resets = new Map<string, { at: number; timer: NodeJS.Timeout }>()
+/** A limit at 90% or more: you hear when it starts over. */
+function waitForReset(agent: Agent, u: Usage) {
+  for (const w of ['fiveHour', 'sevenDay', 'spend'] as UsageWindow[]) {
+    const l = u[w], key = `${agent}:${w}`, known = resets.get(key)
+    if (!l || l.used < 90 || l.resetsAt <= Date.now() || Math.abs((known?.at ?? 0) - l.resetsAt) < 60_000) continue
+    clearTimeout(known?.timer)
+    // a month's limit is further away than a timer can count (24.8 days): the next report plans it
+    if (l.resetsAt - Date.now() > 24 * 86_400_000) continue
+    const timer = setTimeout(() => {
+      resets.delete(key)
+      if (!store.settings.features.usageAlerts) return
+      toast(tr('m.usageFresh', { agent: AGENT_NAMES[agent], window: tr(`m.window.${w}`) }), tr('m.usageFreshBody'))
+      send(CH.notice, { kind: 'usageReset', agent: AGENT_NAMES[agent], window: w })
+      push(true)
+    }, l.resetsAt - Date.now() + 1000)
+    resets.set(key, { at: l.resetsAt, timer })
+  }
+}
 const alerted = new Map<string, number>()
 function usageAlert(agent: Agent, prev: Usage | undefined, next: Usage) {
   if (!store.settings.features.usageAlerts) return
@@ -503,10 +538,12 @@ function usageAlert(agent: Agent, prev: Usage | undefined, next: Usage) {
     const when = a.window === 'fiveHour' ? at.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })
       : at.toLocaleString(lang, { weekday: 'long', hour: '2-digit', minute: '2-digit' })
     const key = a.level >= 100 ? 'm.usageReached' : a.window === 'fiveHour' ? 'm.usageSession' : a.window === 'sevenDay' ? 'm.usageWeek' : 'm.usageSpend'
-    toast(tr(key, { agent: AGENT_NAMES[agent], n: a.level, window: tr(`m.window.${a.window}`) }), a.resetsAt ? tr('m.usageResets', { when }) : '')
+    const fullAt = a.level < 100 ? forecast(next[a.window], a.window, Date.now())?.fullAt : null
+    const full = fullAt ? whenText(fullAt) : undefined
+    toast(tr(key, { agent: AGENT_NAMES[agent], n: a.level, window: tr(`m.window.${a.window}`) }), [full && tr('m.usageFull', { when: full }), a.resetsAt && tr('m.usageResets', { when })].filter(Boolean).join(' · '))
     send(CH.worry)
     // and a peek on the island: a ring as full as the limit is used
-    send(CH.notice, { kind: 'usage', agent: AGENT_NAMES[agent], window: a.window, level: a.level, when: a.resetsAt ? when : '' })
+    send(CH.notice, { kind: 'usage', agent: AGENT_NAMES[agent], window: a.window, level: a.level, when: a.resetsAt ? when : '', full })
   }
 }
 
@@ -815,8 +852,10 @@ ipcMain.on(CH.act, (e, a: unknown) => {
   }
   if (a.do === 'chat.dictate') { native.request('input.dictate').catch(err => log.warn('dictate:', err.message)); return }
   if (a.do === 'chat.say') { const m = chat.messages.find(x => x.at === a.at && x.role === 'assistant'); if (m) void say(m.text); else send(CH.play, null); return }
+  if (a.do === 'awake') { save({ features: { keepAwake: a.on } }); return }
+  if (a.do === 'widget.act') { connectors.act(a.plugin, a.id, a.row, a.button); return }
   if (a.do === 'widget.open') {
-    const link = connectors.widgets.get(`${a.plugin}/${a.id}`)?.link
+    const w = connectors.widgets.get(`${a.plugin}/${a.id}`), link = a.row === undefined ? w?.link : w?.rows?.find(r => r.id === a.row)?.link
     if (link && /^https?:\/\//.test(link)) void shell.openExternal(link)
     return
   }
@@ -950,6 +989,7 @@ app.whenReady().then(async () => {
   }
   hub.on('change', () => {
     push()
+    applyAwake()
     checkBackground()
     // the question that peeked into the game is answered: out of the way again
     if (peeking && !hub.list().some(s => s.ask)) { peeking = false; send(CH.peek, false); updateVisibility() }
@@ -1083,11 +1123,12 @@ app.whenReady().then(async () => {
     if (seen) setTimeout(notify, 20_000).unref()
     else notify()
   })
-  hub.on('usage', (agent: Agent, prev: Usage | undefined, next: Usage) => { today.usage(agent, next); usageAlert(agent, prev, next) })
+  hub.on('usage', (agent: Agent, prev: Usage | undefined, next: Usage) => { today.usage(agent, next); usageAlert(agent, prev, next); waitForReset(agent, next) })
   onBattery = powerMonitor.isOnBatteryPower()
   powerMonitor.on('resume', () => schedulePrayer())
-  powerMonitor.on('on-battery', () => { onBattery = true; applyRest() })
-  powerMonitor.on('on-ac', () => { onBattery = false; applyRest() })
+  powerMonitor.on('on-battery', () => { onBattery = true; applyRest(); applyAwake() })
+  powerMonitor.on('on-ac', () => { onBattery = false; applyRest(); applyAwake() })
+  hub.on('cost', (agent: Agent, session: string, total: number) => today.cost(agent, session, total))
   hub.on('finished', (s: Session) => {
     history.add(s)
     if (s.agent !== 'cli' && s.prompt) {

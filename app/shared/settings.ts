@@ -156,6 +156,8 @@ const settingsSchema = z.object({
     batteries: z.boolean(),
     /** a notification (and a worried Pip) when a CLI passes 75%, 90% and 100% of its session or week */
     usageAlerts: z.boolean(),
+    /** while an agent works, the PC does not go to sleep (plugged in only; the screen may turn off) */
+    keepAwake: z.boolean(),
     /** which Windows notifications, by where they come from (problems with Pebble itself always show) */
     notify: z.object({ asks: z.boolean(), done: z.boolean(), connectors: z.boolean(), extras: z.boolean() }),
     /** pause what nobody needs while you are away, a game runs full screen, or the PC is on battery */
@@ -198,7 +200,7 @@ export const DEFAULTS: Settings = {
     cursor: { enabled: true }, opencode: { enabled: true }, aider: { enabled: true }, dsh: { enabled: true }
   },
   terminals: { minSeconds: 10 },
-  features: { sound: true, toasts: true, peeks: true, batteries: true, usageAlerts: true, notify: { asks: true, done: true, connectors: true, extras: true }, rest: { away: true, games: true, battery: true }, doneSeconds: 8 },
+  features: { sound: true, toasts: true, peeks: true, batteries: true, usageAlerts: true, keepAwake: false, notify: { asks: true, done: true, connectors: true, extras: true }, rest: { away: true, games: true, battery: true }, doneSeconds: 8 },
   strip: { items: ['time', 'cpu', 'gpu', 'gpuTemp', 'ram'] },
   quick: { translateTo: 'auto', tools: true, copyToAi: true },
   chat: { provider: 'free', model: '', readAloud: false, actions: true, voiceSend: true, voice: 'windows' },
