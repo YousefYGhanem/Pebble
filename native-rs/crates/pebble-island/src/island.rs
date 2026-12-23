@@ -919,6 +919,8 @@ impl Island {
         if text.is_empty() { return }
         let due = due_at(&self.field_text(&FieldId::TaskTime), self.now_ms);
         self.effects.push(Effect::Do(Do::TaskAdd { text, due, daily: self.views.daily }));
+        // no room (the app says so): your words stay in the box
+        if self.day.tasks.len() >= 100 && self.day.tasks.iter().all(|x| !x.done) { return }
         self.clear_field(&FieldId::Task);
         self.clear_field(&FieldId::TaskTime);
         self.views.daily = false;

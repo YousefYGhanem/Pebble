@@ -418,3 +418,35 @@ fn cli_notify_and_ask_waits_for_the_answer() {
     assert_eq!(testing::cli(&["notify", "x"], &dir), (2, String::new(), "Pebble Native is not running.".into()));
     assert_eq!(testing::cli(&["notify"], &dir).0, 64);
 }
+
+#[test]
+fn another_tool_that_ends_meanwhile_leaves_the_question_open_the_asked_one_closes_it() {
+    let t = start(true);
+    let hook = |name: &str, tool: &str, input: Value| json!({ "session_id": "s", "hook_event_name": name, "tool_name": tool, "tool_input": input });
+    let input = json!({ "questions": [{ "question": "Which?", "options": [{ "label": "A" }] }] });
+    let reply = t.post_later("/hook", hook("PermissionRequest", "AskUserQuestion", input.clone()));
+    t.asked();
+    t.post("/hook", hook("PreToolUse", "Read", json!({ "file_path": "a" })));
+    t.post("/hook", hook("PostToolUse", "Read", json!({ "file_path": "a" })));
+    assert!(t.s("s").ask.is_some() && t.s("s").status == Status::Question && t.s("s").detail.contains("AskUserQuestion"));
+    let mut answered = input;
+    answered["answers"] = json!({ "Which?": "A" });
+    t.post("/hook", hook("PostToolUse", "AskUserQuestion", answered));
+    assert_eq!(json_of(reply.join().unwrap()), json!({}));
+    assert!(t.s("s").ask.is_none());
+    // a permission: the same tool with another input is not the one that was asked
+    let reply = t.post_later("/hook", hook("PermissionRequest", "Bash", json!({ "command": "b" })));
+    t.asked();
+    t.post("/hook", hook("PostToolUse", "Bash", json!({ "command": "a" })));
+    assert!(t.s("s").ask.is_some());
+    t.post("/hook", hook("PostToolUse", "Bash", json!({ "command": "b" })));
+    assert_eq!(json_of(reply.join().unwrap()), json!({}));
+}
+
+#[test]
+fn a_script_question_nobody_answered_goes_away_with_its_wait() {
+    let t = start(true);
+    let Reply::Hold(p) = t.hub.inner.ask(json!({ "question": "Ship?" }).as_object().unwrap()) else { panic!("held") };
+    assert!(t.hub.inner.gone(&p));
+    assert!(t.hub.sessions().is_empty());
+}

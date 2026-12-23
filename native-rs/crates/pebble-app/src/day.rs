@@ -223,7 +223,7 @@ impl App {
             was_break: o.was_break, round_s: i64::from(o.round_seconds), today: o.today, long_break_due: o.break_seconds == Some(focus::LONG_BREAK_SECONDS),
         });
         let clips = td.clips.items().iter().map(|it| match &it.content {
-            Content::Text(text) => d::Clip { id: it.id, text: Some(if clip::looks_secret(text) { clip::mask(text) } else { text.clone() }), thumb: None, size: String::new(), pinned: it.pinned, at: it.at },
+            Content::Text(text) => d::Clip { id: it.id, text: Some(if clip::looks_secret(text) { clip::mask(text) } else { text.chars().take(300).collect() } /* the list shows its start */), thumb: None, size: String::new(), pinned: it.pinned, at: it.at },
             Content::Picture(p) => d::Clip { id: it.id, text: None, thumb: td.thumbs.get(&it.id).cloned(), size: format!("{} × {}", p.width, p.height), pinned: it.pinned, at: it.at },
         }).collect();
         let day = Day {
@@ -279,6 +279,9 @@ impl App {
         }
         self.push_day();
     }
+
+    /// Lyrics (or Music) switched on during a song: this one's too, not only the next one's.
+    pub(crate) fn lyrics_now(&self) { if self.today.lyrics.1.is_empty() { self.fetch_lyrics(self.today.track.clone()); } }
 
     fn fetch_lyrics(&self, key: String) {
         let s = &self.store.settings.music;
@@ -382,10 +385,16 @@ impl App {
             Do::ClipPin(id) => td.clips.toggle_pin(id),
             Do::ClipRemove(id) => if let Some(it) = td.clips.remove(id) { self.offer_undo(Undone::Clips(vec![it]), "i.undo.clip"); },
             Do::ClipClear => { let all = td.clips.clear(); if !all.is_empty() { self.offer_undo(Undone::Clips(all), "i.undo.clipboard"); } }
-            Do::NoteNew => if let Some(id) = td.notes.create(now) { self.save_notes(); self.island.show_note(id); },
+            Do::NoteNew => match td.notes.create(now) {
+                Some(id) => { self.save_notes(); self.island.show_note(id); }
+                None => self.toast(&t("i.page.notes", &[]), &t("i.full", &[("n", &pebble_extras::notes::MAX.to_string())]), None, None),
+            },
             Do::NoteDelete(id) => if td.notes.delete(&id) { self.save_notes(); self.offer_undo(Undone::Note, "i.undo.note"); },
             Do::NoteSave(id, text) => if td.notes.edit(&id, &text, now) { self.save_notes(); },
-            Do::TaskAdd { text, due, daily } => if td.todos.add(&text, due, daily, now).is_some() { self.save_todos(); },
+            Do::TaskAdd { text, due, daily } => match td.todos.add(&text, due, daily, now) {
+                Some(_) => self.save_todos(),
+                None => self.toast(&t("i.todo.title", &[]), &t("i.full", &[("n", &pebble_extras::todos::MAX.to_string())]), None, None),
+            },
             Do::TaskToggle(id) => if td.todos.toggle(&id, now) { self.save_todos(); },
             Do::TaskRemove(id) => if td.todos.delete(&id) { self.save_todos(); self.offer_undo(Undone::Todo, "i.undo.todo"); },
             Do::FocusStart { seconds, on_break } => { td.focus.start(seconds.clamp(1, i64::from(focus::MAX_SECONDS)) as u32, on_break, now); self.focus_sound(); }
@@ -401,7 +410,7 @@ impl App {
             Do::Remind(yes) => if let Some((r, _, _)) = td.remind.take() {
                 let w = self.store.settings.wellness.clone();
                 match r {
-                    Remind::Task(id) => { if yes { td.todos.toggle(&id, now); } else { td.todos.snooze(&id, pebble_extras::todos::SNOOZE_MINUTES, now); } self.save_todos(); }
+                    Remind::Task(id) => { if yes { td.todos.finish(&id, now); } else { td.todos.snooze(&id, pebble_extras::todos::SNOOZE_MINUTES, now); } self.save_todos(); }
                     Remind::Water => td.well = wellness::answer(&td.well, wellness::Kind::Water, yes, now, &w),
                     Remind::Stand => td.well = wellness::answer(&td.well, wellness::Kind::Stand, yes, now, &w),
                 }

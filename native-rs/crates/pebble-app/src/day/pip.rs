@@ -40,8 +40,7 @@ impl Today {
                     Label { seconds: *seconds, ..Label::named(if name.is_empty() { "timer" } else { "timerNamed" }, name) }, Some(Undo::Timer(id)))
             }
             Act::AddTask { text, due, daily } => {
-                if self.todos.list.len() >= todos::MAX { return Err(format!("the list is full ({} tasks): the user has to remove some first", todos::MAX)) }
-                let id = self.todos.add(text, *due, *daily, now).ok_or("the task was not added")?;
+                let id = self.todos.add(text, *due, *daily, now).ok_or(format!("the list is full ({} tasks): the user has to remove some first", todos::MAX))?;
                 self.keep_todos();
                 let when = due.map(|t| format!(", {} {}", if *daily { "every day from" } else { "reminder at" }, local_time(t))).unwrap_or_default();
                 done(format!("Added task \"{text}\"{when} (id {id})"),

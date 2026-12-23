@@ -196,6 +196,8 @@ impl App {
     fn bind_shortcuts(&mut self) {
         let g = &self.store.settings.general;
         let mut taken = vec![];
+        // all let go first, so two can swap their keys
+        for id in [hotkeys::TOGGLE, hotkeys::TUCK, hotkeys::ALLOW, hotkeys::DENY, hotkeys::MIC, hotkeys::BUDDY, hotkeys::VOICE, hotkeys::QUICK, hotkeys::STRIP] { hotkeys::bind(self.win.hwnd, id, ""); }
         for (name, (id, keys)) in ["toggleShortcut", "tuckShortcut", "allowShortcut", "denyShortcut", "micShortcut", "buddyShortcut", "voiceShortcut", "quickShortcut", "stripShortcut"].iter().zip( [(hotkeys::TOGGLE, &g.toggle_shortcut), (hotkeys::TUCK, &g.tuck_shortcut), (hotkeys::ALLOW, &g.allow_shortcut), (hotkeys::DENY, &g.deny_shortcut), (hotkeys::MIC, &g.mic_shortcut), (hotkeys::BUDDY, &g.buddy_shortcut), (hotkeys::VOICE, &g.voice_shortcut), (hotkeys::QUICK, &g.quick_shortcut), (hotkeys::STRIP, &g.strip_shortcut)]) {
             if !hotkeys::bind(self.win.hwnd, id, keys) {
                 warn!("shortcuts", "{keys} is taken by another app (or not a shortcut Windows can register)");
@@ -239,6 +241,8 @@ impl App {
         let now = (self.store.settings.clone(), self.store.theme.clone());
         if now == self.applied { return self.settings_push() }
         let shortcuts = now.0.general != self.applied.0.general;
+        let lyrics = |s: &pebble_core::settings::Settings| s.music.enabled && s.music.lyrics;
+        let lyrics = lyrics(&now.0) && !lyrics(&self.applied.0);
         self.applied = now;
         self.island.set_theme(self.store.settings.clone(), self.store.theme.clone());
         self.place();
@@ -246,6 +250,7 @@ impl App {
         self.agents.apply(&self.store.settings);
         self.chat.follow_desktop(&self.store.settings.chat_apps.desktop);
         if shortcuts { self.bind_shortcuts(); }
+        if lyrics { self.lyrics_now(); }
         self.connectors_context();
         self.push_day();
         self.settings_push();

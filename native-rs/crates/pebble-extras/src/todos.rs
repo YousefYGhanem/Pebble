@@ -86,14 +86,18 @@ impl Todos {
     pub fn save(&self) -> std::io::Result<()> { write_json(&self.file, &self.list) }
 
     /// A new task at the top: trimmed, cut at 300 characters; None if it is empty. Returns its id.
+    /// A full list gives up its oldest finished task; one of open tasks only takes no more (None).
     pub fn add(&mut self, text: &str, due: Option<i64>, daily: bool, now: i64) -> Option<String> {
         let text: String = text.trim().chars().take(MAX_TEXT).collect();
         if text.is_empty() { return None }
+        if self.list.len() >= MAX { let i = self.list.iter().rposition(|t| t.done)?; self.list.remove(i); }
         let id = new_id(now, &mut self.seq);
         self.list.insert(0, Todo { id: id.clone(), text, at: now, done: false, done_at: None, due: due.filter(|&d| d > 0), daily: daily.then_some(true) });
-        self.list.truncate(MAX);
         Some(id)
     }
+
+    /// Ticks an open task (the reminder's Done); false when it is ticked already, or gone.
+    pub fn finish(&mut self, id: &str, now: i64) -> bool { self.list.iter().any(|t| t.id == id && !t.done) && self.toggle(id, now) }
 
     /// Ticks or unticks a task ([`toggle_todo`]).
     pub fn toggle(&mut self, id: &str, now: i64) -> bool {
@@ -166,6 +170,19 @@ mod tests {
 
     const L: Local = Local { tz_min: 0 };
     fn todo(id: &str) -> Todo { Todo { id: id.into(), text: id.into(), at: 0, done: false, done_at: None, due: None, daily: None } }
+
+    #[test]
+    fn a_full_list_drops_an_old_finished_task_never_an_open_one() {
+        let d = tempfile::tempdir().unwrap();
+        let mut t = Todos::load(d.path());
+        for i in 0..MAX { t.add(&format!("t{i}"), None, false, 1); }
+        assert_eq!(t.add("one more", None, false, 1), None);
+        assert_eq!((t.list.len(), t.list[MAX - 1].text.as_str()), (MAX, "t0"));
+        let id = t.list[50].id.clone();
+        assert!(t.finish(&id, 2) && !t.finish(&id, 3) && t.list[50].done, "Done twice never reopens it");
+        assert!(t.add("one more", None, false, 1).is_some());
+        assert!(t.list.len() == MAX && t.list.iter().all(|x| x.id != id));
+    }
 
     #[test]
     fn ticking_and_daily_tasks() {
