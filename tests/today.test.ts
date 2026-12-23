@@ -108,6 +108,16 @@ test('the day line: things with a time today, 8 to 20 or longer when needed, and
   expect(dayLine({ now, ...none, focus: { seconds: 1500, left: 900 } }).marks).toEqual([]) // paused: no end to show
 })
 
+test('usage today: a report a point lower, or an old one, is no new week', () => {
+  const now = at('2026-11-07T10:00'), end = at('2026-11-10T00:00'), day = 86_400_000
+  let d: Days = { today: emptyDay(now), yesterday: null }
+  const spent = (used: number, resetsAt: number) => { d = addUsage(d, now, 'claude', { sevenDay: { used, resetsAt } }); return spentOf(d.today.spent.claude!) }
+  expect([spent(40, end), spent(45, end), spent(44, end + 900), spent(20, end), spent(46, end)]).toEqual([0, 5, 5, 5, 6])
+  expect([spent(3, end + 7 * day), spent(46, end), spent(5, end + 7 * day)]).toEqual([9, 9, 11]) // a real new week, then an old report
+  const tokens = (week: number) => { d = addUsage(d, now, 'dsh', { tokens: { session: 1, week } }); return spentOf(d.today.spent.dsh!) }
+  expect([tokens(1000), tokens(1500), tokens(900), tokens(1000)]).toEqual([0, 500, 500, 600]) // last week's tokens dropped out
+})
+
 test('forecast: the pace since the window started, and only when it says something', () => {
   const now = at('2026-11-07T12:00'), h = 3_600_000
   // 2.5 h into the 5-hour session, 80% used: full in 37.5 minutes, before the reset

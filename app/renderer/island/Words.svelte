@@ -16,7 +16,7 @@
 <span class:paused={!playing}>{#each words as w, i (i)}<span class="w" style:animation-delay="{Math.round(starts[i]! - began)}ms">{w}</span>{' '}{/each}</span>
 
 <style>
-  .w { unicode-bidi: normal; animation: sung 0.32s ease-out both; }
+  .w { unicode-bidi: normal; animation: sung 0.32s steps(8) both; } /* in steps: a smooth fade repaints at the full rate of a 360 Hz screen */
   .paused .w { animation-play-state: paused; }
   @keyframes sung { from { opacity: 0.42; } to { opacity: 1; } }
 </style>

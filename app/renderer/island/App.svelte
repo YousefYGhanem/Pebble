@@ -283,7 +283,9 @@
     if (s.extras.art !== lastArt) { lastArt = s.extras.art; album = null; if (lastArt) albumColor(lastArt).then(c => (album = c)) }
   })
   let prevFocus: ExtrasState['focus'] = null, lastArt: string | null = null, prevSleepy = false, lastUpdate: string | null = null
-  window.pebble.onPeak(emitPeak)
+  // while frames run (Pip dances to the music) the wave moves with them: two clocks would paint the window twice as often
+  let level: number | null = null
+  window.pebble.onPeak(p => { if (running) level = p; else emitPeak(p) })
   ;(navigator as Navigator & { getBattery?: () => Promise<{ level: number; charging: boolean; addEventListener(e: string, f: () => void): void }> }).getBattery?.().then(b => {
     const read = () => (battery = { level: Math.round(b.level * 100), charging: b.charging })
     read(); b.addEventListener('levelchange', read)
@@ -452,6 +454,7 @@
 
     let mood: Mood = 'idle'
     try { mood = draw(t, dt) } catch (err) { console.error('island frame:', err) } // one bad frame must never stop the island
+    if (level !== null) { emitPeak(level); level = null }
 
     const moving = !rect.settled || !light.settled || [top0, splitW, eyes, eyeDx, eyeY, pipS, lookX, lookY].some(sp => !sp.settled)
     const blinking = t - blinkAt < 160
@@ -491,10 +494,13 @@
 
   function draw(t: number, dt: number): Mood {
     const ctx = canvas!.getContext('2d')!
-    const W = innerWidth, H = innerHeight, dpr = devicePixelRatio
+    // a small island at rest needs only the top of the window (its shadow counted): every frame uploads the whole canvas
+    const small = mode !== 'open' && mode !== 'ask' && rect.settled && top0.settled && kickAt < 0 && phase === 'normal' && !particlesAlive()
+    const W = innerWidth, H = small ? Math.min(innerHeight, Math.ceil((top0.value + rect.value.h + 24) / 64) * 64) : innerHeight, dpr = devicePixelRatio
     if (canvas!.width !== Math.round(W * dpr) || canvas!.height !== Math.round(H * dpr)) {
       canvas!.width = Math.round(W * dpr)
       canvas!.height = Math.round(H * dpr)
+      canvas!.style.height = `${H}px`
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, W, H)

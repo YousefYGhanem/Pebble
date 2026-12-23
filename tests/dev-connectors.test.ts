@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
-import { test, expect } from 'vitest'
+import { test, expect, vi } from 'vitest'
 import { isShared, listeners } from '../app/main/connectors/ports'
 import { makeApi, startPlugin, type ToMain } from '../app/main/connectors/runner'
 import { manifestSchema } from '../app/shared/connectors'
@@ -77,6 +77,33 @@ test('GitHub: a merge names the commit the card showed, and a refusal says why',
   await h.action({ id: 'card', row: 'o/r#7', button: 'merge' })
   expect(sent.at(-1)).toEqual({ type: 'acted', id: 'card', row: 'o/r#7', error: undefined })
   h.stop()
+})
+
+test('GitHub: one quick look at a time while CI runs, also without notifications; no merge past a failed status', async () => {
+  vi.useFakeTimers()
+  try {
+    const sent: ToMain[] = [], api = 'https://api.github.com'
+    let searches = 0, running = true
+    const pr = { number: 7, title: 'Fix', html_url: 'https://github.com/o/r/pull/7', repository_url: `${api}/repos/o/r`, head: { sha: 'abc' }, mergeable: true, mergeable_state: 'unstable' }
+    const fetch = (async (u: URL) => {
+      const p = u.pathname
+      if (p === '/notifications') return new Response('{}', { status: 403 }) // a fine-grained token
+      if (p === '/search/issues' && u.search.includes('author')) { searches++; await new Promise(r => setTimeout(r, 2000)) }
+      return Response.json(p.endsWith('/check-runs') ? { total_count: 1, check_runs: [{ status: running ? 'in_progress' : 'completed', conclusion: running ? null : 'success' }] }
+        : p === '/search/issues' ? (u.search.includes('author') ? { total_count: 1, items: [pr] } : { total_count: 0, items: [] }) : pr)
+    }) as unknown as typeof globalThis.fetch
+    const manifest = manifestSchema.parse(JSON.parse(fs.readFileSync('plugins/github/plugin.json', 'utf8')))
+    const h = makeApi({ manifest, settings: {}, secrets: { token: 't' }, store: {}, send: m => sent.push(m), fetch })
+    await startPlugin(fs.readFileSync('plugins/github/index.js', 'utf8'), 'github', h.api)
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    searches = 0
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(searches).toBeLessThanOrEqual(26) // every 30 s, and the regular look every 2 minutes
+    running = false
+    await vi.advanceTimersByTimeAsync(3 * 60_000)
+    expect(sent.findLast(m => m.type === 'widget' && m.widget.id === 'card')).toMatchObject({ widget: { lines: [], rows: [{ id: 'o/r#7', buttons: [] }] } })
+    h.stop()
+  } finally { vi.useRealTimers() }
 })
 
 test('stopping a server: who listens on the port, and never a program that serves others', () => {

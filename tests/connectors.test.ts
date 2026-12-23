@@ -356,6 +356,10 @@ test('a row\'s button: only one the card shows, once at a time, and what went wr
   expect(row().busy).toBe('go') // a newer card in the meantime
   say({ type: 'acted', id: 'c', row: 'r', error: 'no' })
   expect(row()).toMatchObject({ busy: undefined, note: 'no' })
+  say({ type: 'log', level: 'error', text: 'offline' })
+  expect(host.list()[0]!.problem).toBe('offline')
+  say({ type: 'worked' }) // the next look went well
+  expect(host.list()[0]!.problem).toBeUndefined()
   say({ type: 'stopPort', port: 3000 }) // not in its permissions
   expect(stopPort).not.toHaveBeenCalled()
   host.stopAll()

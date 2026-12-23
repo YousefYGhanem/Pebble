@@ -9,14 +9,15 @@
   let { w, act }: { w: Widget; act: (a: Action) => void } = $props()
   const ICON: Record<string, string> = { approve: 'check', merge: 'merge', rerun: 'history', stop: 'stop' }
   const SURE_MS = 3000
-  let asking = $state('')
+  let asking = $state(''), since = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   const off = () => { clearTimeout(timer); asking = '' }
   $effect(() => () => clearTimeout(timer))
 
   function press(row: string, b: { id: string; sure?: boolean }) {
     const key = `${row}/${b.id}`
-    if (b.sure && asking !== key) { clearTimeout(timer); asking = key; timer = setTimeout(off, SURE_MS); return }
+    if (b.sure && asking !== key) { clearTimeout(timer); asking = key; since = performance.now(); timer = setTimeout(off, SURE_MS); return }
+    if (b.sure && performance.now() - since < 350) return // a double click is not a yes
     off()
     act({ do: 'widget.act', plugin: w.plugin, id: w.id, row, button: b.id })
   }

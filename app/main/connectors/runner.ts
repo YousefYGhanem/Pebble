@@ -17,6 +17,7 @@ export type ToMain =
   | { type: 'windows' }
   | { type: 'acted'; id: string; row: string; error?: string }
   | { type: 'stopPort'; port: number }
+  | { type: 'worked' } // a regular look went well
   | { type: 'ready' }
   | { type: 'exit'; code: number } // this plugin ended (its process may run on, for the others)
 
@@ -115,9 +116,10 @@ export function makeApi(o: {
     settings: Object.freeze({ ...o.settings }),
     every(every: string | number, fn: () => unknown) {
       const ms = interval(every)
-      jobs.push(fn)
-      if (!paused) void safely(fn)
-      timers.push(setInterval(() => { if (!paused) void safely(fn) }, ms))
+      const look = async () => { await fn(); send({ type: 'worked' }) }
+      jobs.push(look)
+      if (!paused) void safely(look)
+      timers.push(setInterval(() => { if (!paused) void safely(look) }, ms))
     },
     after(ms: number, fn: () => unknown) { timers.push(setTimeout(() => void safely(fn), Math.max(0, ms))) },
     fetch: request,

@@ -47,7 +47,7 @@ export function forecast(l: Limit | undefined, window: UsageWindow, now: number)
 // ---------- the day ----------
 
 /** How much of a CLI's usage went today: % of the week (plans) or tokens (pay as you go). */
-export interface Spent { unit: '%' | 'tokens'; base: number; prev: number; acc: number }
+export interface Spent { unit: '%' | 'tokens'; base: number; prev: number; acc: number; /** %: when that week starts over, as last reported */ at?: number }
 
 export interface Day {
   /** local date, YYYY-MM-DD */
@@ -111,16 +111,23 @@ export function addCost(d: Days, now: number, agent: Agent, session: string, tot
     today: { ...v.today, agents: { ...v.today.agents, [agent]: { ...a, cost: (a.cost ?? 0) + more } } } }
 }
 
-/** A usage report: the first one of the day is the starting point; a window that resets mid-day keeps what went before. */
+/**
+ * A usage report: the first one of the day is the starting point; a week that starts over mid-day keeps what went before.
+ * A lower % alone is no new week: the status line and Anthropic differ by a point, and an idle session tells an old one.
+ */
 export function addUsage(d: Days, now: number, agent: Agent, u: Usage): Days {
   const unit = u.sevenDay ? '%' : u.tokens ? 'tokens' : null
   if (!unit) return d
   const v = unit === '%' ? u.sevenDay!.used : u.tokens!.week
   const v0 = daysAt(d, now), { today } = v0
-  const s = today.spent[agent]
-  const next: Spent = !s || s.unit !== unit ? { unit, base: v, prev: v, acc: 0 }
-    : v < s.prev ? { unit, base: 0, prev: v, acc: s.acc + s.prev - s.base }
-    : { ...s, prev: v }
+  const s = today.spent[agent], at = u.sevenDay?.resetsAt || undefined
+  const later = s?.at && at ? at - s.at : null // how much later this report's week ends (null: not known)
+  if (s?.unit === unit && later !== null && later < -3_600_000) return v0 // still about last week
+  const next: Spent = !s || s.unit !== unit ? { unit, base: v, prev: v, acc: 0, at }
+    : v >= s.prev ? { ...s, prev: v, at: at ?? s.at }
+    : unit === 'tokens' ? { ...s, base: s.base - (s.prev - v), prev: v } // the last 7 days: old ones dropped out
+    : (later === null ? v < s.prev / 2 : later > 3_600_000) ? { unit, base: 0, prev: v, acc: s.acc + s.prev - s.base, at }
+    : s
   return { ...v0, today: { ...today, spent: { ...today.spent, [agent]: next } } }
 }
 

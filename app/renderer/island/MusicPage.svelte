@@ -171,7 +171,7 @@
   /* the whole song's length: the played line's own shape and colour, faded */
   .progress::before { content: ''; position: absolute; inset: 8px 0; border-radius: 3px; background: color-mix(in srgb, var(--line) 30%, transparent); }
   .progress.seekable { cursor: pointer; }
-  .fill { position: relative; height: 100%; border-radius: 3px; background: var(--line); transition: width 1s linear; }
+  .fill { position: relative; height: 100%; border-radius: 3px; background: var(--line); } /* no transition: it moves about 1 px a second, and an endless one repaints at the screen's full rate */
   /* a wave cut out of the line and its track, in step (a still shape: no frames to draw); flat again when paused */
   .fill.wavy { height: 10px; margin-top: -2.5px; border-radius: 0; -webkit-mask: var(--wave); mask: var(--wave); }
   .progress.wavy::before { inset: 5.5px 0; border-radius: 0; -webkit-mask: var(--wave); mask: var(--wave); }

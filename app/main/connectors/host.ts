@@ -268,6 +268,7 @@ export class ConnectorHost extends EventEmitter {
         if (!f?.builtIn || !f.manifest.permissions.stopServers || !this.o.stopPort) { answer('not allowed'); return }
         this.o.stopPort(m.port).then(() => answer(), err => answer((err as Error).message)); return
       }
+      case 'worked': if (this.problems.delete(id)) this.emit('change'); return // what went wrong before is over
       case 'remove': this.widgets.delete(`${id}/${m.id}`); this.emit('change'); return
       case 'notify': this.emit('notify', { title: m.title, body: m.body, link: m.link }); return
       case 'log': log[m.level](`${name}: ${m.text}`); if (m.level === 'error') { this.problems.set(id, m.text.slice(0, 200)); this.emit('change') } return

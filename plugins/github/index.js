@@ -11,6 +11,9 @@ function ciState(runs) {
   return { total, done, failed, running: done < total }
 }
 
+/** GitHub would merge it, and nothing speaks against it: "unstable" is a failed or waiting status that is no check run. */
+const canMerge = pr => pr.mergeable === true && !['unstable', 'blocked', 'behind'].includes(pr.mergeable_state)
+
 /** What you can do with one of your own pull requests: run failed checks again, or merge once everything passed. */
 function buttonsFor(pr) {
   if (pr.ci.running) return []
@@ -56,9 +59,9 @@ module.exports = pebble => {
   const approved = new Map() // when you approved it: GitHub's search still lists it for a while
   let soon = false // a quick look is already planned
   async function look() {
-    soon = false
     const reviews = await pebble.fetchJSON(`${API}/search/issues?q=${encodeURIComponent('is:open is:pr review-requested:@me archived:false')}&per_page=5`, opts)
-    const notes = await pebble.fetchJSON(`${API}/notifications?per_page=50`, opts)
+    // a fine-grained token may not read notifications (GitHub only lets classic ones): the rest still works
+    const notes = await pebble.fetchJSON(`${API}/notifications?per_page=50`, opts).catch(() => null)
     const mine = await pebble.fetchJSON(`${API}/search/issues?q=${encodeURIComponent('is:open is:pr author:@me archived:false')}&per_page=5`, opts)
 
     // CI of your own pull requests: the head commit's check runs (at most 5 PRs)
@@ -66,8 +69,9 @@ module.exports = pebble => {
     for (const pr of mine.items) {
       const repo = pr.repository_url.replace(`${API}/repos/`, '')
       const full = await pebble.fetchJSON(`${API}/repos/${repo}/pulls/${pr.number}`, opts)
+      if (full.state === 'closed') continue // merged a moment ago: the search still lists it
       const runs = await pebble.fetchJSON(`${API}/repos/${repo}/commits/${full.head.sha}/check-runs?per_page=100`, opts)
-      prs.push({ id: `${repo}#${pr.number}`, title: pr.title, number: pr.number, repo, mergeable: full.mergeable === true, draft: !!pr.draft, url: pr.html_url, sha: full.head.sha, ci: ciState(runs.check_runs), all: runs.total_count <= runs.check_runs.length })
+      prs.push({ id: `${repo}#${pr.number}`, title: pr.title, number: pr.number, repo, mergeable: canMerge(full), draft: !!pr.draft, url: pr.html_url, sha: full.head.sha, ci: ciState(runs.check_runs), all: runs.total_count <= runs.check_runs.length })
     }
     const failing = prs.filter(p => p.ci.failed)
     const running = prs.filter(p => p.ci.running && p.ci.total)
@@ -77,7 +81,7 @@ module.exports = pebble => {
     if (r) {
       pebble.widget('ci', { kind: 'activity', title: `${r.repo.split('/')[1]} #${r.number}`, text: `CI ${r.ci.done}/${r.ci.total}${r.ci.failed ? ` · ${r.ci.failed} failed` : ''}`, icon: 'run',
         tone: r.ci.failed ? 'error' : 'info', progress: Math.round((r.ci.done / r.ci.total) * 100), link: `${r.url}/checks` })
-      if (!soon) { soon = true; pebble.after(30_000, look) }
+      if (!soon) { soon = true; pebble.after(30_000, () => { soon = false; return look() }) }
     } else pebble.remove('ci')
 
     const asked = reviews.items.map(i => ({ repo: i.repository_url.replace(`${API}/repos/`, ''), number: i.number, title: i.title, url: i.html_url }))
@@ -85,7 +89,7 @@ module.exports = pebble => {
     known = new Map([...prs, ...asked].map(p => [p.id, p]))
     const name = p => `${p.repo.split('/')[1]} #${p.number}`
     const n = Math.max(0, reviews.total_count - (reviews.items.length - asked.length))
-    pebble.widget('count', { kind: 'chip', text: `${n ? n + ' review' + (n > 1 ? 's' : '') : '✓'}${notes.length ? ' · ' + notes.length + ' unread' : ''}`, tone: failing.length ? 'error' : n ? 'warn' : 'ok' })
+    pebble.widget('count', { kind: 'chip', text: `${n ? n + ' review' + (n > 1 ? 's' : '') : '✓'}${notes?.length ? ' · ' + notes.length + ' unread' : ''}`, tone: failing.length ? 'error' : n ? 'warn' : 'ok' })
     pebble.widget('card', {
       kind: 'card', title: 'GitHub', icon: 'agents',
       text: n ? `${n} review${n > 1 ? 's' : ''} for you` : 'No reviews waiting',
@@ -96,7 +100,7 @@ module.exports = pebble => {
           tone: p.ci.failed ? 'error' : p.ci.running ? 'info' : 'ok',
           sub: `${name(p)}${p.draft ? ' · draft' : ''}${p.ci.failed ? ` · ${p.ci.failed} check${p.ci.failed > 1 ? 's' : ''} failed` : p.ci.running ? ` · checks ${p.ci.done}/${p.ci.total}` : p.ci.total ? ' · checks passed' : ''}` }))
       ],
-      lines: [`${notes.length} unread notification${notes.length === 1 ? '' : 's'}`],
+      lines: notes ? [`${notes.length} unread notification${notes.length === 1 ? '' : 's'}`] : [],
       link: n ? 'https://github.com/pulls/review-requested' : 'https://github.com/notifications'
     })
 
