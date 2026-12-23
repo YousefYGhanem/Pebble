@@ -641,6 +641,7 @@ fn pick(ui: &mut Ui, v: &View, c: &pebble_connectors::View, fl: &pebble_connecto
 
 /// The release notes that come with Pebble Native, newest first (add each release's file here).
 pub const NOTES: &[(&str, &str)] = &[
+    ("0.9.0", include_str!("../../../release-notes/0.9.0.md")),
     ("0.8.0", include_str!("../../../release-notes/0.8.0.md")),
     ("0.7.1", include_str!("../../../release-notes/0.7.1.md")),
     ("0.7.0", include_str!("../../../release-notes/0.7.0.md")),
