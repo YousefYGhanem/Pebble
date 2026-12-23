@@ -181,12 +181,13 @@ fn reply_typed_into_the_terminal_by_pebble_the_stop_hook_lets_go_with_nothing() 
 fn status_line_usage_for_the_ring_model_and_context_per_session_and_the_line_to_print() {
     let t = start(true);
     t.post("/hook", json!({ "session_id": "u", "hook_event_name": "UserPromptSubmit", "prompt": "x" }));
-    let r = t.post("/status", json!({ "session_id": "u", "model": { "display_name": "Opus" }, "context_window": { "used_percentage": 41.6 }, "rate_limits": { "five_hour": { "used_percentage": 23, "resets_at": 1800000000 }, "seven_day": { "used_percentage": 61, "resets_at": 1800500000 } } }));
+    let r = t.post("/status", json!({ "session_id": "u", "model": { "display_name": "Opus" }, "context_window": { "used_percentage": 41.6 }, "cost": { "total_cost_usd": 1.5 }, "rate_limits": { "five_hour": { "used_percentage": 23, "resets_at": 1800000000 }, "seven_day": { "used_percentage": 61, "resets_at": 1800500000 } } }));
     assert_eq!(r.1, "Opus · ctx 42% · 5h 23%");
     let usage = t.hub.usage().into_iter().find(|(a, _)| *a == Agent::Claude).unwrap().1;
     assert_eq!(usage.five_hour, Some(Window { used: 23.0, resets_at: 1800000000000 }));
     let s = t.s("u");
     assert_eq!((s.model.as_deref(), s.context), (Some("Opus"), Some(41.6)));
+    assert!(t.events.try_iter().any(|e| matches!(e, Event::Cost(Agent::Claude, id, usd) if id == "u" && usd == 1.5)));
 }
 
 #[test]

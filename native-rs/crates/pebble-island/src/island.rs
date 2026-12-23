@@ -2,7 +2,7 @@
 // card and the open page, drawn in a window that never resizes. The app feeds it the hub's sessions and the mouse and
 // keyboard, steps it every frame while something moves, and carries out what it asks for (Effect).
 use crate::agents::{self, Page};
-use crate::day::{Day, Do, PageId, View, Views};
+use crate::day::{Day, Do, PageId, SURE, View, Views};
 use crate::pages;
 use crate::modes::{self, Mode};
 use crate::feel::{self, Tone};
@@ -152,7 +152,7 @@ pub struct Island {
     pub dropping: bool,
     /// measured last frame: the ask card's or the page's height
     content_h: f32,
-    hits: Vec<Hit>,
+    pub hits: Vec<Hit>,
     /// the toggle shortcut opened the island: focus its first target once the open island is painted
     focus_first: bool,
     effects: Vec<Effect>,
@@ -572,7 +572,7 @@ impl Island {
     }
 
     pub fn kick(&mut self) { if !self.reduced() { self.kick_at = Some(self.t); } }
-    fn cheer(&mut self, chirp: &'static str) { self.happy_at = self.t; self.kick(); self.effects.push(Effect::Chirp(chirp)); }
+    pub fn cheer(&mut self, chirp: &'static str) { self.happy_at = self.t; self.kick(); self.effects.push(Effect::Chirp(chirp)); }
     pub fn love(&mut self) {
         self.loved_at = self.t;
         self.effects.push(Effect::Chirp("love"));
@@ -593,6 +593,7 @@ impl Island {
             if t - self.hello_at > if self.reduced() { 0.0 } else { 1.1 } { self.phase = Phase::Normal; self.retarget(); }
         }
         if let Some((_, at)) = &self.peek && t - at > 3.0 { self.peek = None; self.retarget(); }
+        if self.views.sure.as_ref().is_some_and(|(_, at)| t - at > SURE) { self.views.sure = None; }
         self.eyes.target = match self.phase { Phase::Bye | Phase::Gone => 0.0, Phase::Hello => if self.rect.progress() > 0.85 { 100.0 } else { 0.0 }, Phase::Normal => 100.0 };
         if self.phase == Phase::Bye {
             if self.eyes.value < 5.0 { self.rect.set_target(DOT); }
@@ -654,6 +655,9 @@ impl Island {
             // the tick of a finished task draws itself; the page row's pill slides; Pip's words land; the cover leans
             || self.was_big && self.shown().first().is_some_and(|s| self.now_ms - s.at < 1_200)
             || self.views.moves_until > t
+            // "Sure?" runs out; a row's button works
+            || self.views.sure.is_some()
+            || (!self.reduced() && self.open && self.page_id == PageId::Widgets && self.day.widgets.iter().any(|w| w.rows.iter().any(|r| r.busy.is_some())))
             || matches!(self.phase, Phase::Hello | Phase::Bye) || self.hover_since.is_some() || self.left_at.is_some() || self.peek.is_some()
             // Pip moves only where it's drawn (a tucked island has no Pip to dance)
             || (!self.reduced() && self.mode() != Mode::Tucked && matches!(self.mood(), Mood::Dizzy | Mood::Dancing))
@@ -1014,6 +1018,7 @@ impl Island {
             Action::Do(Do::ChatSetBox(s)) => self.set_box(&s),
             Action::Do(Do::ChatEnter(_)) => { let text = self.field_text(&FieldId::Chat); self.effects.push(Effect::Do(Do::ChatEnter(text))); }
             Action::Do(d) => {
+                if !self.views.confirm(&d, self.t) { return }
                 if let Do::ClipCopy(id) = &d { self.views.copied = Some((*id, self.t + 1.2)); }
                 if let Do::NoteNew = &d { self.views.note = None; self.views.editing = None; }
                 self.effects.push(Effect::Do(d));
@@ -1028,6 +1033,12 @@ impl Island {
                 View::Minutes(n) if n > 0 => { self.views.minutes = n; self.clear_field(&FieldId::Minutes); }
                 View::Minutes(_) => self.add_task(),
                 View::Daily => self.views.daily = !self.views.daily,
+                View::WeekBy(by) if by != self.views.week_by => {
+                    self.views.week_was = (self.views.week_by, self.t);
+                    self.views.week_by = by;
+                    self.views.moves_until = self.views.moves_until.max(self.t + 0.5);
+                }
+                View::WeekBy(_) | View::WeekDay(_) => {} // a day shows while you point at it
             },
             _ => {}
         }
@@ -1223,12 +1234,16 @@ impl Island {
                     Mode::Resting => { self.resting(&mut ui, ox, oy, target.w)?; content_h }
                     Mode::Ask => self.ask_card(&mut ui, ox, oy, target.w, &shown)?,
                     Mode::Open => {
+                        // another page or tab: its bars fill, its rows arrive
+                        let agents = self.page_id == PageId::Agents;
+                        let key = Some((self.page_id, agents && self.page.history, agents && self.page.usage));
+                        if self.views.shown != key { (self.views.shown, self.views.shown_at) = (key, self.t); self.views.moves_until = self.views.moves_until.max(self.t + 1.0); }
                         let badges: Vec<PageId> = if shown.iter().any(|s| s.ask.is_some()) && self.page_id != PageId::Agents { vec![PageId::Agents] } else { vec![] };
                         pages::nav(&mut ui, &mut self.views, self.t, reduced, ox, oy + 12.0, self.page_id, &badges, &self.settings.island.hidden_pages)?;
                         let (ox, top) = (ox + slide_x, oy + pages::TOP);
                         let mut page = |ui: &mut Ui| -> Result<f32> {
                             Ok(if self.page_id == PageId::Agents {
-                                agents::page(ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked },
+                                agents::page(ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked, views: &self.views, week: &self.day.week, t: self.t, reduced },
                                     ox, top - 10.0, target.w, &shown, &self.usage, &self.history, self.now_ms, &self.settings)? - 10.0
                             } else {
                                 let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced, chat: &self.chat, page: &mut self.page, usage: &self.usage, album: self.album, stage: None };
@@ -1248,6 +1263,7 @@ impl Island {
                 Ok(())
             })??;
         }
+        if mode != Mode::Open { self.views.shown = None; }
         if mode == Mode::Open && self.page_id == PageId::Notes { self.note_changed(); }
         if mode == Mode::Open && self.page_id == PageId::Chat { self.chat_changed(); }
         // done and stopped sessions count as seen once you look at them on the Agents page

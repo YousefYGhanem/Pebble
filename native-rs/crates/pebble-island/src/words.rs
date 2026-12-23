@@ -79,6 +79,9 @@ pub fn status(s: pebble_state::Status) -> String {
     t_or(&format!("i.status.{id}")).map_or(id, String::from)
 }
 
+/// "15:20" when that is within 20 hours, else "Mon 15:20".
+pub fn soon_or_day(at: i64, now: i64) -> String { if at - now < 20 * 3_600_000 { pebble_core::time::clock_time(at) } else { pebble_core::time::day_time(at) } }
+
 #[cfg(test)]
 mod tests {
     use super::*;

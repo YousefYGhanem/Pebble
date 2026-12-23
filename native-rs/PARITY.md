@@ -196,14 +196,18 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Footer: usage ring with "session N% · week N%", or tokens for Codex and DeepSeek Harness | M1 | wip | |
 | Footer: context %, agent name, background, provider, model | M1 | wip | |
 | Footer: Jump to terminal and Hide from island | M1 | done | |
+| Keep the PC awake while an agent works: the cup in the footer, a switch in Settings → Notifications (off by default) | after 0.8 | wip | plugged in only; the screen may turn off; the Windows call is tested, a night with an agent is not |
 | "Done" and "stopped" count as seen once you look at them | M1 | wip | |
 | History tab: last 40 finished turns (project, agent, duration, files, age, prompt, first result line) | M1 | wip | `history.json`; Settings → Advanced → Clear history; stored 40; shows the newest 6 only (no scrolling yet) |
+| Your week on History: a bar a day, tasks, time or cost, the day you point at in large digits, each agent's part | after 0.8 | wip | `past` and `costs` in `today.json`; cost from Claude Code's status line; pictures checked |
 | Usage tab: every limit of every CLI (5-hour session, week, other weekly, spend limit, tokens) with a bar and the reset time | M1 | wip | a dot on the tab from 75% |
 | Usage tab: "sign-in expired" note when Claude's token cannot be renewed | M1 | wip | |
 | Claude plan usage: asks Anthropic every 5 minutes with Claude Code's sign-in (`~/.claude/.credentials.json`) | M1 | wip | `agents.claude.planUsage`, off by default |
 | Claude plan usage renews an expired sign-in and writes the new tokens back to the same file | M1 | n/a | tokens go only to Anthropic; Native on purpose does not renew an expired sign-in (usage.rs) |
 | Codex usage from its session files; DeepSeek Harness tokens from its logs | M1 | wip | |
 | Usage alerts at 75%, 90% and when reached: notification, peek and a worried Pip | M1 | wip | `features.usageAlerts`; session, week, spend |
+| Usage forecast: a faint part of the bar and "At this pace, full at 15:20"; the alerts say it too; a limit whose reset has passed shows 0% | after 0.8 | wip | `today::forecast`, `usage_now`; pictures checked, a real limit not yet |
+| A limit at 90% or more starts over: notification, peek, happy Pip | after 0.8 | wip | looked at each second (`reset_look`); not checked live yet |
 | Permission card: "{project} wants to use {tool}" with the summary of the change | M1 | done | |
 | Permission buttons: Allow, Always allow (when offered), Deny | M1 | wip | risky tools are not highlighted as the likely choice |
 | Question card: pick options (single or multi-select) or type your own answer; Send answer | M1 | wip | answers go in `updatedInput.answers` |
@@ -449,6 +453,8 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | GitHub: unread notifications; chip "N reviews · M unread" | M4 | wip | |
 | GitHub: open PRs' CI as a live activity (checks done of all, a look every 30 s), then passed or failed | M4 | wip | notifications "CI passed", "CI failed" |
 | GitHub: card on Home | M4 | wip | |
+| GitHub: approve, merge (only the commit you saw) and run failed checks again from the card, with a second press | after 0.8 | wip | tested against made-up answers; not on the real site yet |
+| Local servers: stop one from its card; never a program others share (Docker, WSL, Windows) | after 0.8 | wip | `pebble_win::ports`; a test stops a real server it started |
 | Weather: Open-Meteo, city (or your prayer city when blank), celsius or fahrenheit | M4 | done | Amman checked live; a click opens MSN Weather at that city, in that unit |
 | Weather: chip with icon and temperature, card, "Rain in the next hour" | M4 | done | notification "Rain is coming" once; chip and card live; the rain notification not seen live |
 | Calendar: secret iCal link (encrypted); next event card and chip | M4 | wip | |

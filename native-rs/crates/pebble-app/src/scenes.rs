@@ -17,6 +17,7 @@ pub const SCENES: &[(&str, &str)] = &[
     ("drop", "A file dragged over the island"),
     ("page-home", "Page: Home"), ("page-agents", "Page: Agents"), ("page-music", "Page: Music"), ("page-files", "Page: Files"),
     ("page-phone", "Page: Files → phone drop"), ("page-clipboard", "Page: Clipboard"), ("page-notes", "Page: Notes"),
+    ("page-usage", "Page: Agents → Usage"), ("page-week", "Page: Agents → History (your week)"), ("page-actions", "Page: Widgets with buttons"),
     ("page-focus", "Page: Focus"), ("page-widgets", "Page: Widgets (connectors)"), ("page-pip", "Page: Pip's chat"),
     ("strip", "Game strip"), ("activity", "A live activity (score)"), ("hello", "Hello (startup)"), ("bye", "Goodbye (without quitting)"),
     ("jelly", "Jelly kick"),
@@ -74,6 +75,48 @@ fn plan(now: i64) -> Session {
 
 pub fn usage(now: i64) -> Vec<(Agent, Usage)> {
     vec![(Agent::Claude, Usage { five_hour: Some(Window { used: 62.0, resets_at: now + 2 * 3_600_000 }), seven_day: Some(Window { used: 81.0, resets_at: now + 3 * 86_400_000 }), ..Default::default() })]
+}
+
+/// Limits heading everywhere: calm, full before the reset, nearly there.
+pub fn busy_usage(now: i64) -> Vec<(Agent, Usage)> {
+    let w = |used, hours: f64| Some(Window { used, resets_at: now + (hours * 3_600_000.0) as i64 });
+    vec![
+        (Agent::Claude, Usage { five_hour: w(64.0, 2.4), seven_day: w(31.0, 96.0), extra: vec![pebble_state::ExtraWindow { name: "Opus".into(), used: 78.0, resets_at: now + 96 * 3_600_000 }], ..Default::default() }),
+        (Agent::Codex, Usage { five_hour: w(12.0, 1.5), seven_day: w(93.0, 9.6), ..Default::default() }),
+    ]
+}
+
+/// Seven days, oldest first, one of them empty.
+pub fn week(now: i64) -> Vec<(i64, pebble_state::today::Day)> {
+    use pebble_state::today::{AgentDay, empty_day};
+    [(3, 1_900, 1.1), (7, 5_200, 4.2), (12, 11_800, 9.8), (0, 0, 0.0), (4, 3_100, 2.4), (9, 7_400, 6.1), (6, 5_400, 3.2)].into_iter().zip((0..7).rev()).map(|((tasks, seconds, cost), back)| {
+        let at = now - back * 86_400_000;
+        let mut d = empty_day(at, 0);
+        (d.tasks, d.seconds) = (tasks, seconds);
+        if tasks > 0 { d.agents = [(Agent::Claude, AgentDay { tasks: tasks - tasks / 3, seconds: seconds * 7 / 10, cost }), (Agent::Codex, AgentDay { tasks: tasks / 3, seconds: seconds * 3 / 10, cost: 0.0 })].into(); }
+        (at, d)
+    }).collect()
+}
+
+pub fn past_tasks(now: i64) -> Vec<pebble_state::HistoryItem> {
+    [("pebble", "Make the island spring open faster", "Done: the spring answers a fifth quicker.", 94, 2), ("site", "Add the new screenshots", "Both languages have them.", 312, 5)].into_iter().enumerate()
+        .map(|(i, (project, prompt, result, seconds, files))| pebble_state::HistoryItem { at: now - (i as i64 + 1) * 1_500_000, agent: Agent::Claude, project: project.into(), cwd: None, prompt: prompt.into(), result: result.into(), files, seconds }).collect()
+}
+
+/// Cards with buttons: one works, one says why it did not.
+pub fn action_cards() -> Vec<wd::Widget> {
+    let row = |id: &str, text: &str, sub: &str, tone, button: (&str, bool)| wd::Row { id: id.into(), text: text.into(), sub: sub.into(), tone, link: true, buttons: vec![wd::Button { id: button.0.into(), label: String::new(), sure: button.1 }], ..Default::default() };
+    vec![
+        wd::Widget { connector: "github".into(), id: "card".into(), title: Some("GitHub".into()), text: "1 review for you".into(), icon: Some("agents".into()), tone: wd::Tone::Error, lines: vec!["3 unread notifications".into()], link: Some("https://github.com".into()), rows: vec![
+            row("a", "Add Mollie to checkout", "webshop #41 · waits for your review", wd::Tone::Warn, ("approve", true)),
+            row("b", "Fix cart total with a coupon", "webshop #39 · checks passed", wd::Tone::Ok, ("merge", true)),
+            wd::Row { busy: Some("rerun".into()), ..row("c", "Faster product search", "webshop #37 · 2 checks failed", wd::Tone::Error, ("rerun", false)) },
+        ], ..Default::default() },
+        wd::Widget { connector: "localhost".into(), id: "card".into(), title: Some("Local servers".into()), text: "2 running".into(), icon: Some("web".into()), tone: wd::Tone::Ok, lines: vec!["Not running: 8080".into()], link: Some("http://localhost:3000".into()), rows: vec![
+            row("3000", "localhost:3000", "", wd::Tone::Ok, ("stop", true)),
+            wd::Row { note: Some("com.docker.backend runs this one: stop it there".into()), ..row("5173", "localhost:5173", "", wd::Tone::Ok, ("stop", true)) },
+        ], ..Default::default() },
+    ]
 }
 
 /// A made-up cover: a warm sun over blue.
@@ -168,6 +211,8 @@ pub fn play(island: &mut Island, name: &str, now: i64) -> bool {
             today = d::Day { drop: Some(d::PhoneDrop { qr, expires_at_ms: now + 3_600_000, ..Default::default() }), ..full.clone() };
             (open, page) = (true, Some(PageId::Files));
         }
+        "page-usage" | "page-week" => (sessions, today, open, page) = (vec![running(now)], d::Day { week: week(now), ..full.clone() }, true, Some(PageId::Agents)),
+        "page-actions" => (today, open, page) = (d::Day { widgets: action_cards(), ..full.clone() }, true, Some(PageId::Widgets)),
         p if p.starts_with("page-") => {
             let id = match p { "page-agents" => PageId::Agents, "page-music" => PageId::Music, "page-files" => PageId::Files, "page-clipboard" => PageId::Clipboard,
                 "page-notes" => PageId::Notes, "page-focus" => PageId::Focus, "page-widgets" => PageId::Widgets, "page-pip" => PageId::Chat, _ => PageId::Home };
@@ -181,7 +226,8 @@ pub fn play(island: &mut Island, name: &str, now: i64) -> bool {
         "pip-love" => Some(Mood::Love), "pip-sleepy" => Some(Mood::Sleepy), "pip-dizzy" => Some(Mood::Dizzy), "pip-grumpy" => Some(Mood::Grumpy),
         "pip-dancing" => Some(Mood::Dancing), "pip-sad" => Some(Mood::Sad), _ => None,
     };
-    island.set_state(sessions, usage(now), vec![], now);
+    (island.page.usage, island.page.history) = (name == "page-usage", name == "page-week");
+    island.set_state(sessions, if name == "page-usage" { busy_usage(now) } else { usage(now) }, if name == "page-week" { past_tasks(now) } else { vec![] }, now);
     island.set_day(today);
     match page { Some(p) => island.open_page(p), None => island.open = open }
     if page.is_none() && !open { island.open = false }
@@ -229,6 +275,7 @@ mod tests {
         let mut island = Island::new(Default::default(), theme, 400.0);
         assert!(!play(&mut island, "nope", 0));
         assert!(play(&mut island, "page-phone", 0) && island.open && island.day.drop.as_ref().is_some_and(|p| !p.qr.is_empty()));
+        assert!(play(&mut island, "page-week", 0) && island.page.history && island.day.week.len() == 7);
         assert!(play(&mut island, "pip-grumpy", 0) && island.mood_override == Some(Mood::Grumpy));
         assert!(play(&mut island, "resting", 0) && island.mood_override.is_none() && !island.open);
     }

@@ -53,6 +53,8 @@ pub enum Event {
     Pid(String, u32),
     /// an agent's usage changed: before and now (alerts follow it)
     Usage(Agent, Option<Usage>, Usage),
+    /// what a session has cost so far, in US dollars (Claude Code's own estimate, at list prices)
+    Cost(Agent, String, f64),
 }
 
 /// The window that runs a session (from the window hook, or found for a pid).
@@ -337,6 +339,7 @@ impl Inner {
         let context = num(obj(d.get("context_window")).get("used_percentage"));
         let line = self.with(|st, ev| {
             if let Some(u) = &usage { st.note_usage(Agent::Claude, u, ev); }
+            if let (Some(id), Some(usd)) = (d.get("session_id").and_then(Value::as_str), num(obj(d.get("cost")).get("total_cost_usd"))) { ev.push(Event::Cost(Agent::Claude, id.into(), usd)); }
             match d.get("session_id").and_then(Value::as_str) {
                 Some(id) if st.sessions.contains_key(id) => {
                     let (model, provider) = (model.clone(), provider_of(model.as_deref()));

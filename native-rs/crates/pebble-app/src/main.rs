@@ -581,6 +581,20 @@ fn shots(dir: &std::path::Path) -> Result<()> {
             surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
             surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
+        // the bars half way and full, a day pointed at, a button that asks "Sure?"
+        for (name, scene, after, press) in [("usage-fills", "page-usage", 0.25, ""), ("usage", "page-usage", 2.0, ""), ("week-rises", "page-week", 0.15, ""), ("week", "page-week", 2.0, ""), ("week-day", "page-week", 2.0, "day"), ("actions", "page-actions", 2.0, ""), ("actions-sure", "page-actions", 2.0, "sure")] {
+            use pebble_island::ui::Action;
+            let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
+            scenes::play(&mut island, scene, now);
+            island.step(0.0, 10.0, now);
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?; }
+            island.step(0.0, 10.0 + after, now);
+            island.settle();
+            let at = island.hits.iter().find(|h| match press { "day" => h.action == Action::View(d::View::WeekDay(2)), "sure" => matches!(h.action, Action::Do(d::Do::WidgetAct { .. })), _ => false }).map(|h| (h.frame.x + h.frame.w / 2.0, h.frame.y + h.frame.h / 2.0));
+            if let Some((x, y)) = at { island.mouse_move(Some((x, y))); if press == "sure" { island.click(&gfx, x, y, false, false); island.step(0.0, 11.0 + after, now); island.settle(); } }
+            surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
+            surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
+        }
         // Pip's page: empty, a conversation (Markdown, a window seen, reading aloud), an instant answer, no key
         use pebble_island::chat::{Chat, Did, Instant as Quick, Message};
         let talk = Chat {

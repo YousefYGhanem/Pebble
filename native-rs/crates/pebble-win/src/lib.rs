@@ -24,4 +24,5 @@ pub mod accessories;
 pub mod disk;
 pub mod fullscreen;
 pub mod peeks;
+pub mod ports;
 pub mod sensors;

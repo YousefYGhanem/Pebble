@@ -117,7 +117,7 @@ mod tests {
         Rss.run(&mut c).unwrap();
         assert!(notices(&c).is_empty(), "the first look is no news");
         assert_eq!(shown(&c, "card").unwrap().text, "T1");
-        c.fetch = fake(vec![("https://x.io/feed", 200, &feed(7))]).0;
+        c.net.fetch = fake(vec![("https://x.io/feed", 200, &feed(7))]).0;
         Rss.run(&mut c).unwrap();
         assert_eq!(notices(&c).len(), 3);
         assert_eq!(shown(&c, "card").unwrap().text, "T6");

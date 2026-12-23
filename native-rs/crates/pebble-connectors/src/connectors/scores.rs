@@ -129,10 +129,10 @@ mod tests {
         s.run(&mut c).unwrap();
         assert_eq!(shown(&c, "live").unwrap().text, "ARS 1–0 CHE · 67'");
         assert!(notices(&c).is_empty(), "the first look is no news");
-        c.fetch = fake(vec![(&url, 200, &board("in", 2, 0))]).0;
+        c.net.fetch = fake(vec![(&url, 200, &board("in", 2, 0))]).0;
         s.run(&mut c).unwrap();
         assert_eq!(notices(&c), [("Goal!".to_string(), "ARS 2–0 CHE".to_string())]);
-        c.fetch = fake(vec![(&url, 200, &board("post", 2, 0))]).0;
+        c.net.fetch = fake(vec![(&url, 200, &board("post", 2, 0))]).0;
         s.run(&mut c).unwrap();
         assert_eq!(shown(&c, "card").unwrap().items[0].text, "FT");
         assert_eq!(s.next, c.now + 15 * 60_000);

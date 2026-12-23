@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 pub fn start(dir: &Path) -> Arc<Host> { Arc::new(Host::new(dir.to_path_buf(), Arc::new(|| post(Msg::Connectors)))) }
 
+fn tone(t: Tone) -> wd::Tone { match t { Tone::Ok => wd::Tone::Ok, Tone::Warn => wd::Tone::Warn, Tone::Error => wd::Tone::Error, Tone::Info | Tone::Plain => wd::Tone::Info } }
+
 fn widget(w: &pebble_connectors::Widget) -> wd::Widget {
     wd::Widget {
         connector: w.connector.clone(), id: w.id.clone(),
@@ -17,7 +19,11 @@ fn widget(w: &pebble_connectors::Widget) -> wd::Widget {
         title: (!w.title.is_empty()).then(|| w.title.clone()),
         text: w.text.clone(),
         icon: (!w.icon.is_empty()).then(|| w.icon.clone()),
-        tone: match w.tone { Tone::Ok => wd::Tone::Ok, Tone::Warn => wd::Tone::Warn, Tone::Error => wd::Tone::Error, Tone::Info | Tone::Plain => wd::Tone::Info },
+        tone: tone(w.tone),
+        rows: w.rows.iter().map(|r| wd::Row {
+            id: r.id.clone(), text: r.text.clone(), sub: r.sub.clone(), tone: tone(r.tone), link: r.link.is_some(), busy: r.busy.clone(), note: r.note.clone(),
+            buttons: r.buttons.iter().map(|b| wd::Button { id: b.id.clone(), label: b.label.clone(), sure: b.sure }).collect(),
+        }).collect(),
         lines: w.items.iter().map(|i| i.text.clone()).collect(),
         progress: w.progress,
         since: w.started_ms,
@@ -56,9 +62,10 @@ impl App {
         self.changed();
     }
 
-    /// A widget's link opens in the browser (http and https only).
-    pub(crate) fn widget_open(&self, connector: &str, id: &str) {
-        let link = self.connectors.widgets().into_iter().find(|w| w.connector == connector && w.id == id).and_then(|w| w.link);
+    /// A widget's link (or one of its rows') opens in the browser (http and https only).
+    pub(crate) fn widget_open(&self, connector: &str, id: &str, row: Option<&str>) {
+        let link = self.connectors.widgets().into_iter().find(|w| w.connector == connector && w.id == id)
+            .and_then(|w| match row { Some(row) => w.rows.into_iter().find(|r| r.id == row).and_then(|r| r.link), None => w.link });
         let Some(link) = link.filter(|l| l.starts_with("https://") || l.starts_with("http://")) else { return };
         let wide: Vec<u16> = link.encode_utf16().chain(std::iter::once(0)).collect();
         unsafe {

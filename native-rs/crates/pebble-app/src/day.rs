@@ -245,6 +245,7 @@ impl App {
             update: crate::updates::ready(),
             drop: self.phone_view(),
             agents_day: self.agents_day(),
+            week: pebble_state::today::week_of(&self.agents.days, now, utc_offset_minutes(now)),
             undo: td.undo.as_ref().map(|u| u.1.clone()),
             reminder: td.remind.as_ref().map(|(r, sub, _)| match r {
                 Remind::Task(_) => d::Reminder { icon: "task", title: t("m.todoDue", &[]), sub: sub.clone(), yes: t("i.todo.done", &[]), no: t("i.todo.snooze", &[]) },
@@ -322,7 +323,8 @@ impl App {
             d @ (Do::ChatTyped(_) | Do::ChatEnter(_) | Do::ChatAsk(_) | Do::ChatStop | Do::ChatClear | Do::ChatWindows | Do::ChatLook(_)
                 | Do::ChatDictate | Do::ChatSignIn | Do::ChatSay(_) | Do::ChatSetBox(_) | Do::ChatAnswer(..) | Do::ChatUndo(_)
                 | Do::WordCheck | Do::WordTick(_) | Do::WordApply | Do::WordClose) => return self.chat_do(d),
-            d @ Do::WidgetOpen(..) => return self.pc_do(d),
+            d @ (Do::WidgetOpen(..) | Do::RowOpen(..) | Do::WidgetAct { .. }) => return self.pc_do(d),
+            Do::Awake(on) => return self.save(&serde_json::json!({ "features": { "keepAwake": on } })),
             Do::MediaToggle => {
                 // the button flips at once; the player's own report follows within ~150 ms
                 if let Some(n) = td.np.as_mut() { n.status = if n.status == media::Status::Playing { media::Status::Paused } else { media::Status::Playing }; }
@@ -527,6 +529,7 @@ impl App {
             changed = true;
         }
         self.guard_look();
+        self.reset_look(now);
         let minute = now / 60_000;
         if minute != self.today.minute {
             self.today.minute = minute;

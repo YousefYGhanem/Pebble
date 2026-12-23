@@ -10,6 +10,9 @@ use std::time::Duration;
 /// Hover opens only below this pointer speed (px/ms): a pointer passing on its way to a tab is not meant for the island.
 pub const SLOW_PX_PER_MS: f32 = 0.6;
 
+/// Quick at first, then settling (0 to 1 over 0 to 1).
+pub fn ease_out(k: f32) -> f32 { 1.0 - (1.0 - k.clamp(0.0, 1.0)).powi(3) }
+
 /// The pointer's speed between two moves (Electron: no move for 200 ms counts as stopped).
 pub fn pointer_speed(dx: f32, dy: f32, dt: Duration) -> f32 {
     let ms = dt.as_secs_f32() * 1000.0;

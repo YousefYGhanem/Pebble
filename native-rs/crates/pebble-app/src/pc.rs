@@ -116,7 +116,12 @@ impl App {
     }
 
     pub(crate) fn pc_do(&mut self, what: Do) {
-        if let Do::WidgetOpen(connector, id) = what { self.widget_open(&connector, &id); }
+        match what {
+            Do::WidgetOpen(connector, id) => self.widget_open(&connector, &id, None),
+            Do::RowOpen(connector, id, row) => self.widget_open(&connector, &id, Some(&row)),
+            Do::WidgetAct { connector, id, row, button, .. } => self.connectors.act(&connector, &id, &row, &button),
+            _ => {}
+        }
     }
 
     pub(crate) fn pc_msg(&mut self, e: Ev) {
@@ -188,6 +193,7 @@ impl App {
                 SetWindowLongPtrW(self.win.hwnd, GWL_EXSTYLE, ex);
             }
         }
+        self.apply_awake();
         // resting
         let idle = pebble_win::idle::idle_seconds();
         self.island.set_idle(idle as u64); // Pip sleeps after sleepAfterMinutes

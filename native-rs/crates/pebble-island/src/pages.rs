@@ -40,12 +40,12 @@ pub struct Ctx<'a> {
 
 /// A list that scrolls in a fixed height (wheel, thin bar), as the agents' questions do. Call `list_begin`, draw the
 /// rows from `top - scroll` and hand where they ended to `list_end`; it returns the height shown.
-fn list_begin(ui: &mut Ui, x: f32, top: f32, w: f32, h: f32) -> usize {
+pub(crate) fn list_begin(ui: &mut Ui, x: f32, top: f32, w: f32, h: f32) -> usize {
     ui.c.push_clip(x - 6.0, top, w + 12.0, h);
     ui.hits.len()
 }
 #[allow(clippy::too_many_arguments)]
-fn list_end(ui: &mut Ui, page: &mut crate::agents::Page, drawn: Result<f32>, x: f32, top: f32, w: f32, h: f32, first_hit: usize) -> Result<f32> {
+pub(crate) fn list_end(ui: &mut Ui, page: &mut crate::agents::Page, drawn: Result<f32>, x: f32, top: f32, w: f32, h: f32, first_hit: usize) -> Result<f32> {
     ui.c.pop_clip(); // before any error leaves: the clip must be popped in the same frame
     let content = drawn? + page.scroll - top;
     page.scroll_max = (content - h).max(0.0);
@@ -128,7 +128,11 @@ pub fn draw(ui: &mut Ui, cx: &mut Ctx, page: PageId, x: f32, y: f32, w: f32, ses
         PageId::Focus => focus(ui, cx, x0, y, inner)?,
         PageId::Chat => crate::chat::page(ui, cx, cx.chat, x0, y, inner)?,
         PageId::Widgets => {
-            8.0 + crate::widgets::page(ui, &cx.day.widgets, &cx.day.trouble, x0, y + 8.0, inner)?
+            let top = y + 4.0;
+            let first = list_begin(ui, x0, top, inner, HOME_H);
+            let m = crate::widgets::Motion { age: cx.views.age(cx.t, cx.reduced), t: cx.t, reduced: cx.reduced, sure: cx.views.sure.as_ref() };
+            let drawn = crate::widgets::page(ui, &cx.day.widgets, &cx.day.trouble, &m, x0, y + 8.0 - cx.page.scroll, inner).map(|h| y + 8.0 - cx.page.scroll + h);
+            4.0 + list_end(ui, cx.page, drawn, x0, top, inner, HOME_H, first)?
         }
         PageId::Agents => 0.0,
     };
@@ -165,7 +169,7 @@ fn empty(ui: &mut Ui, icon: &str, text: &str, x: f32, y: f32, w: f32) -> Result<
     Ok(58.0 + th.height + 18.0)
 }
 
-fn span(s: u64) -> String {
+pub(crate) fn span(s: u64) -> String {
     if s >= 3600 { t("i.day.h", &[("h", &(s / 3600).to_string()), ("m", &((s % 3600 + 30) / 60).to_string())]) } else { t("i.day.m", &[("m", &(s / 60).max(1).to_string())]) }
 }
 
@@ -322,11 +326,11 @@ fn home_all(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Sessi
     let k = 56.0 / 60.0;
     let (rx, ry) = (tx + 37.0, ty + 35.0);
     match cx.usage.iter().find(|(a, u)| *a == agent && (u.five_hour.is_some() || u.seven_day.is_some())) {
-        Some((_, u)) => for (r, win, color) in [(24.0, u.five_hour, running), (16.0, u.seven_day, pal.text.mix(running, 0.55))] {
+        Some((_, u)) => { let u = pebble_state::today::usage_now(u, cx.now); for (r, win, color) in [(24.0, u.five_hour, running), (16.0, u.seven_day, pal.text.mix(running, 0.55))] {
             ui.c.stroke(&ring(ui, rx, ry, r * k, 1.0)?, pal.s3, 5.5 * k);
             let used = win.map_or(0.0, |w| w.used as f32 / 100.0);
             if used > 0.0 { ui.c.stroke_round(&ring(ui, rx, ry, r * k, used)?, color, 5.5 * k)?; }
-        },
+        } },
         None => glyph(ui, "agents", tx, ty)?,
     }
     tile_text(ui, tx, ty, (&b, 1.0), &line, pal.text)?;

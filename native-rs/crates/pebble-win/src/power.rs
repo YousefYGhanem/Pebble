@@ -34,8 +34,26 @@ pub fn set_power_mode(mode: PowerMode) -> Option<PowerMode> {
     power_mode()
 }
 
+/// While on, the PC doesn't fall asleep by itself (the screen may still turn off). It belongs to the thread that asks:
+/// always call it from the same one. It ends with the program.
+pub fn keep_awake(on: bool) {
+    use windows::Win32::System::Power::{ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
+    // SAFETY: no pointers
+    unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn asks_to_stay_awake_and_lets_go() {
+        use windows::Win32::System::Power::{ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
+        super::keep_awake(true);
+        // it answers with what was asked before
+        assert_eq!(unsafe { SetThreadExecutionState(ES_CONTINUOUS) }, ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
+        super::keep_awake(false);
+        assert_eq!(unsafe { SetThreadExecutionState(ES_CONTINUOUS) }, ES_CONTINUOUS);
+    }
+
     #[test]
     fn reads_power_mode() {
         // read-only: Some on Windows 10 1709+ laptops and desktops alike

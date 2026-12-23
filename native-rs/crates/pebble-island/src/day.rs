@@ -161,6 +161,8 @@ pub struct Day {
     pub drop: Option<PhoneDrop>,
     /// what your agents did: (today's? else yesterday's, the day)
     pub agents_day: Option<(bool, pebble_state::today::Day)>,
+    /// the last seven days with your agents, oldest first: (its noon, the day)
+    pub week: Vec<(i64, pebble_state::today::Day)>,
 }
 
 /// The phone drop on the Files page: a QR code your phone's camera opens.
@@ -241,11 +243,21 @@ pub enum Do {
     WordCheck, WordTick(usize), WordApply, WordClose,
     /// open a widget's link: (connector, widget id)
     WidgetOpen(String, String),
+    /// open a card row's link: (connector, widget id, row)
+    RowOpen(String, String, String),
+    /// a card row's button; sure: the island asks for a second press first
+    WidgetAct { connector: String, id: String, row: String, button: String, sure: bool },
+    /// keep the PC awake while an agent works
+    Awake(bool),
 }
 
 /// A choice that only changes what a page shows.
 #[derive(Clone, Debug, PartialEq)]
-pub enum View { Lyrics(bool), Mixer, ClipKind(u8), Todo(bool), Note(String), Minutes(i64), Daily, TipOk }
+pub enum View { Lyrics(bool), Mixer, ClipKind(u8), Todo(bool), Note(String), Minutes(i64), Daily, TipOk, WeekBy(By), WeekDay(usize) }
+
+/// What the week's bars count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum By { #[default] Tasks, Time, Cost }
 
 /// Where the page row's pill goes, where it came from (x, width) and since when (island seconds).
 #[derive(Clone, Copy, Debug)]
@@ -284,6 +296,32 @@ pub struct Views {
     pub lean: (f32, f32, f32),
     /// Pip's answer you watch arrive: its id and when each of its words landed
     pub land: Option<(u64, Vec<f32>)>,
+    /// what is on screen (page, history, usage) and since when: its bars fill and its rows arrive then
+    pub shown: Option<(PageId, bool, bool)>,
+    pub shown_at: f32,
+    /// what the week's bars count; before, and since when it changed
+    pub week_by: By,
+    pub week_was: (By, f32),
+    /// a card row's button that waits for a second press, and since when
+    pub sure: Option<(Do, f32)>,
+}
+
+/// How long a button asks "Sure?" (seconds); a second press sooner than SURE_FROM is a double click, not a yes.
+pub const SURE: f32 = 3.0;
+pub const SURE_FROM: f32 = 0.35;
+
+impl Views {
+    /// Seconds since this page (or tab) came on screen; long ago without motion.
+    pub fn age(&self, t: f32, reduced: bool) -> f32 { if reduced { 99.0 } else { t - self.shown_at } }
+
+    /// A press on a card row's button: does it act now? One that needs a second press only starts asking.
+    pub fn confirm(&mut self, d: &Do, t: f32) -> bool {
+        if !matches!(d, Do::WidgetAct { sure: true, .. }) { return true }
+        match &self.sure {
+            Some((asked, at)) if asked == d => { if t - at < SURE_FROM { return false } self.sure = None; true }
+            _ => { self.sure = Some((d.clone(), t)); false }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -300,6 +338,18 @@ mod tests {
         assert_eq!(m.source(), "Spotify");
         m.app = "foobar2000.exe".into();
         assert_eq!(m.source(), "foobar2000");
+    }
+
+    #[test]
+    fn merging_takes_a_second_press_that_is_not_a_double_click() {
+        let act = |row: &str, sure| Do::WidgetAct { connector: "github".into(), id: "card".into(), row: row.into(), button: "merge".into(), sure };
+        let mut v = Views::default();
+        assert!(v.confirm(&act("a", false), 1.0), "this one doesn't ask");
+        assert!(!v.confirm(&act("a", true), 1.0));
+        assert!(!v.confirm(&act("a", true), 1.1), "a double click");
+        assert!(!v.confirm(&act("b", true), 2.0), "another row asks for itself");
+        assert!(v.confirm(&act("b", true), 3.0));
+        assert!(v.sure.is_none());
     }
 
     #[test]

@@ -128,6 +128,16 @@ impl Ui<'_, '_> {
         Ok(())
     }
 
+    /// A soft light round a shape, `spread` px out.
+    pub fn glow(&mut self, f: Frame, r: f32, spread: f32, color: Color) -> Result<()> {
+        const N: i32 = 10;
+        for i in 1..=N {
+            let d = spread * i as f32 / N as f32;
+            self.rect(f.x - d, f.y - d, f.w + 2.0 * d, f.h + 2.0 * d, r + d, color.alpha(0.03 * (1.0 - 0.7 * i as f32 / N as f32)))?;
+        }
+        Ok(())
+    }
+
     pub fn hovered(&self, f: Frame) -> bool { self.mouse.is_some_and(|(x, y)| x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h) }
 
     /// Registers a control (and draws its focus ring when it has the keyboard).

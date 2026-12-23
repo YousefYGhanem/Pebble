@@ -74,6 +74,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             ui.switch_row(&t("notify.peeks"), Some(&t("notify.peeksHint")), b("features.peeks"), toggle("features.peeks"))?;
             ui.switch_row(&t("notify.batteries"), Some(&t("notify.batteriesHint")), b("features.batteries"), toggle("features.batteries"))?;
             ui.switch_row(&t("notify.usage"), Some(&t("notify.usageHint")), b("features.usageAlerts"), toggle("features.usageAlerts"))?;
+            ui.switch_row(&t("notify.awake"), Some(&t("notify.awakeHint")), b("features.keepAwake"), toggle("features.keepAwake"))?;
             ui.end()?;
 
             // Native only for now (settings.json in Electron): words not in en.json yet
