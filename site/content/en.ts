@@ -22,7 +22,7 @@ const en: Content = {
     small: 'Free · Open source (MIT) · Windows 10 and 11',
     worksWith: 'Follows',
     agents: ['Claude Code', 'Codex', 'Gemini CLI', 'Cursor', 'OpenCode', 'Aider', 'DeepSeek Harness', 'Any MCP agent'],
-    news: { badge: 'New in 0.6', text: 'Pip can do things for you', to: 'pip-acts' }
+    news: { badge: 'New in 0.7', text: 'Know when you will hit the limit', to: 'usage' }
   },
   demo: {
     label: 'A live demo of the Pebble island playing music and following an agent',
@@ -124,10 +124,11 @@ const en: Content = {
     {
       id: 'usage',
       icon: 'gauge',
-      kicker: 'Claude plan usage',
+      kicker: 'New in 0.7 · Usage forecast',
       title: 'See the limit coming',
-      text: 'Your Claude session and weekly limits come straight from Anthropic with the sign-in Claude Code keeps on your PC, so they show for the Claude app too. Codex and DeepSeek Harness usage is there as well.',
-      points: ['A warning at 75%, 90% and 100%, once each', 'A usage ring on the island', 'The Usage tab lists every limit and when it resets'],
+      text: 'Your Claude session and weekly limits come straight from Anthropic with the sign-in Claude Code keeps on your PC, so they show for the Claude app too. Codex and DeepSeek Harness usage is there as well. Each limit also shows where it is heading at the pace you are working.',
+      points: ['"At this pace, full at 16:10", under each limit', 'A warning at 75%, 90% and 100%, once each', 'A notice when a nearly full limit starts over', 'A usage ring on the island'],
+      shots: [{ src: 'page-usage', alt: 'The Usage tab: each limit with a bar, where it is heading at this pace and when it resets', h: 372 }],
       live: 'usage',
       chips: [
         { id: '75', label: '75%', sub: 'Heads up' },
@@ -135,6 +136,23 @@ const en: Content = {
         { id: '100', label: '100%', sub: 'Limit reached' }
       ],
       mood: 'alert'
+    },
+    {
+      id: 'week',
+      icon: 'chart',
+      kicker: 'New in 0.7 · Your week',
+      title: 'Seven days, at a glance',
+      text: 'History opens with the last seven days: a bar for each day, and the part each agent had in it. Look at it by tasks, by time or by cost.',
+      points: ['Tasks, time and cost, for each agent', 'Point at a day to see just that day', 'Cost is Claude Code\'s own estimate at list prices, not your bill', 'Kept on your PC'],
+      live: 'week',
+      chips: [
+        { id: 'tasks', label: 'Tasks', sub: '41' },
+        { id: 'time', label: 'Time', sub: '9 h 40 m' },
+        { id: 'cost', label: 'Cost', sub: '$26.80' },
+        { id: 'title', label: 'Last 7 days' },
+        { id: 'days', label: 'Thu Fri Sat Sun Mon Tue Wed' }
+      ],
+      mood: 'happy'
     },
     {
       id: 'pip',
@@ -248,14 +266,17 @@ const en: Content = {
       kicker: 'Connectors',
       title: 'Your world, in the island',
       text: 'Connectors bring apps and web services in: a chip next to Pip, cards on Home and Widgets, live activities and notifications. Write your own in a few lines.',
-      points: ['GitHub: reviews waiting, notifications, your CI live on the island while it runs', 'Local servers: which dev servers answer on this PC, one click to open, a notice when one stops', 'Countdowns: the days until the dates you care about', 'Watch a value: price alerts, only when it goes above or below your limits', 'Weather, news feeds, live scores, a calendar with a Join button', 'Webhook inbox and DeepSeek balance; each one runs with only what it declares'],
-      shots: [{ src: 'page-widgets', alt: 'The Widgets page with connector cards', h: 334 }],
+      points: ['GitHub: reviews waiting and your CI live on the island. Approve, merge or run failed checks again from the card', 'Local servers: which dev servers answer on this PC. Open or stop one, with a notice when one goes down', 'Countdowns: the days until the dates you care about', 'Watch a value: price alerts, only when it goes above or below your limits', 'Weather, news feeds, live scores, a calendar with a Join button', 'Webhook inbox and DeepSeek balance; each one runs with only what it declares'],
+      shots: [
+        { src: 'page-actions', alt: 'The Widgets page: pull requests with Approve and Merge buttons, and local servers with Stop buttons', h: 372 },
+        { src: 'page-widgets', alt: 'The Widgets page with connector cards', h: 334 }
+      ],
       mood: 'curious'
     },
     {
       id: 'pip-acts',
       icon: 'sparkle',
-      kicker: 'New in 0.6 · Pip can do things',
+      kicker: 'Pip can do things',
       title: 'Say it, and Pip does it',
       text: 'Ask for a timer, a reminder, a note, quieter music or a focus round. Pip does it and shows what he did under his answer.',
       points: ['Undo for what he added', 'He asks before he stops or finishes anything; no answer means no', 'Works with Claude Code or your own Anthropic key'],
@@ -418,7 +439,7 @@ const en: Content = {
       kicker: 'Always on, kept light',
       title: 'Rests when you do',
       text: 'Pebble runs all day, so it does as little as it can. At rest the island draws no frames. When you are away, in a full-screen game or have tucked it away, what nobody needs pauses, and it wakes within seconds when you are back.',
-      points: ['About 15% of one CPU core while the light runs', 'About 0.1% while tucked away', 'Connectors and readings rest on battery'],
+      points: ['About 14% of one CPU core while an agent works', 'Under 10% while music plays on the resting island', 'About 0.1% while tucked away', 'Connectors and readings rest on battery'],
       live: 'pip',
       mood: 'sleepy'
     },
@@ -448,6 +469,7 @@ const en: Content = {
     lead: 'The details that make it feel finished.',
     items: [
       { icon: 'timer', title: 'Timers on the island', text: '"set a timer for 10 minutes for tea" or "remind me in 5 min to stretch" in Pip\'s box: the island counts it down. Type "timer" to see the running ones and stop them.' },
+      { icon: 'bolt', title: 'Stays awake', text: 'Switch it on and your PC does not sleep while an agent works. Only when plugged in.' },
       { icon: 'disk', title: 'Disk almost full', text: 'A warning when the Windows drive is almost full.' },
       { icon: 'chat', title: 'Explain what you copied', text: '"explain this" or "summarize this" in Pip\'s box sends what you copied to Pip, only when you press Enter.' },
       { icon: 'terminal', title: 'Long commands', text: 'PowerShell or Git Bash tell you when a command of 10 s or more finishes, red when it failed.' },
@@ -489,7 +511,7 @@ const en: Content = {
       { q: 'Which agents does it work with?', a: 'Claude Code (also inside the Claude app), Codex, Gemini CLI, Cursor, OpenCode, Aider and DeepSeek Harness, plus any agent that speaks MCP. Claude Code\'s permissions, questions and plans are answered from the island; the others show what they do and tell you when they wait for you in their own window.' },
       { q: 'Do I need an AI account or key?', a: "No. Pip answers out of the box with a free AI (Pollinations, an open model; your messages go to pollinations.ai). Claude Code, Codex or your own Anthropic, OpenAI, Gemini or DeepSeek key is one click away in Settings → Pip's chat. If you already used Pebble, you keep Claude Code." },
       { q: 'How big is it?', a: 'The installer is about 117 MB. Natural voices are not in it: they download only if you choose them.' },
-      { q: 'Will it slow my PC down?', a: 'Hardly. At rest the island draws no frames. While an agent works and the light runs round it, it uses about 15% of one CPU core, and about 0.1% while tucked away. When you are away or in a game, what nobody needs pauses.' },
+      { q: 'Will it slow my PC down?', a: 'Hardly. At rest the island draws no frames. While an agent works and the light runs round it, it uses about 14% of one CPU core; music on the resting island uses under 10%. When you are away or in a game, what nobody needs pauses.' },
       { q: 'What about my privacy?', a: 'Pebble has no server of its own: no account, no analytics, no tracking. It talks to a service only for a feature you switch on, such as lyrics, weather or the AI you pick for the chat. Keys are encrypted for your Windows account.' },
       { q: 'Why does Windows warn me about the installer?', a: 'The installer is not code-signed yet, so SmartScreen may show "Windows protected your PC" the first time. Choose More info, then Run anyway. The source code is all on GitHub.' },
       { q: 'Is there a Microsoft Store version?', a: 'Yes, as Pebble Pet. The Store installs it and keeps it up to date; the download from GitHub updates itself. Both get each new version.' },
@@ -500,7 +522,7 @@ const en: Content = {
   native: {
     kicker: 'Pebble Native',
     title: 'Pebble, rebuilt in native Rust',
-    text: 'The same island, Pip and agents, without Electron: one small program written straight against Windows. Almost everything Pebble does is built in, the new look and Pip\'s actions too, and it runs on a fraction of the memory and power. It is a beta: try it, tell us what breaks, and keep Pebble for your day.',
+    text: 'The same island, Pip and agents, without Electron: one small program written straight against Windows. Almost everything Pebble does is built in, the usage forecast and your week too, and it runs on a fraction of the memory and power. It is a beta: try it, tell us what breaks, and keep Pebble for your day.',
     badge: 'Beta',
     button: 'Download the beta',
     warningTitle: 'Before you try it',
@@ -511,13 +533,13 @@ const en: Content = {
       'English only for now.'
     ],
     statsTitle: 'Lighter on your PC',
-    statsNote: 'Measured on the same PC with fresh profiles, Pebble Native 0.7 against Pebble 0.5.3; the CPU row is new, 0.8 against 0.6. Lower is better.',
+    statsNote: 'Measured on the same PC with fresh profiles, Pebble Native 0.9 against Pebble 0.7; the first window is from 0.7 and 0.5.3. Daily use takes Native a little higher, to about 90 MB or more. Lower is better.',
     legend: { native: 'Pebble Native', electron: 'Pebble' },
     stats: [
-      { label: 'Memory', n: 75, e: 265, nl: '~75 MB', el: '240–290 MB' },
+      { label: 'Memory', n: 77, e: 340, nl: '~77 MB', el: '310–365 MB' },
       { label: 'Processes', n: 1, e: 8, nl: '1', el: '8' },
       { label: 'First window', n: 0.6, e: 1.3, nl: '0.6 s', el: '1.3 s' },
-      { label: 'CPU while agents work', n: 4.5, e: 15, nl: '4–5%', el: '~15%' },
+      { label: 'CPU while agents work', n: 4, e: 14, nl: '~4%', el: '~14%' },
       { label: 'Download', n: 2.6, e: 117, nl: '2.6 MB', el: '117 MB' }
     ],
     compareTitle: 'Which one is for you',
@@ -526,7 +548,7 @@ const en: Content = {
       ['Status', 'Stable, for every day', 'Beta'],
       ['Built with', 'Electron, with a small .NET helper', 'Rust and Windows itself, nothing in between'],
       ['Features', 'Everything', 'Almost all of Pebble; over a third checked live so far'],
-      ['Motion', 'Smooth', 'A steady 60 fps, at about 5% of a core'],
+      ['Motion', 'Smooth', 'Smooth, at about 4% of a core while an agent works'],
       ['Screen readers', 'Basic', 'The island and Settings read out with Narrator'],
       ['Languages', 'English and Arabic', 'English'],
       ['Get it from', 'Microsoft Store, winget, GitHub', 'GitHub pre-releases'],

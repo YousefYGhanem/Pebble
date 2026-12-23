@@ -12,7 +12,7 @@ so a feature added in one language cannot be forgotten in the other.
    - `shots`: real captures by file name without `.png`, from `docs/screens` or `docs/store`
      (`{ src: 'page-music', alt: '…', h: 272 }`; `h` = how many of the capture's 480 px hold the island;
      without `h` the whole capture shows: then add `size: [width, height]` when it is not 824 × 480).
-   - `live`: a live demo: `status`, `usage`, `pip`, `peeks`, `themes`, `keys`, `chat`, `acts` or `lang`
+   - `live`: a live demo: `status`, `usage`, `pip`, `peeks`, `themes`, `keys`, `chat`, `acts`, `week` or `lang`
      (some read `chips`: moods, theme ids, notices, keys or chat lines; see the existing entries).
    - `mood`: how the little Pip in the corner feels while the section is on screen.
    - With neither `shots` nor `live`, the section shows its icon large instead.

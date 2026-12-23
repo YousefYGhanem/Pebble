@@ -33,7 +33,8 @@ Pip lights the island from inside: blue while an agent works, amber when one nee
 stopped, the album's colours while music plays. A light runs round the edge while an agent works or Pip thinks (not with
 Windows' animations off). A theme sets how strong the light is (`light`).
 
-**Pebble Native** (beta) is the same app rebuilt in Rust, without Electron: branch
+**Pebble Native** (beta) is the same app rebuilt in Rust, without Electron (one process, about 77 MB after a fresh start,
+about 4% of one CPU core while an agent works): branch
 [native-rs](https://github.com/YousefYGhanem/Pebble/tree/native-rs/native-rs), downloads under the `native-v*`
 [releases](https://github.com/YousefYGhanem/Pebble/releases?q=native&expanded=true).
 
@@ -138,6 +139,10 @@ sent twice by itself.
 > **Warning:** They read those sites in your own browser and type for you, which the terms of OpenAI, Anthropic and others forbid for their chat apps (automated access): using them may put your chat account at risk. They are off until you set them up.
 
 ## Extras
+
+| Usage forecast | Your week | Cards with buttons |
+| --- | --- | --- |
+| ![](docs/screens/page-usage.png) | ![](docs/screens/page-week.png) | ![](docs/screens/page-actions.png) |
 
 | Home | Music | Files |
 | --- | --- | --- |
@@ -265,8 +270,8 @@ terminal, `electron . --scene=plan` does the same (`--scene=off` to stop) and `e
 ## Always on, kept light
 
 Pebble runs all day, so it does as little as it can. At rest the island draws no frames; when something moves it
-draws at most 60 a second. Built-in connectors share one process. While an agent works (the light runs round the edge) it uses about 15% of one CPU
-core, and about 0.1% while tucked away.
+draws at most 60 a second. Built-in connectors share one process. While an agent works (the light runs round the edge) it uses about 14% of one CPU
+core. Music on the resting island takes 7–9% (about 17% with timed lyrics), and the open Music page about 24%.
 
 **Rest** (Settings → General → *Rest when*): what nobody needs pauses, and connectors refresh once when Pebble wakes.
 
