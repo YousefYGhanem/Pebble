@@ -32,6 +32,9 @@ struct Pr { title: String, number: String, repo: String, url: String, sha: Strin
 /// "pebble #7"
 fn name(repo: &str, number: &str) -> String { format!("{} #{number}", repo.split('/').nth(1).unwrap_or(repo)) }
 
+/// GitHub would merge it, and nothing speaks against it: "unstable" is a failed or waiting status that is no check run.
+fn can_merge(pr: &Value) -> bool { pr["mergeable"] == true && !["unstable", "blocked", "behind"].iter().any(|s| pr["mergeable_state"] == *s) }
+
 /// What you can do with one of your own pull requests: run failed checks again, or merge once everything passed.
 fn buttons_for(p: &Pr) -> Vec<Button> {
     let button = |id: &str, label: &str, sure| vec![Button { id: id.into(), label: label.into(), sure }];
@@ -83,7 +86,8 @@ impl Connector for GitHub {
         let h = headers(&auth);
         let search = |q: &str| format!("{API}/search/issues?q={}&per_page=5", enc(q));
         let reviews = cx.json(&search("is:open is:pr review-requested:@me archived:false"), &h)?;
-        let notes = cx.json(&format!("{API}/notifications?per_page=50"), &h)?;
+        // a fine-grained token may not read notifications (GitHub only lets classic ones): the rest still works
+        let notes = cx.json(&format!("{API}/notifications?per_page=50"), &h).ok();
         let mine = cx.json(&search("is:open is:pr author:@me archived:false"), &h)?;
 
         // CI of your own pull requests: the head commit's check runs (at most 5 PRs)
@@ -92,12 +96,13 @@ impl Connector for GitHub {
             let repo = text_of(pr.get("repository_url")).replace(&format!("{API}/repos/"), "");
             let number = text_of(pr.get("number"));
             let full = cx.json(&format!("{API}/repos/{repo}/pulls/{number}"), &h)?;
+            if full["state"] == "closed" { continue } // merged a moment ago: the search still lists it
             let sha = text_of(full["head"].get("sha"));
             let runs = cx.json(&format!("{API}/repos/{repo}/commits/{sha}/check-runs?per_page=100"), &h)?;
             let list = runs["check_runs"].as_array().map_or(&[][..], Vec::as_slice);
             prs.push(Pr {
                 title: text_of(pr.get("title")), number, repo, url: text_of(pr.get("html_url")), sha, ci: ci_state(list),
-                mergeable: full["mergeable"] == true, all: runs["total_count"].as_u64().is_none_or(|n| n as usize <= list.len()), draft: pr["draft"] == true,
+                mergeable: can_merge(&full), all: runs["total_count"].as_u64().is_none_or(|n| n as usize <= list.len()), draft: pr["draft"] == true,
             });
         }
         let failing: Vec<&Pr> = prs.iter().filter(|p| p.ci.failed > 0).collect();
@@ -136,12 +141,12 @@ impl Connector for GitHub {
             .chain(asked.iter().map(|(id, k, _)| (id.clone(), k.clone()))).collect();
 
         let n = (reviews["total_count"].as_u64().unwrap_or(0) as usize).saturating_sub(review_items.len() - asked.len());
-        let unread = notes.as_array().map_or(0, Vec::len);
+        let unread = notes.as_ref().and_then(Value::as_array).map_or(0, Vec::len);
         let tone = if !failing.is_empty() { Tone::Error } else if n > 0 { Tone::Warn } else { Tone::Ok };
         let count = if n > 0 { format!("{n} review{}", plural(n)) } else { "✓".into() };
         let unread_part = if unread > 0 { format!(" · {unread} unread") } else { String::new() };
         cx.show("count", Widget { value: Some(n.to_string()), ..widget(Kind::Chip, "", format!("{count}{unread_part}"), "", tone) });
-        let items = lines([format!("{unread} unread notification{}", plural(unread))]);
+        let items = lines(notes.map(|_| format!("{unread} unread notification{}", plural(unread))));
         let text = if n > 0 { format!("{n} review{} for you", plural(n)) } else { "No reviews waiting".into() };
         let link = if n > 0 { "https://github.com/pulls/review-requested" } else { "https://github.com/notifications" };
         cx.show("card", Widget { rows, items, link: Some(link.into()), ..widget(Kind::Card, "GitHub", text, "agents", tone) });
@@ -274,6 +279,21 @@ mod tests {
             assert!(g.act(&mut c, "me/pebble#7", "merge").unwrap_err().contains(want), "{status}");
         }
         assert!(g.act(&mut c, "x/y#1", "merge").is_err());
+    }
+
+    #[test]
+    fn a_token_without_notifications_still_shows_the_rest_and_a_merged_one_is_gone() {
+        let mut c = cx("github", json!({}), fake(vec![]).0);
+        c.secrets.insert("token".into(), "ghp_x".into());
+        let mut r = routes(r#"{"total_count":0,"check_runs":[]}"#);
+        r[1].1 = 403;
+        r[3].2 = r#"{"head":{"sha":"abc"},"mergeable":true,"state":"closed"}"#.into();
+        c.net.fetch = fake(r.iter().map(|(u, s, b)| (u.as_str(), *s, b.as_str())).collect()).0;
+        GitHub::default().run(&mut c).unwrap();
+        let card = shown(&c, "card").unwrap();
+        assert_eq!((card.rows.len(), card.items.len()), (1, 0), "only the review");
+        assert!(can_merge(&json!({ "mergeable": true, "mergeable_state": "clean" })));
+        assert!(!can_merge(&json!({ "mergeable": true, "mergeable_state": "unstable" })));
     }
 
     #[test]

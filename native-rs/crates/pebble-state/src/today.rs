@@ -67,7 +67,15 @@ pub enum Unit {
 
 /// How much of a CLI's usage went today: % of the week (plans) or tokens (pay as you go).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Spent { pub unit: Unit, pub base: f64, pub prev: f64, pub acc: f64 }
+pub struct Spent {
+    pub unit: Unit,
+    pub base: f64,
+    pub prev: f64,
+    pub acc: f64,
+    /// %: when that week starts over, as last reported (0: not known)
+    #[serde(default)]
+    pub at: i64,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
 pub struct AgentDay {
@@ -181,7 +189,8 @@ pub fn add_task(d: &Days, now: i64, tz_min: i32, t: Task) -> Days {
     v
 }
 
-/// A usage report: the first one of the day is the starting point; a window that resets mid-day keeps what went before.
+/// A usage report: the first one of the day is the starting point; a week that starts over mid-day keeps what went before.
+/// A lower % alone is no new week: the status line and Anthropic differ by a point, and an idle session tells an old one.
 pub fn add_usage(d: &Days, now: i64, tz_min: i32, agent: Agent, u: &Usage) -> Days {
     let (unit, n) = match (u.seven_day, u.tokens) {
         (Some(w), _) => (Unit::Percent, w.used),
@@ -189,10 +198,18 @@ pub fn add_usage(d: &Days, now: i64, tz_min: i32, agent: Agent, u: &Usage) -> Da
         _ => return d.clone(),
     };
     let mut v = days_at(d, now, tz_min);
-    let next = match v.today.spent.get(&agent) {
-        Some(s) if s.unit == unit && n < s.prev => Spent { unit, base: 0.0, prev: n, acc: s.acc + s.prev - s.base },
-        Some(s) if s.unit == unit => Spent { prev: n, ..*s },
-        _ => Spent { unit, base: n, prev: n, acc: 0.0 },
+    const HOUR: i64 = 3_600_000;
+    let at = u.seven_day.map_or(0, |w| w.resets_at);
+    let next = match v.today.spent.get(&agent).filter(|s| s.unit == unit) {
+        None => Spent { unit, base: n, prev: n, acc: 0.0, at },
+        Some(s) => {
+            let later = (s.at > 0 && at > 0).then_some(at - s.at); // how much later this report's week ends
+            if later.is_some_and(|l| l < -HOUR) { return v } // still about last week
+            if n >= s.prev { Spent { prev: n, at: if at > 0 { at } else { s.at }, ..*s } }
+            else if unit == Unit::Tokens { Spent { base: s.base - (s.prev - n), prev: n, ..*s } } // the last 7 days: old ones dropped out
+            else if later.map_or(n < s.prev / 2.0, |l| l > HOUR) { Spent { unit, base: 0.0, prev: n, acc: s.acc + s.prev - s.base, at } }
+            else { *s }
+        }
     };
     v.today.spent.insert(agent, next);
     v
@@ -220,6 +237,24 @@ mod tests {
         assert_eq!(usage_alerts(Some(&w(70.0)), &w(97.0)), alert(90)); // only the highest
         assert_eq!(usage_alerts(Some(&w(97.0)), &w(100.0)), alert(100));
         assert_eq!(usage_alerts(Some(&w(97.0)), &w(3.0)), []); // a new window
+    }
+
+    #[test]
+    fn a_report_a_point_lower_or_an_old_one_is_no_new_week() {
+        let end = D7 + 72 * H;
+        let mut d = Days::new(D7 + 9 * H, UTC);
+        let mut spent = |used: f64, resets_at: i64| {
+            d = add_usage(&d, D7 + 10 * H, UTC, Agent::Claude, &Usage { seven_day: Some(Window { used, resets_at }), ..Default::default() });
+            spent_of(&d.today.spent[&Agent::Claude])
+        };
+        assert_eq!([spent(40.0, end), spent(45.0, end), spent(44.0, end + 900), spent(20.0, end), spent(46.0, end)], [0.0, 5.0, 5.0, 5.0, 6.0]);
+        assert_eq!([spent(3.0, end + 168 * H), spent(46.0, end), spent(5.0, end + 168 * H)], [9.0, 9.0, 11.0]); // a real new week, then an old report
+        let mut d = Days::new(D7 + 9 * H, UTC);
+        let mut tokens = |week| {
+            d = add_usage(&d, D7 + 10 * H, UTC, Agent::Dsh, &Usage { tokens: Some(Tokens { session: 1, week }), ..Default::default() });
+            spent_of(&d.today.spent[&Agent::Dsh])
+        };
+        assert_eq!([tokens(1000), tokens(1500), tokens(900), tokens(1000)], [0.0, 500.0, 500.0, 600.0]); // last week's tokens dropped out
     }
 
     #[test]

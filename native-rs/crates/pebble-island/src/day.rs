@@ -263,6 +263,9 @@ pub enum By { #[default] Tasks, Time, Cost }
 #[derive(Clone, Copy, Debug)]
 pub struct Pill { pub to: (f32, f32), pub from: (f32, f32), pub at: f32 }
 
+/// The sound wave: x, y, bars, height, colour.
+pub type Wave = (f32, f32, usize, f32, pebble_ui::Color);
+
 /// The pages' own state (what each shows), kept by the island between frames.
 #[derive(Clone, Debug, Default)]
 pub struct Views {
@@ -290,6 +293,8 @@ pub struct Views {
     pub moves_until: f32,
     /// the page row's pill slides
     pub pill: Option<Pill>,
+    /// where the sound wave goes this frame (`draw_moving` draws it)
+    pub wave: std::cell::Cell<Option<Wave>>,
     /// the lyrics column follows the song: the line it shows, how far off it began, since when
     pub sung: Option<(usize, f32, f32)>,
     /// the cover leans to the mouse: how much now (−1 to 1 each way), and when that was

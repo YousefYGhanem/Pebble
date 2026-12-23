@@ -102,6 +102,8 @@ struct App {
     anim: bool,
     /// something changed since the island was last drawn
     dirty: bool,
+    /// when `kept` was drawn without Pip and the wave (None: it holds something else)
+    still: Option<f32>,
     /// the island as last drawn, without the light that runs round it
     kept: Vec<u8>,
     seed: u32,
@@ -133,12 +135,27 @@ impl App {
 
     fn present(&mut self) {
         let (island, scale, gfx) = (&mut self.island, self.scale, &self.gfx);
-        if let Err(e) = self.win.surface.draw(gfx, scale, |c| island.render(c)) { warn!("island", "a frame failed: {e}"); }
+        let rows = island.reach().map_or(u32::MAX, |y| (y * scale).ceil() as u32);
+        if let Err(e) = self.win.surface.reach(rows) { warn!("island", "the rows to draw: {e}"); }
+        let apart = island.apart(island.now());
+        if let Err(e) = self.win.surface.draw(gfx, scale, |c| if apart { island.render_still(c) } else { island.render(c) }) { warn!("island", "a frame failed: {e}"); }
         self.dirty = false;
+        self.still = apart.then(|| self.island.now());
+        if apart {
+            self.win.surface.keep(self.win.surface.rows(), &mut self.kept);
+            return self.present_apart()
+        }
         if self.island.lapping() {
             self.win.surface.keep(((self.island.bottom() + 2.0) * scale).ceil() as u32, &mut self.kept);
             return self.present_lap()
         }
+        if self.win.present() { log_first_frame(); }
+    }
+
+    /// Only Pip or the sound wave moved: they go on top of the island as last drawn without them.
+    fn present_apart(&mut self) {
+        let (island, scale, gfx) = (&self.island, self.scale, &self.gfx);
+        if let Err(e) = self.win.surface.overlay(gfx, scale, &self.kept, |c| island.draw_moving(c)) { warn!("island", "a frame failed: {e}"); }
         if self.win.present() { log_first_frame(); }
     }
 
@@ -368,11 +385,14 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 let dt = (now - app.last).min(0.05);
                 app.last = now;
                 app.island.day.level = day::level();
-                let moved = app.island.animating(now);
+                let (moved, apart) = (app.island.animating(now), app.island.apart(now));
                 app.island.step(dt, now, pebble_core::time::now_ms());
                 app.effects();
                 let lapping = app.island.lapping();
-                if app.dirty || moved || app.island.animating(now) || !lapping { app.present(); } else { app.present_lap(); }
+                // the words of a song light up as they are sung: those ten times a second
+                let still = app.still.is_some_and(|at| !app.island.words() || now - at < 0.1);
+                if !app.dirty && apart && still && app.island.apart(now) { app.present_apart(); }
+                else if app.dirty || moved || app.island.animating(now) || !lapping { app.present(); } else { app.present_lap(); }
                 frames::slow(!app.island.moving(now) && !lapping);
                 // hidden (full-screen game) or nothing moving: no frames until something kicks them again
                 if !(app.island.animating(now) || lapping) || !unsafe { IsWindowVisible(app.win.hwnd) }.as_bool() {
@@ -801,7 +821,7 @@ fn main() -> Result<()> {
         let today = day::Today::start(&dir);
         let chat = chatapps::start(&dir, &store.settings.chat_apps.desktop);
         let applied = (store.settings.clone(), store.theme.clone());
-        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, dirty: true, kept: vec![], seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default(), phone: phone::Phone::default(), chat, scene: None, applied };
+        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, dirty: true, still: None, kept: vec![], seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default(), phone: phone::Phone::default(), chat, scene: None, applied };
         app.prefs.port = app.agents.install().port as i64;
         // Start with Windows follows what is saved (the installer or another copy may have changed the Run key)
         // (only when the value is this exe's or missing: a copy with another data folder never rewrites another's)

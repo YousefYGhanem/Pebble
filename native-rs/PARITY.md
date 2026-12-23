@@ -736,9 +736,9 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
 | Program under 15 MB (Piper voices are an optional download) | M7 | done | 6.8 MB; CI "Size budget" step checks it |
-| Memory under 80 MB at rest with the island, hub and connectors running | M7 | done | measured 6 Dec: 74 MB private, 56 MB working set (Electron 0.5.3: 239 / 557 MB, 8 processes) |
+| Memory under 80 MB at rest with the island, hub and connectors running | M7 | done | measured 23 Dec: 77 MB private in a new profile; one real copy (before that day's changes) held 96-111 MB with music and connectors: look again after a day of use; 6 Dec: 74 MB private, 56 MB working set (Electron 0.5.3: 239 / 557 MB, 8 processes) |
 | Memory under 150 MB with Settings open | M7 | done | measured 6 Dec: 85 MB private |
-| CPU at rest: none (frames only when something moves) | M7 | wip | frames only when something moves; at 60 fps: 1.15% of one core at rest (blinks at 30 fps), 0.47% tucked; tucked 0.36% = 7 threads each charged one 15.6 ms scheduler tick per 30 s (the floor Windows' accounting resolves). Electron 0.5.3: 1.5% |
+| CPU at rest: none (frames only when something moves) | M7 | wip | frames only when something moves; Pip's dance and the sound wave go on top of the kept rest at 30 fps (`draw_moving`, `present_apart`), only the rows in use are drawn (`reach`), texts stay laid out (`Gfx::text`). By CPU cycles, 23 Dec: rest 1.2%, tucked 0.4%, agent working 4.0% (was 8.2%), music 3.7% (was 19.5%), Home with music 8.8% (was 51%), Music page with lyrics 20%. Before: at 60 fps: 1.15% of one core at rest (blinks at 30 fps), 0.47% tucked; tucked 0.36% = 7 threads each charged one 15.6 ms scheduler tick per 30 s (the floor Windows' accounting resolves). Electron 0.5.3: 1.5% |
 | First frame under 150 ms | M7 | done | CI "Startup budget" step: best 48-60 ms; ~270 ms on this PC (RivaTuner hooks D2D). Electron 0.5.3: first window ~1.3 s here |
 | Frame rate capped at 60 | M1 | wip | 16 ms timer |
 | Island uses the software Direct2D target | M0 | wip | built (M7 audit); not checked live yet — was: avoids the 200 ms device start |

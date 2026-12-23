@@ -320,6 +320,13 @@ impl Island {
     /// How far down the window the island reaches (app px).
     pub fn bottom(&self) -> f32 { let b = self.bounds(); b.y + b.h }
 
+    /// How far down anything is drawn while a small island rests in place (app px, the floating look's shadow counted).
+    /// None: it moves, is open or throws confetti, so all of the window may be drawn.
+    pub fn reach(&self) -> Option<f32> {
+        let small = matches!(self.mode(), Mode::Tucked | Mode::Resting | Mode::Medium) && matches!(self.phase, Phase::Normal);
+        (small && self.rect.settled() && self.top.settled() && self.kick_at.is_none() && !self.particles.alive()).then(|| self.bottom() + 24.0)
+    }
+
     /// Draws that light, on top of the island (the app draws it apart from the rest, so the island is not drawn again for it).
     pub fn draw_lap(&self, c: &mut Canvas) -> Result<()> {
         let Some(at) = self.lap_at.filter(|_| self.lapping()) else { return Ok(()) };
@@ -643,12 +650,21 @@ impl Island {
     }
 
     /// Something still moves or waits (frames are drawn only then).
-    pub fn animating(&self, t: f32) -> bool { self.moving(t) || self.blinking(t) }
+    pub fn animating(&self, t: f32) -> bool { self.moving(t) || self.blinking(t) || self.swaying() }
+
+    /// What moves for as long as a song or a turn lasts: Pip sways and the sound wave moves with the music, the split
+    /// pill's line runs while its agent works. Slow enough to be drawn at half the frame rate (the sound's level is read
+    /// 30 times a second).
+    fn swaying(&self) -> bool {
+        !self.reduced() && (self.mode() != Mode::Tucked && self.mood() == Mood::Dancing
+            || self.split.value > 0.5 && self.split_status() == Some(Status::Running)
+            || self.day.playing() && match self.mode() { Mode::Open => self.page_id == PageId::Music, Mode::Medium => self.line(&self.shown()) == Line::Music, _ => false })
+    }
 
     /// Pip is blinking: the only motion at rest (drawn at half the frame rate, it looks the same).
     pub fn blinking(&self, t: f32) -> bool { t - self.blink_at < 0.16 }
 
-    /// Something other than a blink moves.
+    /// Something other than a blink or what `swaying` counts moves.
     pub fn moving(&self, t: f32) -> bool {
         let springs = [&self.top, &self.eyes, &self.eye_dx, &self.eye_y, &self.split, &self.pip_s, &self.look_x, &self.look_y];
         !self.rect.settled() || springs.iter().any(|s| !s.settled()) || !self.light.settled() || self.kick_at.is_some()
@@ -659,16 +675,12 @@ impl Island {
             || self.views.sure.is_some()
             || (!self.reduced() && self.open && self.page_id == PageId::Widgets && self.day.widgets.iter().any(|w| w.rows.iter().any(|r| r.busy.is_some())))
             || matches!(self.phase, Phase::Hello | Phase::Bye) || self.hover_since.is_some() || self.left_at.is_some() || self.peek.is_some()
-            // Pip moves only where it's drawn (a tucked island has no Pip to dance)
-            || (!self.reduced() && self.mode() != Mode::Tucked && matches!(self.mood(), Mood::Dizzy | Mood::Dancing))
+            // Pip moves only where it's drawn (a tucked island has no Pip)
+            || (!self.reduced() && self.mode() != Mode::Tucked && self.mood() == Mood::Dizzy)
             || self.slide.is_some_and(|(at, _)| t - at < 0.24)
             || self.press.is_some()
             || self.pressed_at.is_some_and(|(at, _)| t - at < PRESSED)
             || self.particles.alive()
-            // the split pill's line runs while its agent works
-            || (!self.reduced() && self.split.value > 0.5 && self.split_status() == Some(Status::Running))
-            // the sound wave moves with the music
-            || (!self.reduced() && self.day.playing() && match self.mode() { Mode::Open => self.page_id == PageId::Music, Mode::Medium => self.line(&self.shown()) == Line::Music, _ => false })
     }
 
     /// Something shows a clock that moves each second (a turn's timer).
@@ -1090,7 +1102,79 @@ impl Island {
 
     pub fn render(&mut self, c: &mut Canvas) -> Result<()> {
         self.render_island(c)?;
+        self.draw_moving(c)?;
         self.particles.draw(c)
+    }
+
+    /// The island without what `draw_moving` draws.
+    pub fn render_still(&mut self, c: &mut Canvas) -> Result<()> { self.render_island(c) }
+
+    pub fn now(&self) -> f32 { self.t }
+
+    /// Only Pip (a blink, a dance) and the sound wave move: the app draws them on top of the rest as last drawn.
+    pub fn apart(&self, t: f32) -> bool {
+        (self.blinking(t) || self.swaying()) && !self.moving(t) && !self.lapping() && self.split.value <= 0.5
+            && !(self.settings.island.skins && self.mode() == Mode::Resting) // the skin moves behind Pip
+    }
+
+    /// A song's words show and light up as they are sung.
+    pub fn words(&self) -> bool { self.day.playing() && !self.day.lyrics.is_empty() && self.views.wave.get().is_some() }
+
+    fn content_opacity(&self) -> f32 {
+        if self.phase == Phase::Normal { content_opacity(self.rect.progress(), if self.mode() == Mode::Open { 0.7 } else { 0.9 }) } else { 0.0 }
+    }
+
+    /// Pip, and the sound wave: what moves for long while the rest stands still.
+    pub fn draw_moving(&self, c: &mut Canvas) -> Result<()> {
+        let (b, mode, pal, shown, mood) = (self.bounds(), self.mode(), &self.pal, self.shown(), self.mood());
+        if b.h < 1.0 { return Ok(()) }
+        let status = shown.first().map_or(Status::Ready, |s| s.status);
+        let path = shape::path(c.gfx, b, self.settings.island.style == "notch")?;
+        let slide_a = self.slide.map_or(1.0, |(at, _)| feel::slide_alpha(self.t - at, self.reduced()));
+        let tok = &self.theme.tokens;
+        let sp = &self.settings.pip;
+        let (body, visor) = pip::colors(&sp.look, &sp.body, &sp.visor, tok);
+        let openness = self.eyes.value / 100.0;
+        let outfit = self.outfit();
+        let custom = outfit.as_ref().and_then(|o| self.custom_outfits.iter().find(|(id, _)| id == o)).map(|(_, svg)| svg);
+        let (px, py, size) = self.pip_place(b, self.has_hat());
+        let bt = (self.t - self.blink_at) / 0.14;
+        let blink = (0.0..1.0).contains(&bt) && matches!(mood, Mood::Idle | Mood::Curious | Mood::Focused);
+        let squash = self.kick_at.map_or(0.0, |at| jelly(self.t - at, JELLY)) * 1.6;
+        let pip_t = if self.reduced() { 0.0 } else { self.t };
+        let (look_x, look_y, wink) = (self.look_x.value / 100.0, self.look_y.value / 100.0, self.wink);
+        let ring = self.day.focus.as_ref().filter(|f| !f.on_break);
+        let mic_off = self.day.mic_muted == Some(true);
+        c.layer(&path, 1.0, |c| -> Result<()> {
+            if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked {
+                pip::draw(c, &PipLook {
+                    x: px, y: py, size, mood, t: pip_t, squash,
+                    color: if status == Status::Ready { crate::pip::resting_eyes(pal.text, visor) } else { pal.status(status) }, body, visor,
+                    open: openness * if blink && !wink { (1.0 - 2.0 * bt).abs() } else { 1.0 }, wink: blink && wink,
+                    look_x, look_y, outfit: outfit.as_deref(), custom,
+                })?;
+                // a focus round: a ring round Pip that empties as the time passes
+                if let Some(f) = ring && mode != Mode::Open {
+                    let r = (size * 0.95).min(b.h / 2.0 - 2.0);
+                    let a0 = -std::f32::consts::FRAC_PI_2;
+                    let left = (f.left_s as f32 / f.total_s.max(1) as f32).clamp(0.001, 1.0);
+                    let arc = |to: f32| c.gfx.path().and_then(|mut b| { b.arc(px, py, r, r, a0, a0 + std::f32::consts::TAU * to); b.finish() });
+                    c.stroke(&arc(0.9999)?, pal.s3, 2.0);
+                    c.stroke_round(&arc(left)?, pal.accent, 2.0)?;
+                }
+                // every microphone muted: a red badge on Pip while the island rests or shows a line
+                if mic_off && matches!(mode, Mode::Resting | Mode::Medium) {
+                    let (bx, by) = (px - size * 0.75, py + size * 0.2);
+                    c.circle(bx, by, 7.5, pal.bg);
+                    crate::icons::draw(c, "micoff", bx - 5.5, by - 5.5, 11.0, pal.error)?;
+                }
+            }
+            if let Some((x, y, bars, h, color)) = self.views.wave.get() {
+                let shown = if mode == Mode::Open { slide_a } else { 1.0 } * self.content_opacity();
+                pages::wave(c, (x, y, bars, h), color.alpha(color.a * shown), self.day.level, self.t, self.reduced())?;
+            }
+            Ok(())
+        })?
     }
 
     fn render_island(&mut self, c: &mut Canvas) -> Result<()> {
@@ -1149,8 +1233,8 @@ impl Island {
         if b.h < 1.0 { self.hits.clear(); return Ok(()) }
         let path = shape::path(c.gfx, b, notch)?;
         let target = self.rect.target();
-        let opacity = if self.phase == Phase::Normal { content_opacity(self.rect.progress(), if mode == Mode::Open { 0.7 } else { 0.9 }) } else { 0.0 };
-        let mood = self.mood();
+        let opacity = self.content_opacity();
+        self.views.wave.set(None);
         // the content rides along inside the island's current outline, laid out at the target width
         let (ox, oy) = (window_w / 2.0 - target.w / 2.0, b.y);
         let mut content_h = self.content_h;
@@ -1168,20 +1252,8 @@ impl Island {
         let slide_x = self.slide.map_or(0.0, |(at, dir)| feel::slide_offset(dir, self.t - at, reduced));
         let slide_a = self.slide.map_or(1.0, |(at, _)| feel::slide_alpha(self.t - at, reduced));
         let pressed = self.pressed_at.filter(|(at, _)| self.t - at < PRESSED).map(|(_, f)| f);
-        let tok = &self.theme.tokens;
-        let sp = &self.settings.pip;
-        let (body, visor) = pip::colors(&sp.look, &sp.body, &sp.visor, tok);
         let openness = self.eyes.value / 100.0;
-        let outfit = self.outfit();
-        let custom = outfit.as_ref().and_then(|o| self.custom_outfits.iter().find(|(id, _)| id == o)).map(|(_, svg)| svg);
-        let (px, py, size) = self.pip_place(b, self.has_hat());
-        let bt = (self.t - self.blink_at) / 0.14;
-        let blink = (0.0..1.0).contains(&bt) && matches!(mood, Mood::Idle | Mood::Curious | Mood::Focused);
-        let squash = self.kick_at.map_or(0.0, |at| jelly(self.t - at, JELLY)) * 1.6;
         let pip_t = if self.reduced() { 0.0 } else { self.t };
-        let (look_x, look_y, wink) = (self.look_x.value / 100.0, self.look_y.value / 100.0, self.wink);
-        let ring = self.day.focus.as_ref().filter(|f| !f.on_break);
-        let mic_off = self.day.mic_muted == Some(true);
         if self.settings.island.skins && !thin && mode == Mode::Resting {
             let skin = skins::skin_for(f32::from(self.day.cpu), pebble_core::time::local(self.now_ms).0, skins::day_hours(self.now_ms, self.day_start_ms));
             c.layer(&path, 1.0, |c| skins::draw(c, b, notch, skin, pip_t))??;
@@ -1194,38 +1266,12 @@ impl Island {
                 c.fill_vertical(&all, b.y, warm.alpha(0.0), b.y + b.h, warm.alpha(0.55))
             })??;
         }
-        if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked { self.pip_at = (px, py, size); }
+        if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked { self.pip_at = self.pip_place(b, self.has_hat()); }
         // the cover's own colours, over the whole island (behind the page row too)
         if mode == Mode::Open && self.page_id == PageId::Music && self.day.music_on && self.day.media.is_some() && let Some(wash) = &self.wash {
             c.image_in(wash, &path, (b.x, b.y, b.w, b.h), Affine::IDENTITY, true, 0.42 * opacity)?;
         }
         let mut stage = None;
-        c.layer(&path, 1.0, |c| -> Result<()> {
-            if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked {
-                pip::draw(c, &PipLook {
-                    x: px, y: py, size, mood, t: pip_t, squash,
-                    color: if status == Status::Ready { crate::pip::resting_eyes(pal.text, visor) } else { pal.status(status) }, body, visor,
-                    open: openness * if blink && !wink { (1.0 - 2.0 * bt).abs() } else { 1.0 }, wink: blink && wink,
-                    look_x, look_y, outfit: outfit.as_deref(), custom,
-                })?;
-                // a focus round: a ring round Pip that empties as the time passes
-                if let Some(f) = ring && mode != Mode::Open {
-                    let r = (size * 0.95).min(b.h / 2.0 - 2.0);
-                    let a0 = -std::f32::consts::FRAC_PI_2;
-                    let left = (f.left_s as f32 / f.total_s.max(1) as f32).clamp(0.001, 1.0);
-                    let arc = |to: f32| c.gfx.path().and_then(|mut b| { b.arc(px, py, r, r, a0, a0 + std::f32::consts::TAU * to); b.finish() });
-                    c.stroke(&arc(0.9999)?, pal.s3, 2.0);
-                    c.stroke_round(&arc(left)?, pal.accent, 2.0)?;
-                }
-                // every microphone muted: a red badge on Pip while the island rests or shows a line
-                if mic_off && matches!(mode, Mode::Resting | Mode::Medium) {
-                    let (bx, by) = (px - size * 0.75, py + size * 0.2);
-                    c.circle(bx, by, 7.5, pal.bg);
-                    crate::icons::draw(c, "micoff", bx - 5.5, by - 5.5, 11.0, pal.error)?;
-                }
-            }
-            Ok(())
-        })??;
         if opacity > 0.0 {
             c.layer(&path, opacity, |c| -> Result<()> {
                 let mut ui = Ui { c, pal: &pal, hits: &mut hits, mouse, focus: focus.as_ref(), pressed };
@@ -1449,7 +1495,7 @@ impl Island {
                 let tl = ui.layout(&text, &pal.font(0.95), wave_x - 10.0 - (x + 46.0))?;
                 let faint = sung.filter(|_| !self.reduced()).map_or_else(Vec::new, |i| self.day.sung(i, pos));
                 ui.c.text_faint(&tl, x + 46.0, mid - tl.height / 2.0, pal.text, &faint)?;
-                pages::wave(ui, wave_x, mid - 8.0, 5, 16.0, self.album.unwrap_or(pal.text), self.day.level, self.t, self.reduced())?;
+                self.views.wave.set(Some((wave_x, mid - 8.0, 5, 16.0, self.album.unwrap_or(pal.text))));
                 return Ok(())
             }
             _ => {}
@@ -1644,6 +1690,53 @@ mod look_tests {
         assert!(!i.lapping() && i.target().h == 56.0);
         i.step(0.016, 9.0, 8_100);
         assert!(i.target().h < 56.0 && i.rect.target().h < 56.0);
+    }
+
+    #[test]
+    fn music_is_drawn_at_half_the_rate_and_only_where_the_island_is() {
+        let gfx = pebble_ui::Gfx::new().unwrap();
+        for style in ["notch", "floating"] {
+            let mut settings = pebble_core::settings::Settings::default();
+            settings.island.style = style.into();
+            let mut i = Island::new(settings, pebble_core::theme::built_in("default").unwrap(), 600.0);
+            i.system_animations = true;
+            i.day.music_on = true;
+            i.day.media = Some(crate::day::Media { title: "Blue in Green".into(), playing: true, ..Default::default() });
+            i.phase = Phase::Normal;
+            i.settle();
+            let mut s = pebble_ui::Surface::new(&gfx, 600, 700).unwrap();
+            for _ in 0..2 { i.settle(); s.draw(&gfx, 1.0, |c| i.render(c)).unwrap(); }
+            i.settle();
+            assert!(i.animating(50.0) && !i.moving(50.0), "{style}: the song alone runs the half rate");
+            let rows = i.reach().unwrap().ceil() as u32;
+            assert!(rows < 128, "{style}: {rows}");
+            let whole = s.pixels().to_vec();
+            assert!(whole[(rows * 600 * 4) as usize..].iter().all(|b| *b == 0), "{style}: something is drawn below what `reach` says");
+            // fewer rows bound: the same picture; the whole window again for an open island
+            s.reach(rows).unwrap();
+            assert!(s.rows() < 200);
+            s.draw(&gfx, 1.0, |c| i.render(c)).unwrap();
+            assert!(s.pixels() == whole, "{style}: the same picture");
+            i.open_page(PageId::Home);
+            assert_eq!(i.reach(), None);
+            s.reach(u32::MAX).unwrap();
+            assert_eq!(s.rows(), 700);
+            // Pip and the wave on top of the kept rest give the picture of a whole frame, on a page and on the small island
+            for page in [Some(PageId::Home), Some(PageId::Music), None] {
+                match page { Some(p) => i.open_page(p), None => i.open = false }
+                for _ in 0..3 { i.settle(); s.draw(&gfx, 1.0, |c| i.render(c)).unwrap(); }
+                (i.t, i.now_ms) = (i.t + 60.0, 0);
+                for _ in 0..2 { i.settle(); s.draw(&gfx, 1.0, |c| i.render_still(c)).unwrap(); }
+                assert!(i.apart(i.t), "{style} {page:?}");
+                let mut kept = vec![];
+                s.keep(700, &mut kept);
+                i.t += 0.1;
+                s.overlay(&gfx, 1.0, &kept, |c| i.draw_moving(c)).unwrap();
+                let apart = s.pixels().to_vec();
+                s.draw(&gfx, 1.0, |c| i.render(c)).unwrap();
+                assert!(apart != kept && s.pixels() == apart, "{style} {page:?}: the same picture");
+            }
+        }
     }
 
     #[test]

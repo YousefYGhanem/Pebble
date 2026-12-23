@@ -3,6 +3,8 @@
 // free), grayscale-antialiased because the pixels are see-through. Everything is in app px; `scale` maps them to the
 // screen's pixels.
 use pebble_core::theme::Color;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
@@ -19,7 +21,12 @@ fn v(x: f32, y: f32) -> Vector2 { Vector2 { x, y } }
 pub struct Gfx {
     pub d2d: ID2D1Factory,
     pub dwrite: IDWriteFactory,
+    /// texts laid out lately, and before that (see `text`)
+    laid: RefCell<[HashMap<TextKey, Text>; 2]>,
 }
+
+/// The text, its font (family, size, weight, wrap, lines, spacing) and the width it had.
+type TextKey = (String, String, u32, u16, bool, u32, u32, u32);
 
 impl Gfx {
     pub fn new() -> Result<Gfx> {
@@ -27,6 +34,7 @@ impl Gfx {
             Ok(Gfx {
                 d2d: D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?,
                 dwrite: DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?,
+                laid: Default::default(),
             })
         }
     }
@@ -57,8 +65,17 @@ impl Gfx {
         p.finish()
     }
 
-    /// Lays a line (or a wrapped paragraph, given max_w) out in a font.
-    pub fn text(&self, s: &str, font: &Font, max_w: f32) -> Result<Text> { self.lay(s, font, max_w, |_| Ok(())) }
+    /// Lays a line (or a wrapped paragraph, given max_w) out in a font. A page asks for the same texts at every frame, so
+    /// the last ones are kept: up to 256, and the 256 before them until they are asked for again.
+    pub fn text(&self, s: &str, font: &Font, max_w: f32) -> Result<Text> {
+        let key = (s.to_string(), font.family.clone(), font.size.to_bits(), font.weight, font.wrap, font.max_lines, font.spacing.to_bits(), max_w.to_bits());
+        let mut laid = self.laid.borrow_mut();
+        if let Some(t) = laid[0].get(&key) { return Ok(t.clone()) }
+        let t = match laid[1].remove(&key) { Some(t) => t, None => self.lay(s, font, max_w, |_| Ok(()))? };
+        if laid[0].len() >= 256 { laid[1] = std::mem::take(&mut laid[0]); }
+        laid[0].insert(key, t.clone());
+        Ok(t)
+    }
 
     /// A wrapped paragraph of runs, each plain, bold, italic or code (Markdown answers).
     pub fn rich(&self, runs: &[(String, Span)], font: &Font, max_w: f32) -> Result<Text> {
@@ -134,6 +151,7 @@ impl Font {
 }
 
 /// Laid-out text: its size in app px, and where its first baseline sits.
+#[derive(Clone)]
 pub struct Text {
     layout: IDWriteTextLayout,
     pub width: f32,
@@ -240,6 +258,8 @@ pub struct Surface {
     bitmap: HBITMAP,
     bits: *mut u8,
     rt: ID2D1DCRenderTarget,
+    /// the rows from the top that are drawn (see `reach`)
+    rows: u32,
 }
 
 impl Surface {
@@ -265,9 +285,27 @@ impl Surface {
             let rt = gfx.d2d.CreateDCRenderTarget(&props)?;
             rt.BindDC(dc, &RECT { left: 0, top: 0, right: width as i32, bottom: height as i32 })?;
             rt.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            Ok(Surface { width, height, dc, bitmap, bits: bits as *mut u8, rt })
+            Ok(Surface { width, height, dc, bitmap, bits: bits as *mut u8, rt, rows: height })
         }
     }
+
+    /// Only the top `rows` screen px hold anything from now on: the rest is cleared once and not drawn again.
+    /// Direct2D copies every row it is bound to at each frame, so a small island in a tall window costs far less.
+    pub fn reach(&mut self, rows: u32) -> Result<()> {
+        let rows = rows.min(self.height).next_multiple_of(64).min(self.height); // in steps: binding other rows allocates
+        if rows == self.rows { return Ok(()) }
+        unsafe {
+            self.rt.BindDC(self.dc, &RECT { left: 0, top: 0, right: self.width as i32, bottom: rows as i32 })?;
+            if rows < self.rows {
+                let row = (self.width * 4) as usize;
+                std::ptr::write_bytes(self.bits.add(rows as usize * row), 0, (self.rows - rows) as usize * row);
+            }
+        }
+        self.rows = rows;
+        Ok(())
+    }
+
+    pub fn rows(&self) -> u32 { self.rows }
 
     /// Draws a frame: clears to transparent, then `paint` draws in app px at `scale`.
     pub fn draw(&mut self, gfx: &Gfx, scale: f32, paint: impl FnOnce(&mut Canvas) -> Result<()>) -> Result<()> {
@@ -289,7 +327,7 @@ impl Surface {
         into.extend_from_slice(&self.pixels()[..(rows.min(self.height) * self.width * 4) as usize]);
     }
 
-    /// Puts what `keep` kept back and draws on top, without drawing the rest again (the light that runs round the edge).
+    /// Puts what `keep` kept back and draws on top, without drawing the rest again (the light that runs round the edge, a dancing Pip).
     pub fn overlay(&mut self, gfx: &Gfx, scale: f32, kept: &[u8], paint: impl FnOnce(&mut Canvas) -> Result<()>) -> Result<()> {
         unsafe {
             let n = kept.len().min((self.width * self.height * 4) as usize);

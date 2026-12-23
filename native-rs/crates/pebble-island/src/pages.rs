@@ -573,7 +573,7 @@ fn music(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     let Some(m) = m.filter(|_| d.music_on) else { return Ok(cy - y + empty(ui, "music", &t("i.music.nothing", &[]), x, cy, w)?) };
     // the song's colour
     let song = cx.album.unwrap_or(pal.text);
-    if m.playing { wave(ui, hx, y + 4.0, 7, 18.0, song, d.level, cx.t, cx.reduced)?; }
+    if m.playing { cx.views.wave.set(Some((hx, y + 4.0, 7, 18.0, song))); }
     let ct = ui.layout(&pebble_core::time::clock_time(cx.now), &pal.font(1.0), 90.0)?;
     ui.c.text(&ct, x + w - ct.width, y + (26.0 - ct.height) / 2.0, pal.muted);
     let pos = m.position_now(cx.now);
@@ -707,12 +707,12 @@ fn lyrics_column(ui: &mut Ui, cx: &mut Ctx, pos: i64, can_seek: bool, x: f32, y:
 
 /// The sound wave: bars that follow the sound's level (still when motion is reduced).
 #[allow(clippy::too_many_arguments)]
-pub fn wave(ui: &mut Ui, x: f32, y: f32, bars: usize, h: f32, color: Color, level: f32, t: f32, reduced: bool) -> Result<()> {
+pub fn wave(c: &pebble_ui::gfx::Canvas, (x, y, bars, h): (f32, f32, usize, f32), color: Color, level: f32, t: f32, reduced: bool) -> Result<()> {
     for i in 0..bars {
         let phase = i as f32 * 1.7;
         let k = if reduced { 0.5 } else { (0.25 + 0.75 * level.clamp(0.0, 1.0)) * (0.55 + 0.45 * (t * 7.0 + phase).sin().abs()) };
         let bh = (h * k).max(3.0);
-        ui.rect(x + i as f32 * 5.0, y + (h - bh) / 2.0, 3.0, bh, 1.5, color)?;
+        c.fill(&c.gfx.rrect(x + i as f32 * 5.0, y + (h - bh) / 2.0, 3.0, bh, 1.5, 1.5)?, color);
     }
     Ok(())
 }

@@ -171,7 +171,7 @@ pub fn day(now: i64) -> d::Day {
         ],
         sensors: wd::Sensors { gpu: Some(87), gpu_temp: Some(71), cpu_temp: None },
         agents_day: Some((true, pebble_state::today::Day { day: "2026-12-04".into(), tasks: 5, seconds: 4_920, files: 12, agents: Default::default(),
-            spent: [(Agent::Claude, pebble_state::today::Spent { unit: pebble_state::today::Unit::Percent, base: 70.0, prev: 0.0, acc: 81.0 })].into() })),
+            spent: [(Agent::Claude, pebble_state::today::Spent { unit: pebble_state::today::Unit::Percent, base: 70.0, prev: 0.0, acc: 81.0, at: 0 })].into() })),
         ..Default::default()
     }
 }
