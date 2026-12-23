@@ -94,7 +94,8 @@ export class DropServer extends EventEmitter {
   }
 
   private handle(req: http.IncomingMessage, res: http.ServerResponse) {
-    const url = new URL(req.url ?? '/', 'http://x')
+    let url: URL
+    try { url = new URL(req.url ?? '/', 'http://x') } catch { res.writeHead(400).end(); return } // "GET //" is no address
     const [key, what, arg] = url.pathname.split('/').filter(Boolean)
     log.info(`phone drop: ${req.method} ${key === this.key ? '/<key>' : '(another address)'}${what ? '/' + what : ''} from ${req.socket.remoteAddress}`)
     if (!this.state || !key || key.length !== this.key.length || !timingSafeEqual(Buffer.from(key), Buffer.from(this.key))) { res.writeHead(404).end(); return }

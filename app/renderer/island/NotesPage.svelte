@@ -2,7 +2,7 @@
   // Notes: quick notes, kept on this PC (userData/notes.json). The list on the left, the note on the right; saved as you
   // type (half a second after you stop).
   import Empty from './Empty.svelte'
-  import { todayProgress, type Action, type Note, type Todo } from '../../shared/extras'
+  import { MAX_NOTES, MAX_NOTE_TEXT, MAX_TODOS, todayProgress, type Action, type Note, type Todo } from '../../shared/extras'
   import Icon from './Icon.svelte'
   import { t } from '../i18n.svelte'
   import { undo } from './undo.svelte'
@@ -12,13 +12,16 @@
   let tab = $state<'notes' | 'todo'>('notes')
   // a new task: its words, a time (today, or tomorrow if that time has passed), every day or once
   let task = $state(''), time = $state(''), daily = $state(false)
+  // a list of open tasks only takes no more: your words stay in the box, and the button says why
+  const full = $derived(todos.length >= MAX_TODOS && !todos.some(x => x.done))
   function addTask() {
-    if (!task.trim()) return
+    if (!task.trim() || full) return
     let due: number | undefined
     if (time) {
       const [h, m] = time.split(':').map(Number)
       const d = new Date(now); d.setHours(h!, m!, 0, 0)
-      due = d.getTime() <= now ? d.getTime() + 86_400_000 : d.getTime()
+      if (d.getTime() <= now) d.setDate(d.getDate() + 1) // the same clock time across a daylight-saving change
+      due = d.getTime()
     }
     act({ do: 'todo.add', text: task.trim(), due, daily: daily || undefined })
     task = ''; time = ''; daily = false
@@ -37,6 +40,7 @@
     timer = setTimeout(() => { timer = undefined; act({ do: 'notes.save', notes: $state.snapshot(draft) }) }, 500)
   }
   function add() {
+    if (draft.length >= MAX_NOTES) return
     const n = { id: crypto.randomUUID(), text: '', at: Date.now() }
     draft = [n, ...draft]
     selected = n.id
@@ -59,7 +63,7 @@
       <button class:on={tab === 'todo'} aria-pressed={tab === 'todo'} onclick={() => (tab = 'todo')}>{t('i.todo.title')}{#if progress.total} · {progress.done}/{progress.total}{/if}</button>
     </div>
     {#if tab === 'notes'}
-      <button class="ghost" onclick={add}><Icon name="plus" size={13} />{t('i.common.new')}</button>
+      <button class="ghost" onclick={add} disabled={draft.length >= MAX_NOTES} title={draft.length >= MAX_NOTES ? t('i.full', { n: MAX_NOTES }) : undefined}><Icon name="plus" size={13} />{t('i.common.new')}</button>
       <!-- in the header, not over the text it would hide -->
       {#if current}<button class="ghost" onclick={() => remove(current.id)}><Icon name="trash" size={12} />{t('i.common.delete')}</button>{/if}
     {/if}
@@ -70,7 +74,7 @@
       <input type="text" bind:value={task} maxlength="300" placeholder={t('i.todo.new')} aria-label={t('i.todo.new')} />
       <input type="time" bind:value={time} aria-label={t('i.todo.time')} title={t('i.todo.time')} />
       <label class="daily"><input type="checkbox" bind:checked={daily} />{t('i.todo.daily')}</label>
-      <button type="submit" class="likely" disabled={!task.trim()} aria-label={t('i.todo.add')}><Icon name="plus" size={13} /></button>
+      <button type="submit" class="likely" disabled={!task.trim() || full} aria-label={full ? t('i.full', { n: MAX_TODOS }) : t('i.todo.add')} title={full ? t('i.full', { n: MAX_TODOS }) : undefined}><Icon name="plus" size={13} /></button>
     </form>
     <div class="tasks">
       {#each todos.filter(x => !undo.hides(`todo:${x.id}`)) as x (x.id)}
@@ -95,7 +99,7 @@
       </div>
       {#if current}
         <div class="editor">
-          <textarea bind:value={current.text} oninput={() => { current.at = Date.now(); save() }} placeholder={t('i.notes.write')} aria-label={t('i.notes.write')}></textarea>
+          <textarea bind:value={current.text} maxlength={MAX_NOTE_TEXT} oninput={() => { current.at = Date.now(); save() }} placeholder={t('i.notes.write')} aria-label={t('i.notes.write')}></textarea>
         </div>
       {/if}
     </div>

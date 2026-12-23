@@ -245,7 +245,8 @@ function sendState() {
   pushTimer = undefined
   const state: IslandState = { sessions: hub.list(), settings: store.settings, theme: store.theme, usage: hub.usage, history: history.items,
     pip: { done: pip.stats.done, achievements: pip.stats.achievements, custom: pip.custom, sleepy, playing: !!extras.state.media?.playing && rest !== 'off' },
-    extras: { ...extras.state, drop: drop.state },
+    // a long copy is kept whole here; the list shows its start
+    extras: { ...extras.state, clipboard: extras.state.clipboard.map(c => (c.text.length > 300 ? { ...c, text: c.text.slice(0, 300) } : c)), drop: drop.state },
     widgets: [...connectors.widgets.values()], connectors: connectors.list(), chat: chat.state(), day: today.view(),
     update: updater.status.state === 'ready' ? updater.status.version : null }
   const json = JSON.stringify(state)
@@ -434,12 +435,16 @@ function answerByKey(yes: boolean) {
   if (k) hub.answer(k.id, k.answer)
 }
 
-function bindShortcut(name: string, keys: string, fn: () => void) {
-  if (shortcuts[name] === keys) return
-  if (shortcuts[name]) globalShortcut.unregister(shortcuts[name]!)
-  shortcuts[name] = keys
-  takenShortcuts.delete(name)
-  if (keys && !globalShortcut.register(keys, fn)) { takenShortcuts.add(name); log.warn(`shortcut ${keys} is taken by another app`) }
+/** All of them each time: those that changed are let go first, so two can swap their keys. */
+function bindShortcuts(list: [name: string, keys: string, fn: () => void][]) {
+  // one that was taken is tried again (what held it may have let go), and is never ours to unregister
+  const todo = list.filter(([name, keys]) => shortcuts[name] !== keys || takenShortcuts.has(name))
+  for (const [name] of todo) if (shortcuts[name] && !takenShortcuts.has(name)) globalShortcut.unregister(shortcuts[name]!)
+  for (const [name, keys, fn] of todo) {
+    shortcuts[name] = keys
+    takenShortcuts.delete(name)
+    if (keys && !globalShortcut.register(keys, fn)) { takenShortcuts.add(name); log.warn(`shortcut ${keys} is taken by another app`) }
+  }
 }
 
 function applySettings() {
@@ -449,16 +454,18 @@ function applySettings() {
     // during development Pebble runs as "electron.exe <folder>": pass the folder along
     args: app.isPackaged ? [] : [app.getAppPath()]
   })
-  bindShortcut('toggle', s.general.toggleShortcut, toggleIsland)
-  bindShortcut('tuck', s.general.tuckShortcut, toggleTuck)
-  bindShortcut('buddy', s.general.buddyShortcut, () => void buddy())
-  bindShortcut('voice', s.general.voiceShortcut, () => showPage('chat', true))
-  bindShortcut('strip', s.general.stripShortcut, () => save({ island: { gameStrip: !store.settings.island.gameStrip } })) // the game strip on or off
-  bindShortcut('quick', s.general.quickShortcut, () => showPage('chat')) // Pip's page, ready to type
-  bindShortcut('mic', s.general.micShortcut, toggleMic)
-  // answer an agent from anywhere, without the mouse
-  bindShortcut('allow', s.general.allowShortcut, () => answerByKey(true))
-  bindShortcut('deny', s.general.denyShortcut, () => answerByKey(false))
+  bindShortcuts([
+    ['toggle', s.general.toggleShortcut, toggleIsland],
+    ['tuck', s.general.tuckShortcut, toggleTuck],
+    ['buddy', s.general.buddyShortcut, () => void buddy()],
+    ['voice', s.general.voiceShortcut, () => showPage('chat', true)],
+    ['strip', s.general.stripShortcut, () => save({ island: { gameStrip: !store.settings.island.gameStrip } })], // the game strip on or off
+    ['quick', s.general.quickShortcut, () => showPage('chat')], // Pip's page, ready to type
+    ['mic', s.general.micShortcut, toggleMic],
+    // answer an agent from anywhere, without the mouse
+    ['allow', s.general.allowShortcut, () => answerByKey(true)],
+    ['deny', s.general.denyShortcut, () => answerByKey(false)]
+  ])
   chatApps.apply()
   updater.apply()
   if (island) placeIsland(island, s)
@@ -896,7 +903,7 @@ app.whenReady().then(async () => {
     }
     else if (store.settings.features.peeks) send(CH.notice, n)
   })
-  extras.on('focus-done', (seconds: number) => toast(tr('m.focusOver'), tr('m.focusOverBody', { n: Math.round(seconds / 60) }), undefined, undefined, { kind: 'extras' }))
+  extras.on('focus-done', (seconds: number, wasBreak: boolean) => toast(tr(wasBreak ? 'i.focus.breakOver' : 'm.focusOver'), wasBreak ? '' : tr('m.focusOverBody', { n: Math.round(seconds / 60) }), undefined, undefined, { kind: 'extras' }))
   drop.on('change', push)
   chat.on('answered', (text: string) => { if (store.settings.chat.readAloud) void say(text) })
   // an answer streams in many small pieces: only the chat goes over, at most ~20 times a second; the whole state (and

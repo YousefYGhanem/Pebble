@@ -285,6 +285,7 @@
   "i.music.nothing": "Nothing is playing. Start music in any app (Spotify, a browser, …) and it shows here.",
   "i.music.volume": "Volume",
   "i.music.position": "Song position",
+  "i.full": "Full: {n} is the most Pebble keeps. Delete one first.",
   "i.notes.untitled": "Empty note",
   "i.notes.none": "No notes yet. “New” starts one.",
   "i.notes.write": "Write something…",

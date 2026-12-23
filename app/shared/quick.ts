@@ -65,9 +65,9 @@ function natural(input: string): string {
   if ((m = /^translate\s+(.+)$/is.exec(s))) return `tr ${m[1]}`
   // timers: "set a timer for 10 minutes (for tea)", "a 25 minute timer", "remind me in 5 min to stretch", "مؤقت 10 دقائق"
   const unitOf = (u: string) => ARABIC_UNITS[u] ?? u
-  if ((m = /^(?:set |start )?(?:a |an )?timer (?:for |of )?(\d+(?:\.\d+)?)\s*([a-z]+)?(?:\s+(?:for|called|named)\s+(.+))?$/i.exec(s))) return `timer ${m[1]}${m[2] ? m[2][0] : 'm'} ${m[3] ?? ''}`.trim()
+  if ((m = /^(?:set |start )?(?:a |an )?timer (?:for |of )?(\d+(?:\.\d+)?)\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)?(?:\s+(?:for|called|named)\s+(.+))?$/i.exec(s))) return `timer ${m[1]}${m[2] ? m[2][0] : 'm'} ${m[3] ?? ''}`.trim()
   if ((m = /^(?:set |start )?(?:a |an )?(\d+(?:\.\d+)?)[ -]?(second|sec|minute|min|hour|hr)s? timer(?:\s+(?:for|called|named)\s+(.+))?$/i.exec(s))) return `timer ${m[1]}${m[2]![0]} ${m[3] ?? ''}`.trim()
-  if ((m = /^remind me in (\d+(?:\.\d+)?)\s*([a-z]+)(?:\s+(?:to|about)\s+(.+))?$/i.exec(s))) return `timer ${m[1]}${m[2]![0]} ${m[3] ?? ''}`.trim()
+  if ((m = /^remind me in (\d+(?:\.\d+)?)\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)(?:\s+(?:to|about)\s+(.+))?$/i.exec(s))) return `timer ${m[1]}${m[2]![0]} ${m[3] ?? ''}`.trim()
   if ((m = /^(?:مؤقت|ذكرني بعد)\s+(\d+(?:\.\d+)?)?\s*(\S+)(?:\s+(?:لـ\s*|عن\s+)?(.+))?$/.exec(s)) && ARABIC_UNITS[m[2]!]) return `timer ${m[1] ?? (/ين$/.test(m[2]!) ? '2' : '1')}${unitOf(m[2]!)} ${(m[3] ?? '').replace(/^لل(?=\S)/, 'ال')}`.trim() // "للشاي" (for the tea): "الشاي"
   // the time somewhere: "what time is it in Tokyo"
   if ((m = /^what(?:'s| is)? the time in\s+(.+)$|^what time is it in\s+(.+)$/i.exec(s))) return `time in ${m[1] ?? m[2]}`
@@ -216,7 +216,9 @@ function units(s: string, c: Ctx): Answer | null {
     v = (n * a[1]) / b[1]
   }
   const label = (u: string) => (TEMP.has(u) ? (u === 'k' ? 'K' : `°${u.toUpperCase()}`) : u)
-  return { kind: 'unit', text: `${fmt(v, c, 6)} ${label(to)}`, sub: `${fmt(n, c)} ${label(from)}` }
+  // six figures of a tiny result, not six decimals (1 mm in miles is not 0.000001)
+  const digits = v && Math.abs(v) < 0.1 ? Math.min(20, 5 - Math.floor(Math.log10(Math.abs(v)))) : 6
+  return { kind: 'unit', text: `${fmt(v, c, digits)} ${label(to)}`, sub: `${fmt(n, c)} ${label(from)}` }
 }
 
 // ---------- calculator: + - * / ^ %, brackets, sqrt sin cos tan log ln abs round, pi e, "15% of 80" ----------

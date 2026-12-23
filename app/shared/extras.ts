@@ -151,7 +151,7 @@ export type Action =
   | { do: 'wellness'; what: 'water' | 'stand'; done: boolean }
   | { do: 'power'; mode: 'efficiency' | 'balanced' | 'performance' }
   | { do: 'todo.add'; text: string; due?: number; daily?: boolean }
-  | { do: 'todo.toggle' | 'todo.remove'; id: string }
+  | { do: 'todo.toggle' | 'todo.done' | 'todo.remove'; id: string }
   | { do: 'todo.snooze'; id: string; minutes: number }
   | { do: 'tip.seen'; id: 'ask' | 'tuck' | 'drop' }
   | { do: 'notes.save'; notes: Note[] }
@@ -212,6 +212,15 @@ export function focusFinished(prev: FocusDone | null, f: FocusTimer, now: number
   const d = new Date(now), day = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
   const before = prev?.day === day ? prev.today : 0
   return { at: now, wasBreak: !!f.break, round: f.break ? (prev?.round ?? 25 * 60) : f.seconds, today: before + (f.break ? 0 : 1), day }
+}
+
+export const MAX_NOTES = 50, MAX_NOTE_TEXT = 20_000, MAX_TODOS = 100
+
+/** A new task on top. A full list gives up its oldest finished task; one of open tasks only takes no more (null). */
+export function addTodo(list: Todo[], t: Todo, max: number): Todo[] | null {
+  if (list.length < max) return [t, ...list]
+  const i = list.findLastIndex(x => x.done)
+  return i < 0 ? null : [t, ...list.slice(0, i), ...list.slice(i + 1)]
 }
 
 /** The clipboard list: pinned ones first and always kept, then the newest others up to max. */

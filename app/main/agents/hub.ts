@@ -46,7 +46,7 @@ function readBody(req: http.IncomingMessage, max: number, done: (body: string) =
   req.on('end', () => done(body))
 }
 
-interface Held { res: http.ServerResponse; agent: Agent; suggestions?: unknown[]; timer: NodeJS.Timeout }
+interface Held { res: http.ServerResponse; agent: Agent; tool?: string; input?: unknown; suggestions?: unknown[]; timer: NodeJS.Timeout }
 
 /**
  * Local server for agent hooks (127.0.0.1 only, token required). Keeps the sessions and holds open:
@@ -56,6 +56,10 @@ interface Held { res: http.ServerResponse; agent: Agent; suggestions?: unknown[]
  *  - `pebble ask` from the CLI.
  * Emits 'change', 'question' (id), 'finished' (session), 'notify' ({title, body, id}), 'pid' (id, pid of the agent's process), 'usage' (agent, before, now).
  */
+/** The tool call that ended is the one held. A question or plan comes back with your answers added to its input. */
+const isAsked = (h: Held, e: HookEvent) => h.tool === e.tool_name
+  && (h.tool === 'AskUserQuestion' || h.tool === 'ExitPlanMode' || JSON.stringify(h.input) === JSON.stringify(e.tool_input))
+
 /** What a key answers (Ctrl+Alt+Y / N): the newest waiting permission (allow / deny) or plan (approve / keep planning).
  *  A question with choices needs you to pick one, so the keys leave it. */
 export function keyAnswer(sessions: Session[], yes: boolean): { id: string; answer: Answer } | null {
@@ -235,7 +239,8 @@ export class Hub extends EventEmitter {
   listen(port: number): Promise<void> {
     const expected = Buffer.from(this.token)
     this.server = http.createServer((req, res) => {
-      const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+      let url: URL
+      try { url = new URL(req.url ?? '/', 'http://127.0.0.1') } catch { res.writeHead(400).end(); return } // "GET //" is no address
       // /in/<connector>?k=<key>: a connector's webhook inbox (Connectors → Webhook inbox); the key is its own check
       const inbox = /^\/in\/([a-z0-9][a-z0-9-]{0,40})$/.exec(url.pathname)
       if (inbox && req.method === 'POST' && this.opts.webhook) { this.handleInbox(inbox[1]!, url.searchParams.get('k') ?? '', req, res); return }
@@ -293,10 +298,14 @@ export class Hub extends EventEmitter {
     })
   }
 
-  private hold(id: string, res: http.ServerResponse, agent: Agent, seconds: number, suggestions?: unknown[]) {
+  private hold(id: string, res: http.ServerResponse, agent: Agent, seconds: number, asked: Pick<Held, 'tool' | 'input' | 'suggestions'> = {}) {
     this.release(id, {}) // an older question for this session was answered elsewhere
-    const timer = setTimeout(() => { this.release(id, {}); this.patch(id, { ask: undefined }) }, (seconds - 5) * 1000)
-    this.held.set(id, { res, agent, suggestions, timer })
+    const timer = setTimeout(() => {
+      this.release(id, {})
+      if (agent === 'cli') this.sessions.delete(id) // nobody answered the script: its question goes too
+      this.patch(id, { ask: undefined })
+    }, (seconds - 5) * 1000)
+    this.held.set(id, { res, agent, ...asked, timer })
     res.on('close', () => {
       if (this.held.get(id)?.res !== res) return
       clearTimeout(timer)
@@ -310,21 +319,24 @@ export class Hub extends EventEmitter {
     if (typeof e.session_id !== 'string' || typeof e.hook_event_name !== 'string') { res.writeHead(400).end(); return }
     const id = e.session_id
     const before = this.sessions.get(id)
-    const next = apply(before, e, agent, Date.now(), findLine)
+    let next = apply(before, e, agent, Date.now(), findLine)
+    // a finished tool means the permission was answered elsewhere, if it is the tool that was asked about: helper agents and
+    // parallel tools end meanwhile. New words from you, or the end of the turn, always do.
+    const held = this.held.get(id)
+    if (held && (/^(UserPromptSubmit|Stop|StopFailure|SessionEnd)$/.test(e.hook_event_name) || (/^PostToolUse(Failure)?$/.test(e.hook_event_name) && isAsked(held, e)))) this.release(id, {})
+    else if (held && next && before?.ask && e.hook_event_name !== 'PermissionRequest') next = { ...next, status: before.status, detail: before.detail, ask: before.ask } // still waiting for you
     if (next) this.sessions.set(id, next)
     else this.sessions.delete(id)
 
     // you typed in the terminal, or the session ended: the island's reply box is no longer needed
     if (e.hook_event_name === 'UserPromptSubmit' || e.hook_event_name === 'SessionEnd') this.endWait(id)
-    // a finished tool means the permission was answered elsewhere (PreToolUse may run in parallel, so not that one)
-    if (/^(PostToolUse|PostToolUseFailure|Stop|StopFailure|SessionEnd)$/.test(e.hook_event_name)) this.release(id, {})
 
     if (next && e.hook_event_name === 'Stop') this.emit('finished', next)
 
     if (next && e.hook_event_name === 'PermissionRequest' && agent === 'claude' && this.opts.answerPermissions()) {
       const suggestions = (e as { permission_suggestions?: unknown[] }).permission_suggestions
       this.sessions.set(id, { ...next, ask: askOf(e) })
-      this.hold(id, res, agent, PERMISSION_WAIT_S, Array.isArray(suggestions) && suggestions.length ? suggestions : undefined)
+      this.hold(id, res, agent, PERMISSION_WAIT_S, { tool: e.tool_name, input: e.tool_input, suggestions: Array.isArray(suggestions) && suggestions.length ? suggestions : undefined })
       this.emit('question', id)
     } else {
       res.writeHead(200, JSON_TYPE).end('{}')

@@ -97,7 +97,7 @@ export function pipTools(d: Deps): Tool[] {
       if (i.daily && !i.at) throw new Error('a daily task needs a time')
       const due = i.at ? futureTime(i.at) : undefined
       return { run: async () => {
-        if (d.state().todos.length >= MAX_TODOS) throw new Error(`the list is full (${MAX_TODOS} tasks): the user has to remove some first`)
+        if (d.state().todos.length >= MAX_TODOS && !d.state().todos.some(t => t.done)) throw new Error(`the list is full (${MAX_TODOS} tasks): the user has to remove some first`)
         const before = new Set(d.state().todos.map(t => t.id))
         await act({ do: 'todo.add', text: i.text, due, daily: i.daily })
         const id = d.state().todos.find(t => !before.has(t.id))?.id

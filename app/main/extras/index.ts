@@ -5,7 +5,7 @@ import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { app, clipboard, ClipboardItem, nativeImage, screen, shell } from 'electron'
 import type { RestLevel } from '../rest'
-import { batteryAlerts, emptyExtras, focusFinished, nextDue, noticesFor, toggleTodo, trimClips, type PcState, type Accessory, type Action, type ExtrasState, type Media, type Note, type ShelfFile } from '../../shared/extras'
+import { addTodo, batteryAlerts, emptyExtras, focusFinished, MAX_NOTES, MAX_NOTE_TEXT, MAX_TODOS, nextDue, noticesFor, toggleTodo, trimClips, type PcState, type Accessory, type Action, type ExtrasState, type Media, type Note, type ShelfFile, type Todo } from '../../shared/extras'
 import type { Settings } from '../../shared/settings'
 import type { Native } from '../native'
 import { Lyrics } from './lyrics'
@@ -14,7 +14,10 @@ import { logger } from '../log'
 
 const log = logger('extras')
 const MAX_SHELF = 24, MAX_CLIPS = 25
-export const MAX_NOTES = 50, MAX_TODOS = 100, MAX_TIMERS = 10
+export { MAX_NOTES, MAX_TODOS }
+export const MAX_TIMERS = 10
+/** a longer copy is not listed: part of it, pasted back, would look like all of it */
+const MAX_CLIP_TEXT = 1_000_000
 const IMAGE = /\.(png|jpe?g|gif|webp|bmp)$/i
 // password managers mark what they copy like this; Windows' own clipboard history skips it too
 const PRIVATE_FORMATS = ['ExcludeClipboardContentFromMonitorProcessing', 'Clipboard Viewer Ignore']
@@ -57,8 +60,8 @@ export class Extras extends EventEmitter {
   constructor(private dir: string, private native: Native, private settings: () => Settings) {
     super()
     this.lyrics = new Lyrics(dir)
-    try { const v = JSON.parse(fs.readFileSync(this.file('notes'), 'utf8')); if (Array.isArray(v)) this.state.notes = v.slice(0, MAX_NOTES) } catch {}
-    try { const v = JSON.parse(fs.readFileSync(this.file('todos'), 'utf8')); if (Array.isArray(v)) this.state.todos = v.slice(0, MAX_TODOS) } catch {}
+    this.state.notes = this.readList<Note>('notes').slice(0, MAX_NOTES)
+    this.state.todos = this.readList<Todo>('todos').slice(0, MAX_TODOS)
     this.remind()
     try {
       const v = JSON.parse(fs.readFileSync(this.file('shelf'), 'utf8'))
@@ -72,6 +75,15 @@ export class Extras extends EventEmitter {
 
   private file = (name: string) => path.join(this.dir, name + '.json')
   private changed = () => this.emit('change')
+  /** A saved list; one that cannot be read is kept aside before anything saves over it. */
+  private readList<T>(name: string): T[] {
+    const file = this.file(name)
+    if (!fs.existsSync(file)) return []
+    try { const v = JSON.parse(fs.readFileSync(file, 'utf8')); if (Array.isArray(v)) return v } catch { /* kept aside below */ }
+    const aside = this.file(`${name}.broken-${Date.now()}`)
+    try { fs.copyFileSync(file, aside); log.warn(`${name}.json could not be read; kept it as ${aside}`) } catch (err) { log.warn(`${name}.json could not be read, nor kept aside:`, (err as Error).message) }
+    return []
+  }
 
   start() {
     this.native.on('media', (m: Media | null) => void this.onMedia(m))
@@ -115,7 +127,13 @@ export class Extras extends EventEmitter {
     const batteries = this.settings().features.batteries
     if (batteries !== this.batteriesOn) { this.batteriesOn = batteries; void this.readBatteries() } // switched in Settings
     this.native.watch('accessories', batteries && !this.deep()) // a peek when one connects
-    if (!on && this.state.media) { this.state.media = null; this.state.art = null; this.state.lyrics = null; this.changed() }
+    if (!on && this.state.media) { this.state.media = null; this.state.art = null; this.state.lyrics = null; this.songKey = ''; this.changed() }
+    const lyrics = on && this.settings().music.lyrics
+    if (lyrics !== this.lyricsOn) { // switched during a song
+      this.lyricsOn = lyrics
+      if (lyrics && this.state.media) this.findLyrics(this.state.media)
+      else if (!lyrics && this.state.lyrics) { this.state.lyrics = null; this.changed() }
+    }
     this.peaks()
   }
 
@@ -138,6 +156,12 @@ export class Extras extends EventEmitter {
 
   // ---------- music ----------
 
+  private lyricsOn = false
+  private findLyrics(m: Media) {
+    const key = this.songKey
+    this.lyrics.get(m).then(lines => { if (this.songKey === key && this.settings().music.lyrics) { this.state.lyrics = lines; this.changed() } }).catch(() => {})
+  }
+
   private async onMedia(m: Media | null) {
     if (!this.settings().music.enabled) return
     const wasPlaying = !!this.state.media?.playing
@@ -149,9 +173,7 @@ export class Extras extends EventEmitter {
       this.state.lyrics = null
       if (m) {
         this.native.request<string | null>('media.art').then(art => { if (this.songKey === key) { this.state.art = art; this.changed() } }).catch(() => {})
-        if (this.settings().music.lyrics) {
-          this.lyrics.get(m).then(lines => { if (this.songKey === key) { this.state.lyrics = lines; this.changed() } }).catch(() => {})
-        }
+        if (this.settings().music.lyrics) this.findLyrics(m)
       }
     }
     if (!!this.state.media?.playing !== wasPlaying) this.peaks()
@@ -218,11 +240,20 @@ export class Extras extends EventEmitter {
       }
       if (await isPrivate()) return
     } catch { return } finally { this.reading = false }
-    if (picture && !picture.isEmpty()) return this.addPicture(picture)
-    if (!text.trim()) return
-    this.state.clipboard = trimClips([{ id: ++this.clipId, text: text.slice(0, 5000), at: Date.now() }, ...this.state.clipboard.filter(c => c.text !== text.slice(0, 5000))], MAX_CLIPS)
+    if (picture && !picture.isEmpty()) { this.lastClip = ''; return this.addPicture(picture) }
+    this.addText(text)
+  }
+
+  /** Copied text goes on top; the same text again moves up and keeps its pin. */
+  private addText(text: string) {
+    if (!text.trim() || text.length > MAX_CLIP_TEXT) return
+    const old = this.state.clipboard.find(c => !c.image && c.text === text)
+    this.state.clipboard = trimClips([{ ...(old ?? { id: ++this.clipId, text }), at: Date.now() }, ...this.state.clipboard.filter(c => c !== old)], MAX_CLIPS)
     this.changed()
   }
+
+  /** You took something off the list: copied again, it is new. Without the helper the clipboard is read each second, and what is still on it would come right back. */
+  private forgetLast() { if (this.native.available) this.lastClip = this.lastImage = '' }
 
   /** Windows' snipping overlay put your snip on the clipboard: it goes to the shelf as a PNG (Pictures, Pebble folder), and the
    * text OCR reads on it into the clipboard list. */
@@ -236,10 +267,7 @@ export class Extras extends EventEmitter {
     try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, png) } catch { return false }
     await this.addToShelf([file])
     const text = (await this.native.request<string>('ocr.file', { file }).catch(() => '')).trim()
-    if (text && this.settings().clipboard.enabled) {
-      this.state.clipboard = trimClips([{ id: ++this.clipId, text: text.slice(0, 5000), at: Date.now() }, ...this.state.clipboard], MAX_CLIPS)
-      this.changed()
-    }
+    if (this.settings().clipboard.enabled) this.addText(text)
     return true
   }
 
@@ -357,7 +385,7 @@ export class Extras extends EventEmitter {
     this.focusTimer = setTimeout(() => {
       this.state.focus = null
       this.state.focusDone = focusFinished(this.state.focusDone, f, Date.now())
-      this.emit('focus-done', f.seconds)
+      this.emit('focus-done', f.seconds, !!f.break)
       this.changed()
     }, Math.max(0, f.endsAt - Date.now()))
   }
@@ -408,7 +436,7 @@ export class Extras extends EventEmitter {
       case 'quick.rates': {
         // the European Central Bank's daily rates (Frankfurter: free, no key), once a day
         if (s.rates && this.ratesDay === new Date().toDateString()) return
-        const r = await fetch('https://api.frankfurter.app/latest', { signal: AbortSignal.timeout(10_000) }).then(x => x.json() as Promise<{ rates?: Record<string, number> }>).catch(() => null)
+        const r = await fetch('https://api.frankfurter.dev/v1/latest', { signal: AbortSignal.timeout(10_000) }).then(x => x.json() as Promise<{ rates?: Record<string, number> }>).catch(() => null)
         if (!r?.rates) return
         s.rates = { EUR: 1, ...r.rates }
         this.ratesDay = new Date().toDateString()
@@ -434,10 +462,12 @@ export class Extras extends EventEmitter {
         else if (c) { this.lastClip = c.text; await clipboard.writeText(c.text) }
         return
       }
-      case 'clip.clear': s.clipboard = s.clipboard.filter(c => c.pinned); return this.changed() // pinned ones stay
+      case 'clip.clear': s.clipboard = s.clipboard.filter(c => c.pinned); this.forgetLast(); return this.changed() // pinned ones stay
       case 'clip.pin': s.clipboard = trimClips(s.clipboard.map(c => (c.id === a.id ? { ...c, pinned: !c.pinned } : c)), MAX_CLIPS); return this.changed()
-      case 'clip.remove': s.clipboard = s.clipboard.filter(c => c.id !== a.id); return this.changed()
-      case 'todo.add': s.todos = [{ id: randomUUID(), text: a.text.trim().slice(0, 300), at: Date.now(), done: false, due: a.due, daily: a.daily || undefined }, ...s.todos].slice(0, MAX_TODOS); return this.saveTodos()
+      case 'clip.remove': s.clipboard = s.clipboard.filter(c => c.id !== a.id); this.forgetLast(); return this.changed()
+      case 'todo.add': s.todos = addTodo(s.todos, { id: randomUUID(), text: a.text.trim().slice(0, 300), at: Date.now(), done: false, due: a.due, daily: a.daily || undefined }, MAX_TODOS) ?? s.todos; return this.saveTodos()
+      case 'todo.done': if (s.todos.some(t => t.id === a.id && t.done)) return // ticked in the list already
+      // falls through
       case 'todo.toggle': s.todos = s.todos.map(t => (t.id === a.id ? toggleTodo(t, Date.now()) : t)); return this.saveTodos()
       case 'todo.remove': s.todos = s.todos.filter(t => t.id !== a.id); return this.saveTodos()
       case 'todo.snooze': s.todos = s.todos.map(t => (t.id === a.id ? { ...t, due: Date.now() + a.minutes * 60_000 } : t)); return this.saveTodos()
@@ -477,7 +507,7 @@ export function validAction(a: unknown): a is Action {
     case 'shelf.open': case 'shelf.reveal': case 'shelf.remove': case 'shelf.drag': return str(o.path)
     case 'clip.copy': case 'clip.remove': case 'clip.pin': return Number.isInteger(o.id)
     case 'mixer.refresh': case 'quick.rates': case 'quick.clip': case 'quick.pick': return true
-    case 'quick.copy': return typeof o.text === 'string' && o.text.length <= 10_000
+    case 'quick.copy': return typeof o.text === 'string' && o.text.length <= 2_000_000 // a tool's result for up to 100,000 copied characters
     case 'timer.start': return Number.isFinite(o.seconds) && (o.seconds as number) >= 1 && (o.seconds as number) <= 7 * 86400 && typeof o.name === 'string' && o.name.length <= 60
     case 'timer.stop': return typeof o.id === 'string' && o.id.length <= 64
     case 'quick.translate': return typeof o.text === 'string' && !!o.text.trim() && o.text.length <= 2000 && typeof o.to === 'string' && /^[a-z]{2}$/.test(o.to)
@@ -490,10 +520,10 @@ export function validAction(a: unknown): a is Action {
     case 'tip.seen': return o.id === 'ask' || o.id === 'tuck' || o.id === 'drop'
     case 'todo.add': return typeof o.text === 'string' && !!o.text.trim() && o.text.length <= 300
       && (o.due === undefined || (typeof o.due === 'number' && o.due > 0)) && (o.daily === undefined || typeof o.daily === 'boolean')
-    case 'todo.toggle': case 'todo.remove': return typeof o.id === 'string' && o.id.length <= 64
+    case 'todo.toggle': case 'todo.done': case 'todo.remove': return typeof o.id === 'string' && o.id.length <= 64
     case 'todo.snooze': return typeof o.id === 'string' && o.id.length <= 64 && Number.isInteger(o.minutes) && (o.minutes as number) >= 1 && (o.minutes as number) <= 24 * 60
     case 'notes.save': return Array.isArray(o.notes) && o.notes.length <= MAX_NOTES
-      && o.notes.every((n: Note) => n && typeof n.id === 'string' && typeof n.text === 'string' && n.text.length <= 20000 && typeof n.at === 'number')
+      && o.notes.every((n: Note) => n && typeof n.id === 'string' && typeof n.text === 'string' && n.text.length <= MAX_NOTE_TEXT && typeof n.at === 'number')
     case 'settings.open': return o.tab === undefined || o.tab === 'connectors'
     case 'focus.start': return Number.isInteger(o.seconds) && (o.seconds as number) >= 1 && (o.seconds as number) <= 24 * 3600 && (o.break === undefined || typeof o.break === 'boolean')
     case 'radio': return (o.kind === 'wifi' || o.kind === 'bluetooth') && typeof o.on === 'boolean'

@@ -92,7 +92,7 @@
   function remindDone(how: 'done' | 'snooze') {
     if (!reminder) return
     if (reminder.wellness) act({ do: 'wellness', what: reminder.wellness, done: how === 'done' })
-    else act(how === 'done' ? { do: 'todo.toggle', id: reminder.id } : { do: 'todo.snooze', id: reminder.id, minutes: 10 })
+    else act(how === 'done' ? { do: 'todo.done', id: reminder.id } : { do: 'todo.snooze', id: reminder.id, minutes: 10 })
     reminder = null
   }
   let noticeN = 0

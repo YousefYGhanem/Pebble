@@ -131,3 +131,14 @@ test('settings: translations into a chosen language; tools and explain can be sw
   expect(answer('json', { ...c, clip: '{}', tools: false })).toBeNull()
   expect(answer('explain', { ...c, clip: 'x', copyToAi: false })).toBeNull()
 })
+
+test('a time the timer cannot count is left to Pip, not read as minutes', () => {
+  for (const s of ['remind me in 2 months to renew', 'set a timer for 1 month', 'set a timer for 5 milliseconds', 'remind me in 2 meters']) expect(answer(s, c)?.kind, s).not.toBe('timer')
+  expect(answer('remind me in 5 mins to stretch', c)).toMatchObject({ kind: 'timer', seconds: 300, name: 'stretch' })
+  expect(answer('set a timer for 2 hrs', c)).toMatchObject({ kind: 'timer', seconds: 7200 })
+})
+
+test('small conversions keep their digits', () => {
+  expect(answer('1 mm in miles', c)).toMatchObject({ text: expect.stringContaining('0.000000621371') })
+  expect(answer('5 km in miles', c)).toMatchObject({ text: expect.stringContaining('3.106856') })
+})

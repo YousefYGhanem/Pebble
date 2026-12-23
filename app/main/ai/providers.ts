@@ -177,6 +177,7 @@ export function cliError(cmd: string, code: number | null, err: string): string 
 /** Runs a CLI with the prompt on stdin, handing each stdout line to onLine. */
 function run(a: Ask, cmd: string, args: string[], onLine: (l: string) => void, note = ''): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (a.signal.aborted) return resolve() // stopped while it was being prepared
     // shell: the CLIs are .cmd shims on Windows; the arguments are fixed, the prompt goes through stdin
     const p = spawn(cmd, args, { cwd: a.sandbox, shell: true, windowsHide: true, env: { ...process.env, PEBBLE_CHAT: '1' } })
     let buf = '', err = ''
@@ -191,6 +192,7 @@ function run(a: Ask, cmd: string, args: string[], onLine: (l: string) => void, n
       else p.kill()
       resolve()
     })
+    p.stdin.on('error', () => {}) // a CLI that ended before reading: its exit code and stderr say why
     p.stdin.end(transcript(a, note))
   })
 }

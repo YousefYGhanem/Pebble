@@ -122,6 +122,8 @@ describe.skipIf(!lanAddress())('phone drop server', () => {
       const base = `${u.origin}${u.pathname}`
       expect(drop.state!.qr.startsWith('data:image/svg+xml;base64,')).toBe(true)
       expect((await fetch(`${u.origin}/wrongkey`)).status).toBe(404)
+      const net = await import('node:net')
+      expect(await new Promise<string>(r => { const s = net.connect(Number(u.port), u.hostname, () => s.write('GET // HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n')); let b = ''; s.on('data', d => { b += d }).on('close', () => r(b)) })).toContain('400')
       const page = await (await fetch(base)).text()
       expect(page).toContain('report.txt')
       expect(drop.state!.connected).toBe(true)

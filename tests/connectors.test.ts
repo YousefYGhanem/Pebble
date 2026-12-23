@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, test, expect } from 'vitest'
+import { describe, test, expect, vi } from 'vitest'
 import { interval, loadPlugin, makeApi, startPlugin, type FromMain, type ToMain } from '../app/main/connectors/runner'
 import { ConnectorHost, type Spawner } from '../app/main/connectors/host'
 import { describePermissions, hostAllowed, manifestSchema, type Manifest } from '../app/shared/connectors'
@@ -242,6 +242,25 @@ describe('the connector host', () => {
     await until(() => host.widgets.has('mine/x'))
     expect(host.widgets.get('mine/x')?.text).toBe('mine')
     host.stopAll()
+  })
+
+  test('one that crashed and was switched off stays off', async () => {
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-conn-'))
+    fs.mkdirSync(path.join(data, 'builtin', 'echo'), { recursive: true })
+    fs.writeFileSync(path.join(data, 'builtin', 'echo', 'plugin.json'), JSON.stringify({ id: 'echo', name: 'Echo' }))
+    let starts = 0, crash = (_code: number) => {}
+    const spawn = (() => { starts++; return { post: () => {}, on: (e: string, f: (x: number) => void) => { if (e === 'exit') crash = f }, kill: () => {} } }) as unknown as Spawner
+    const host = new ConnectorHost({ dataDir: data, builtInDir: path.join(data, 'builtin'), spawn, vault, approve: async () => true, windows: async () => [] })
+    host.discover()
+    host.loadConfig()
+    await host.setEnabled('echo', true)
+    vi.useFakeTimers()
+    try {
+      crash(1)
+      await host.setEnabled('echo', false)
+      vi.advanceTimersByTime(60_000)
+      expect(starts).toBe(1)
+    } finally { vi.useRealTimers() }
   })
 
   test('a required setting that is missing keeps it off, with the reason', async () => {

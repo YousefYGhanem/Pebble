@@ -198,7 +198,7 @@ export class ConnectorHost extends EventEmitter {
       this.restarts.set(id, n)
       if (n > 5) { this.problems.set(id, 'Stopped after crashing 5 times (see the log)'); return }
       log.warn(`${f.manifest.name} stopped (${code}); restarting`)
-      setTimeout(() => void this.start(id), Math.min(60_000, 2000 * 2 ** n)).unref()
+      setTimeout(() => { if (this.config[id]?.enabled) void this.start(id) }, Math.min(60_000, 2000 * 2 ** n)).unref()
     })
     child.post({ type: 'init', manifest: f.manifest, file: path.join(f.dir, f.manifest.main), settings, secrets: this.secrets[id] ?? {}, store })
     if (this.paused) child.post({ type: 'pause', on: true })
