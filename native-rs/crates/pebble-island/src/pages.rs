@@ -709,12 +709,31 @@ fn lyrics_column(ui: &mut Ui, cx: &mut Ctx, pos: i64, can_seek: bool, x: f32, y:
 #[allow(clippy::too_many_arguments)]
 pub fn wave(c: &pebble_ui::gfx::Canvas, (x, y, bars, h): (f32, f32, usize, f32), color: Color, level: f32, t: f32, reduced: bool) -> Result<()> {
     for i in 0..bars {
-        let phase = i as f32 * 1.7;
-        let k = if reduced { 0.5 } else { (0.25 + 0.75 * level.clamp(0.0, 1.0)) * (0.55 + 0.45 * (t * 7.0 + phase).sin().abs()) };
-        let bh = (h * k).max(3.0);
+        let bh = bar(i, h, level, t, reduced);
         c.fill(&c.gfx.rrect(x + i as f32 * 5.0, y + (h - bh) / 2.0, 3.0, bh, 1.5, 1.5)?, color);
     }
     Ok(())
+}
+
+/// How tall the wave's bar i is.
+fn bar(i: usize, h: f32, level: f32, t: f32, reduced: bool) -> f32 {
+    let k = if reduced { 0.5 } else { (0.25 + 0.75 * level.clamp(0.0, 1.0)) * (0.55 + 0.45 * (t * 7.0 + i as f32 * 1.7).sin().abs()) };
+    (h * k).max(3.0)
+}
+
+/// The same wave right onto the pixels, without Direct2D (see `Surface::tint`).
+pub fn wave_onto(s: &mut pebble_ui::Surface, scale: f32, (x, y, bars, h): (f32, f32, usize, f32), color: Color, level: f32, t: f32, reduced: bool) {
+    let width = s.width as usize;
+    for i in 0..bars {
+        let (cx, cy, half) = (x + i as f32 * 5.0 + 1.5, y + h / 2.0, bar(i, h, level, t, reduced) / 2.0 - 1.5);
+        let px = |a: f32| (a * scale).max(0.0) as usize;
+        let across = px(cx - 1.5)..(px(cx + 1.5) + 1).min(width);
+        s.tint(color, (px(cy - half - 1.5)..px(cy + half + 1.5) + 1).flat_map(|py| across.clone().map(move |px| (px, py))).map(|(px, py)| {
+            let (dx, dy) = ((px as f32 + 0.5) / scale - cx, (py as f32 + 0.5) / scale - cy);
+            let off = dx.hypot((dy.abs() - half).max(0.0));
+            (py * width + px, ((1.5 - off) * scale + 0.5).clamp(0.0, 1.0) * color.a)
+        }));
+    }
 }
 
 // ---------- Files ----------

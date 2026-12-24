@@ -266,6 +266,8 @@ pub struct Pill { pub to: (f32, f32), pub from: (f32, f32), pub at: f32 }
 /// The sound wave: x, y, bars, height, colour.
 pub type Wave = (f32, f32, usize, f32, pebble_ui::Color);
 
+pub type Lit = (Option<usize>, Vec<(u32, u32, f32)>);
+
 /// The pages' own state (what each shows), kept by the island between frames.
 #[derive(Clone, Debug, Default)]
 pub struct Views {
@@ -295,6 +297,8 @@ pub struct Views {
     pub pill: Option<Pill>,
     /// where the sound wave goes this frame (`draw_moving` draws it)
     pub wave: std::cell::Cell<Option<Wave>>,
+    /// the words on the small island as last drawn: the line, those not sung yet (see `Day::sung`)
+    pub lit: Option<Lit>,
     /// the lyrics column follows the song: the line it shows, how far off it began, since when
     pub sung: Option<(usize, f32, f32)>,
     /// the cover leans to the mouse: how much now (−1 to 1 each way), and when that was

@@ -59,7 +59,7 @@ impl Light {
     pub fn draw_lap(&self, s: &mut Surface, track: &Track, lap: f32, strength: f32) {
         const N: i32 = 12;
         let (head, tail) = (lap * track.length, (track.length * 0.34).min(420.0));
-        s.tint(self.color(1.0), track.dots.iter().filter_map(|&(at, along, cover)| {
+        s.tint(self.color(1.0), track.dots.iter().filter_map(|&(at, along, off)| {
             let back = (head - along).rem_euclid(track.length);
             if back > tail + 16.0 { return None }
             let strokes = (1..=N).filter(|&i| {
@@ -67,30 +67,29 @@ impl Light {
                 let from = 16.0 * (1.0 - k); // not all quite at the head: a soft front
                 (from..from + tail * k.powf(1.5)).contains(&back)
             }).count();
-            Some((at, (1.0 - (1.0 - (0.2 * strength).min(1.0)).powi(strokes as i32)) * cover))
+            Some((at, (1.0 - (1.0 - (0.2 * strength).min(1.0)).powi(strokes as i32)) * track.cover(off)))
         }));
     }
 }
 
-/// The pixels of a 2 px line just inside the island's edge, worked out once for as long as the island keeps its place.
+/// The pixels of a line round a shape, worked out once for as long as the shape keeps its place.
 pub struct Track {
-    of: (Box, bool, f32, u32),
-    /// px along the edge, once round
+    /// the shape, notch, the line's width, the screen's scale, the surface's width
+    of: (Box, bool, f32, f32, u32),
+    /// px along the line, once round
     length: f32,
-    /// each pixel: its place in the surface, how far along the edge (px), how much of it the line covers
+    /// each pixel: its place in the surface, how far along the line (px), how far off its middle (screen px)
     dots: Vec<(usize, f32, f32)>,
 }
 
 impl Track {
-    /// `old` again when it still fits. None: the island is too small for a light.
-    pub fn of(old: Option<Track>, s: &Surface, scale: f32, b: Box, notch: bool) -> Option<Track> {
-        let of = (b, notch, scale, s.width);
-        if old.as_ref().is_some_and(|t| t.of == of) { return old }
-        let b = shape::inset(b, 1.0);
-        if b.w < 20.0 || b.h < 8.0 { return None }
+    /// `old` again when it still fits.
+    pub fn of(old: Option<Track>, s: &Surface, scale: f32, b: Box, notch: bool, width: f32) -> Track {
+        let of = (b, notch, width, scale, s.width);
+        if let Some(t) = old.filter(|t| t.of == of) { return t }
         // (place, distance from the line, px along it)
         let (mut near, mut length) = (vec![], 0.0);
-        let reach = scale + 0.5; // half the line's width and the soft edge, in screen px
+        let reach = width / 2.0 * scale + 0.5; // half the line's width and the soft edge, in screen px
         for p in shape::trace(b, notch).windows(2) {
             let [(ax, ay), (bx, by)] = [p[0], p[1]].map(|(x, y)| (x * scale, y * scale));
             let (dx, dy) = (bx - ax, by - ay);
@@ -110,7 +109,20 @@ impl Track {
         // where two pieces meet, a pixel belongs to the nearer one
         near.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
         near.dedup_by_key(|n| n.0);
-        Some(Track { of, length, dots: near.into_iter().map(|(at, off, along)| (at, along, (reach - off).min(1.0))).collect() })
+        Track { of, length, dots: near.into_iter().map(|(at, off, along)| (at, along, off)).collect() }
+    }
+
+    /// How much of a pixel `off` the line's middle the line covers.
+    fn cover(&self, off: f32) -> f32 { (self.of.2 / 2.0 * self.of.3 + 0.5 - off).clamp(0.0, 1.0) }
+
+    /// A round-capped piece of the line: from `start` (0–1, once round) on, `part` of the whole long.
+    pub fn draw_part(&self, s: &mut Surface, c: Color, start: f32, part: f32) {
+        s.tint(c, self.dots.iter().filter_map(|&(at, along, off)| {
+            let into = (along - start * self.length).rem_euclid(self.length);
+            let past = (into - part * self.length).max(0.0).min(self.length - into) * self.of.3;
+            let cover = self.cover(off.hypot(past));
+            (cover > 0.0).then_some((at, cover * c.a))
+        }));
     }
 }
 
@@ -127,7 +139,7 @@ mod tests {
             for scale in [1.0, 1.5] {
                 let (w, h) = ((360.0 * scale) as u32, (140.0 * scale) as u32);
                 let (mut a, mut d) = (Surface::new(&gfx, w, h).unwrap(), Surface::new(&gfx, w, h).unwrap());
-                let track = Track::of(None, &a, scale, b, notch).unwrap();
+                let track = Track::of(None, &a, scale, shape::inset(b, 1.0), notch, 2.0);
                 for lap in [0.03, 0.4, 0.8] {
                     a.draw(&gfx, scale, |_| Ok(())).unwrap();
                     light.draw_lap(&mut a, &track, lap, 0.9);

@@ -154,8 +154,13 @@ impl App {
 
     /// Only Pip or the sound wave moved: they go on top of the island as last drawn without them.
     fn present_apart(&mut self) {
-        let (island, scale, gfx) = (&self.island, self.scale, &self.gfx);
-        if let Err(e) = self.win.surface.overlay(gfx, scale, &self.kept, |c| island.draw_moving(c)) { warn!("island", "a frame failed: {e}"); }
+        let (island, scale, gfx) = (&mut self.island, self.scale, &self.gfx);
+        self.win.surface.restore(&self.kept);
+        let done = match island.draw_moving_onto(gfx, &mut self.win.surface, scale) {
+            Ok(false) => self.win.surface.overlay(gfx, scale, &self.kept, |c| island.draw_moving(c)),
+            r => r.map(|_| ()),
+        };
+        if let Err(e) = done { warn!("island", "a frame failed: {e}"); }
         if self.win.present() { log_first_frame(); }
     }
 

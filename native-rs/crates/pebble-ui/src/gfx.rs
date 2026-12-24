@@ -343,6 +343,20 @@ impl Surface {
         }
     }
 
+    /// Lays a small premultiplied picture (w px wide) over the pixels, its top left at (x, y).
+    pub fn stamp(&mut self, x: usize, y: usize, w: usize, bgra: &[u8]) {
+        let all = unsafe { std::slice::from_raw_parts_mut(self.bits, (self.width * self.height * 4) as usize) };
+        let across = w.min((self.width as usize).saturating_sub(x)) * 4;
+        for (row, src) in bgra.chunks_exact((w * 4).max(1)).enumerate().take((self.height as usize).saturating_sub(y)) {
+            let at = ((y + row) * self.width as usize + x) * 4;
+            if across == 0 { break }
+            for (d, s) in all[at..at + across].as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
+                let rest = 255 - s[3] as u32;
+                for (d, s) in d.iter_mut().zip(s) { *d = (*s as u32 + (*d as u32 * rest + 127) / 255).min(255) as u8; }
+            }
+        }
+    }
+
     /// Puts what `keep` kept back and draws on top, without drawing the rest again (a dancing Pip).
     pub fn overlay(&mut self, gfx: &Gfx, scale: f32, kept: &[u8], paint: impl FnOnce(&mut Canvas) -> Result<()>) -> Result<()> {
         self.restore(kept);
