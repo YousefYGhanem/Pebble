@@ -1,7 +1,7 @@
 // Pip's light (app/renderer/island/light.ts): the island is lit from inside. The colour says what goes on (the agent's
 // state, the album, the accent), the place is Pip's (a song's light comes from its cover).
 use crate::shape::{self, Box};
-use pebble_ui::Color;
+use pebble_ui::{Color, Surface};
 use pebble_ui::gfx::Canvas;
 use pebble_ui::spring::Spring;
 use windows::core::Result;
@@ -54,21 +54,99 @@ impl Light {
         c.stroke_radial(&edge, x, y, 280.0, &[(0.0, self.color((1.1 * power).min(1.0))), (1.0, self.color(0.0))], 1.0)
     }
 
-    /// Someone works: a light runs round the edge (lap: 0–1), a bright head with a tail that fades out. Strokes that end
-    /// near the head and start further and further back add up to an even fade.
-    pub fn draw_lap(&self, c: &mut Canvas, b: Box, notch: bool, lap: f32, strength: f32) -> Result<()> {
+    /// Someone works: a light runs round the edge (lap: 0–1), a bright head with a tail that fades out: twelve strokes
+    /// that end near the head and start further and further back add up to an even fade.
+    pub fn draw_lap(&self, s: &mut Surface, track: &Track, lap: f32, strength: f32) {
         const N: i32 = 12;
+        let (head, tail) = (lap * track.length, (track.length * 0.34).min(420.0));
+        s.tint(self.color(1.0), track.dots.iter().filter_map(|&(at, along, cover)| {
+            let back = (head - along).rem_euclid(track.length);
+            if back > tail + 16.0 { return None }
+            let strokes = (1..=N).filter(|&i| {
+                let k = i as f32 / N as f32;
+                let from = 16.0 * (1.0 - k); // not all quite at the head: a soft front
+                (from..from + tail * k.powf(1.5)).contains(&back)
+            }).count();
+            Some((at, (1.0 - (1.0 - (0.2 * strength).min(1.0)).powi(strokes as i32)) * cover))
+        }));
+    }
+}
+
+/// The pixels of a 2 px line just inside the island's edge, worked out once for as long as the island keeps its place.
+pub struct Track {
+    of: (Box, bool, f32, u32),
+    /// px along the edge, once round
+    length: f32,
+    /// each pixel: its place in the surface, how far along the edge (px), how much of it the line covers
+    dots: Vec<(usize, f32, f32)>,
+}
+
+impl Track {
+    /// `old` again when it still fits. None: the island is too small for a light.
+    pub fn of(old: Option<Track>, s: &Surface, scale: f32, b: Box, notch: bool) -> Option<Track> {
+        let of = (b, notch, scale, s.width);
+        if old.as_ref().is_some_and(|t| t.of == of) { return old }
         let b = shape::inset(b, 1.0);
-        if b.w < 20.0 || b.h < 8.0 || strength <= 0.0 { return Ok(()) }
-        let p = shape::outline(c.gfx, b, notch)?;
-        let length = shape::length(b, notch);
-        let (head, tail) = (lap * length, (length * 0.34).min(420.0));
-        for i in 1..=N {
-            let k = i as f32 / N as f32;
-            let part = tail * k.powf(1.5);
-            // not all quite at the head: a soft front
-            c.stroke_dash_flat(&p, self.color(0.2 * strength), 2.0, part, length - part, part - head + 16.0 * (1.0 - k))?;
+        if b.w < 20.0 || b.h < 8.0 { return None }
+        // (place, distance from the line, px along it)
+        let (mut near, mut length) = (vec![], 0.0);
+        let reach = scale + 0.5; // half the line's width and the soft edge, in screen px
+        for p in shape::trace(b, notch).windows(2) {
+            let [(ax, ay), (bx, by)] = [p[0], p[1]].map(|(x, y)| (x * scale, y * scale));
+            let (dx, dy) = (bx - ax, by - ay);
+            let long = dx.hypot(dy);
+            if long == 0.0 { continue }
+            let span = |a: f32, b: f32, max: u32| ((a.min(b) - reach).max(0.0) as u32)..((a.max(b) + reach).ceil().max(0.0) as u32).min(max);
+            for y in span(ay, by, s.height) {
+                for x in span(ax, bx, s.width) {
+                    let (px, py) = (x as f32 + 0.5 - ax, y as f32 + 0.5 - ay);
+                    let t = ((px * dx + py * dy) / (long * long)).clamp(0.0, 1.0);
+                    let off = (px - t * dx).hypot(py - t * dy);
+                    if off < reach { near.push(((y * s.width + x) as usize, off, length + t * long / scale)); }
+                }
+            }
+            length += long / scale;
         }
-        Ok(())
+        // where two pieces meet, a pixel belongs to the nearer one
+        near.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        near.dedup_by_key(|n| n.0);
+        Some(Track { of, length, dots: near.into_iter().map(|(at, off, along)| (at, along, (reach - off).min(1.0))).collect() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pebble_ui::Gfx;
+
+    #[test]
+    fn the_running_light_looks_as_direct2d_draws_it() {
+        let gfx = Gfx::new().unwrap();
+        let light = Light { rgb: [255.0, 128.0, 0.0].map(Spring::new), ..Default::default() };
+        for (b, notch) in [(Box { x: 30.0, y: 8.0, w: 300.0, h: 40.0, r: 20.0 }, false), (Box { x: 30.0, y: 0.0, w: 300.0, h: 120.0, r: 24.0 }, true)] {
+            for scale in [1.0, 1.5] {
+                let (w, h) = ((360.0 * scale) as u32, (140.0 * scale) as u32);
+                let (mut a, mut d) = (Surface::new(&gfx, w, h).unwrap(), Surface::new(&gfx, w, h).unwrap());
+                let track = Track::of(None, &a, scale, b, notch).unwrap();
+                for lap in [0.03, 0.4, 0.8] {
+                    a.draw(&gfx, scale, |_| Ok(())).unwrap();
+                    light.draw_lap(&mut a, &track, lap, 0.9);
+                    d.draw(&gfx, scale, |c| {
+                        let p = shape::path(c.gfx, shape::inset(b, 1.0), notch)?;
+                        let (length, tail) = (p.length()?, (p.length()? * 0.34).min(420.0));
+                        for i in 1..=12 {
+                            let k = i as f32 / 12.0;
+                            let part = tail * k.powf(1.5);
+                            c.stroke_dash_flat(&p, light.color(0.2 * 0.9), 2.0, part, length - part, part - lap * length + 16.0 * (1.0 - k))?;
+                        }
+                        Ok(())
+                    }).unwrap();
+                    let sum = |s: &Surface| s.pixels().iter().map(|&p| p as f64).sum::<f64>();
+                    let apart: f64 = a.pixels().iter().zip(d.pixels()).map(|(a, d)| a.abs_diff(*d) as f64).sum();
+                    // most of what differs is where the outline starts, at the notch's sharp ear
+                    assert!(sum(&d) > 10_000.0 && apart < sum(&d) * 0.08, "notch {notch} ×{scale} lap {lap}: {:.3} apart", apart / sum(&d));
+                }
+            }
+        }
     }
 }

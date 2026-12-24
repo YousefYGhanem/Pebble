@@ -6,6 +6,7 @@ use crate::day::{Day, Do, PageId, SURE, View, Views};
 use crate::pages;
 use crate::modes::{self, Mode};
 use crate::feel::{self, Tone};
+use crate::light::Track;
 use crate::pip::{self, Mood, PipLook};
 use crate::skins;
 use crate::shape::{self, Box};
@@ -17,10 +18,10 @@ use pebble_core::theme::Theme;
 use pebble_state::{Agent, Answer, Ask, Choice, HistoryItem, Session, Status, Usage};
 use pebble_ui::a11y::{Item, Role};
 use pebble_ui::field::Field;
-use pebble_ui::gfx::{Affine, Canvas, Font};
+use pebble_ui::gfx::{Affine, Canvas, Font, Path};
 use pebble_ui::layout::Frame;
 use pebble_ui::spring::{Rect, RectSpring, Spring, content_opacity, jelly};
-use pebble_ui::Color;
+use pebble_ui::{Color, Surface};
 use std::collections::{BTreeMap, HashMap};
 use windows::core::Result;
 
@@ -110,6 +111,8 @@ pub struct Island {
     light: crate::light::Light,
     /// since when the light runs round the edge (island seconds)
     lap_at: Option<f32>,
+    /// the pixels it runs along
+    track: Option<Track>,
     /// Pip thinks: how far under the island's top his page keeps a place for him
     stage: Option<f32>,
     /// the finished task's bigger line shows
@@ -189,7 +192,7 @@ impl Island {
             settings, theme, pal, sessions: vec![], usage: vec![], history: vec![], open: false, tucked: false, phase: Phase::Hello,
             page: Page::default(), page_id: PageId::Home, day: Day::default(), chat: Default::default(), views: Views::default(), press: None, pressed_at: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
             rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
-            look_x: Spring::new(0.0), look_y: Spring::new(0.0), split: Spring::new(0.0), pip_s: Spring::new(20.0), light: Default::default(), lap_at: None, stage: None, was_big: false, kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, game: false, game_tuck: false, blink_at: -10.0, wink: false,
+            look_x: Spring::new(0.0), look_y: Spring::new(0.0), split: Spring::new(0.0), pip_s: Spring::new(20.0), light: Default::default(), lap_at: None, track: None, stage: None, was_big: false, kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, game: false, game_tuck: false, blink_at: -10.0, wink: false,
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
             pip_done: 0, custom_outfits: vec![], day_start_ms: pebble_core::time::now_ms(),
             mouse: None, hover_since: None, left_at: None, focus: None, fields: HashMap::new(), picked: BTreeMap::new(), ask_shown: None, peek: None, dropping: false,
@@ -328,10 +331,11 @@ impl Island {
     }
 
     /// Draws that light, on top of the island (the app draws it apart from the rest, so the island is not drawn again for it).
-    pub fn draw_lap(&self, c: &mut Canvas) -> Result<()> {
-        let Some(at) = self.lap_at.filter(|_| self.lapping()) else { return Ok(()) };
+    pub fn draw_lap(&mut self, s: &mut Surface, scale: f32) {
+        let Some(at) = self.lap_at.filter(|_| self.lapping()) else { self.track = None; return };
+        self.track = Track::of(self.track.take(), s, scale, self.bounds(), self.settings.island.style == "notch");
         let lap = self.t / if self.chat_busy() { 3.0 } else { 3.6 };
-        self.light.draw_lap(c, self.bounds(), self.settings.island.style == "notch", lap.fract(), ((self.t - at) / 0.4).clamp(0.0, 1.0) * self.theme.tokens.light)
+        if let Some(track) = &self.track { self.light.draw_lap(s, track, lap.fract(), ((self.t - at) / 0.4).clamp(0.0, 1.0) * self.theme.tokens.light); }
     }
 
     /// Pip's light: its colour, how strong (0–100), and where it comes from when that is not Pip (from the centre).
@@ -1111,9 +1115,9 @@ impl Island {
 
     pub fn now(&self) -> f32 { self.t }
 
-    /// Only Pip (a blink, a dance) and the sound wave move: the app draws them on top of the rest as last drawn.
+    /// Only Pip (a blink, a dance), the sound wave and the split pill's line move: the app draws them on top of the rest as last drawn.
     pub fn apart(&self, t: f32) -> bool {
-        (self.blinking(t) || self.swaying()) && !self.moving(t) && !self.lapping() && self.split.value <= 0.5
+        (self.blinking(t) || self.swaying()) && !self.moving(t) && !self.lapping()
             && !(self.settings.island.skins && self.mode() == Mode::Resting) // the skin moves behind Pip
     }
 
@@ -1124,12 +1128,31 @@ impl Island {
         if self.phase == Phase::Normal { content_opacity(self.rect.progress(), if self.mode() == Mode::Open { 0.7 } else { 0.9 }) } else { 0.0 }
     }
 
-    /// Pip, and the sound wave: what moves for long while the rest stands still.
+    /// The split pill: x, y, w, h.
+    fn split_box(&self, b: Box) -> (f32, f32, f32, f32) {
+        let w = self.split.value;
+        (b.x - 8.0 - w, b.y, w, b.h.min(self.settings.island.height as f32))
+    }
+
+    /// The ring in it, how long that is, and its colour. None: no room yet.
+    fn split_ring(&self, c: &Canvas, b: Box, status: Status) -> Result<Option<(Path, f32, Color)>> {
+        let ((x, y, w, h), inset) = (self.split_box(b), 5.0);
+        let (iw, ih) = (w - inset * 2.0, h - inset * 2.0);
+        if iw < 4.0 || ih < 4.0 { return Ok(None) }
+        let ring = c.gfx.rrect(x + inset, y + inset, iw, ih, ih / 2.0, ih / 2.0)?;
+        Ok(Some((ring, 2.0 * (iw - ih) + std::f32::consts::PI * ih, Color { a: (w / 30.0).min(1.0), ..self.pal.status(status) })))
+    }
+
+    /// Pip, the sound wave and the split pill's running line: what moves for long while the rest stands still.
     pub fn draw_moving(&self, c: &mut Canvas) -> Result<()> {
         let (b, mode, pal, shown, mood) = (self.bounds(), self.mode(), &self.pal, self.shown(), self.mood());
         if b.h < 1.0 { return Ok(()) }
         let status = shown.first().map_or(Status::Ready, |s| s.status);
         let path = shape::path(c.gfx, b, self.settings.island.style == "notch")?;
+        if self.split.value > 0.5 && status != Status::Done && let Some((ring, around, color)) = self.split_ring(c, b, status)? {
+            let moved = if self.reduced() { 0.0 } else { self.t / 1.6 * around * 0.9 };
+            c.stroke_dashed(&ring, color, 2.5, around * 0.3, around * 0.7, -moved)?;
+        }
         let slide_a = self.slide.map_or(1.0, |(at, _)| feel::slide_alpha(self.t - at, self.reduced()));
         let tok = &self.theme.tokens;
         let sp = &self.settings.pip;
@@ -1199,28 +1222,18 @@ impl Island {
         if !thin && !patterned { self.light.draw(c, b, notch, self.eye_y.value, self.theme.tokens.light)?; }
         if self.split.value > 0.5 && !thin {
             // the split pill: a ring that runs while the agent works, a tick when it is done
-            let (w, h) = (self.split.value, b.h.min(self.settings.island.height as f32));
-            let (x, y) = (b.x - 8.0 - w, b.y);
+            let (x, y, w, h) = self.split_box(b);
             let pill = c.gfx.rrect(x, y, w, h, h / 2.0, h / 2.0)?;
             c.fill(&pill, Color { a: 1.0 - self.settings.island.see_through as f32 / 100.0, ..pal.bg });
-            let inset = 5.0;
-            if h - inset * 2.0 >= 4.0 && w - inset * 2.0 >= 4.0 {
-                let (iw, ih) = (w - inset * 2.0, h - inset * 2.0);
-                let ring = c.gfx.rrect(x + inset, y + inset, iw, ih, ih / 2.0, ih / 2.0)?;
-                let color = Color { a: (w / 30.0).min(1.0), ..pal.status(status) };
-                if status == Status::Done {
-                    c.stroke(&ring, color, 2.5);
-                    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
-                    let mut tick = c.gfx.path()?;
-                    tick.move_to(cx - 4.0, cy);
-                    tick.line_to(cx - 1.0, cy + 3.0);
-                    tick.line_to(cx + 4.5, cy - 3.5);
-                    c.stroke_round(&tick.finish()?, color, 2.0)?;
-                } else {
-                    let around = 2.0 * (iw - ih) + std::f32::consts::PI * ih;
-                    let moved = if self.reduced() { 0.0 } else { self.t / 1.6 * around * 0.9 };
-                    c.stroke_dashed(&ring, color, 2.5, around * 0.3, around * 0.7, -moved)?;
-                }
+            // (not done yet: `draw_moving` draws the ring)
+            if status == Status::Done && let Some((ring, _, color)) = self.split_ring(c, b, status)? {
+                c.stroke(&ring, color, 2.5);
+                let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+                let mut tick = c.gfx.path()?;
+                tick.move_to(cx - 4.0, cy);
+                tick.line_to(cx - 1.0, cy + 3.0);
+                tick.line_to(cx + 4.5, cy - 3.5);
+                c.stroke_round(&tick.finish()?, color, 2.0)?;
             }
         }
         if patterned {
@@ -1721,13 +1734,15 @@ mod look_tests {
             assert_eq!(i.reach(), None);
             s.reach(u32::MAX).unwrap();
             assert_eq!(s.rows(), 700);
-            // Pip and the wave on top of the kept rest give the picture of a whole frame, on a page and on the small island
-            for page in [Some(PageId::Home), Some(PageId::Music), None] {
+            // Pip and the wave on top of the kept rest give the picture of a whole frame, on a page and on the small island,
+            // there also with an agent's split pill
+            for (page, agent) in [(Some(PageId::Home), false), (Some(PageId::Music), false), (None, false), (None, true)] {
                 match page { Some(p) => i.open_page(p), None => i.open = false }
+                if agent { i.set_state(vec![Session { id: "a".into(), project: "pebble".into(), status: Status::Running, ..Default::default() }], vec![], vec![], 0); }
                 for _ in 0..3 { i.settle(); s.draw(&gfx, 1.0, |c| i.render(c)).unwrap(); }
                 (i.t, i.now_ms) = (i.t + 60.0, 0);
                 for _ in 0..2 { i.settle(); s.draw(&gfx, 1.0, |c| i.render_still(c)).unwrap(); }
-                assert!(i.apart(i.t), "{style} {page:?}");
+                assert!(i.apart(i.t) && (i.split.value > 0.5) == agent, "{style} {page:?} {agent}");
                 let mut kept = vec![];
                 s.keep(700, &mut kept);
                 i.t += 0.1;

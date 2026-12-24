@@ -327,11 +327,26 @@ impl Surface {
         into.extend_from_slice(&self.pixels()[..(rows.min(self.height) * self.width * 4) as usize]);
     }
 
-    /// Puts what `keep` kept back and draws on top, without drawing the rest again (the light that runs round the edge, a dancing Pip).
+    /// Puts what `keep` kept back.
+    pub fn restore(&mut self, kept: &[u8]) {
+        let n = kept.len().min((self.width * self.height * 4) as usize);
+        unsafe { std::ptr::copy_nonoverlapping(kept.as_ptr(), self.bits, n) };
+    }
+
+    /// Lays c over single pixels, each (its place from the top left, how much of c: 0–1). No Direct2D: its software
+    /// target runs on Windows' software GPU, too dear for a few pixels that change at every frame.
+    pub fn tint(&mut self, c: Color, dots: impl Iterator<Item = (usize, f32)>) {
+        let all = unsafe { std::slice::from_raw_parts_mut(self.bits, (self.width * self.height * 4) as usize) }.as_chunks_mut::<4>().0;
+        for (at, a) in dots {
+            let Some(px) = all.get_mut(at) else { continue };
+            for (d, s) in px.iter_mut().zip([c.b, c.g, c.r, 1.0]) { *d = (s * 255.0 * a + *d as f32 * (1.0 - a) + 0.5) as u8; }
+        }
+    }
+
+    /// Puts what `keep` kept back and draws on top, without drawing the rest again (a dancing Pip).
     pub fn overlay(&mut self, gfx: &Gfx, scale: f32, kept: &[u8], paint: impl FnOnce(&mut Canvas) -> Result<()>) -> Result<()> {
+        self.restore(kept);
         unsafe {
-            let n = kept.len().min((self.width * self.height * 4) as usize);
-            std::ptr::copy_nonoverlapping(kept.as_ptr(), self.bits, n);
             self.rt.BeginDraw();
             let brush = self.rt.CreateSolidColorBrush(&D2D1_COLOR_F::default(), None)?;
             let mut c = Canvas { rt: self.rt.clone().cast()?, gfx, brush, scale, tf: Affine::IDENTITY };

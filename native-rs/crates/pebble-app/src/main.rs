@@ -161,8 +161,8 @@ impl App {
 
     /// The light that runs round the edge moved, nothing else: it goes on top of the island as last drawn.
     fn present_lap(&mut self) {
-        let (island, scale, gfx) = (&self.island, self.scale, &self.gfx);
-        if let Err(e) = self.win.surface.overlay(gfx, scale, &self.kept, |c| island.draw_lap(c)) { warn!("island", "a frame failed: {e}"); }
+        self.win.surface.restore(&self.kept);
+        self.island.draw_lap(&mut self.win.surface, self.scale);
         if self.win.present() { log_first_frame(); }
     }
 
@@ -585,9 +585,9 @@ fn shots(dir: &std::path::Path) -> Result<()> {
             island.step(0.0, 10.0, now);
             if *tab == "peek" { island.settle(); island.mouse_move(Some((w / 2.0, 12.0))); }
             // the content's height is measured while drawing: settle, draw, settle again
-            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?; }
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0); }
             island.settle();
-            surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
+            surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0);
             surface.save_png(&dir.join(format!("{id}-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
         for (name, page) in pages {
@@ -596,9 +596,9 @@ fn shots(dir: &std::path::Path) -> Result<()> {
             island.set_day(day.clone());
             island.open_page(page);
             island.step(0.0, 10.0, now);
-            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?; }
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0); }
             island.settle();
-            surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
+            surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0);
             surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
         // the bars half way and full, a day pointed at, a button that asks "Sure?"
@@ -607,12 +607,12 @@ fn shots(dir: &std::path::Path) -> Result<()> {
             let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
             scenes::play(&mut island, scene, now);
             island.step(0.0, 10.0, now);
-            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?; }
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0); }
             island.step(0.0, 10.0 + after, now);
             island.settle();
             let at = island.hits.iter().find(|h| match press { "day" => h.action == Action::View(d::View::WeekDay(2)), "sure" => matches!(h.action, Action::Do(d::Do::WidgetAct { .. })), _ => false }).map(|h| (h.frame.x + h.frame.w / 2.0, h.frame.y + h.frame.h / 2.0));
             if let Some((x, y)) = at { island.mouse_move(Some((x, y))); if press == "sure" { island.click(&gfx, x, y, false, false); island.step(0.0, 11.0 + after, now); island.settle(); } }
-            surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
+            surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0);
             surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
         // Pip's page: empty, a conversation (Markdown, a window seen, reading aloud), an instant answer, no key
@@ -657,10 +657,10 @@ Change the test, not the timer.".into(), look: None, acts: vec![] },
             island.set_chat(chat);
             island.open_page(PageId::Chat);
             island.step(0.0, 10.0, now);
-            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?; }
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0); }
             island.step(0.0, 11.0, now); // the words have landed
             island.settle();
-            surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
+            surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0);
             surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
         let lines = [
@@ -680,7 +680,7 @@ Change the test, not the timer.".into(), look: None, acts: vec![] },
         island.tuck();
         island.step(0.0, 10.0, now);
         island.settle();
-        surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
+        surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0);
         surface.save_png(&dir.join(format!("{id}-resting-chips.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         // Pip in a crown and a lavender look, on a hot resting island (embers)
         let mut dressed = settings.clone();
@@ -691,7 +691,7 @@ Change the test, not the timer.".into(), look: None, acts: vec![] },
         island.set_day(d::Day { cpu: 92, media: None, focus: None, ..day.clone() });
         island.step(0.0, 10.0, now);
         island.settle();
-        surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
+        surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0);
         surface.save_png(&dir.join(format!("{id}-resting-pip.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         for (name, dd) in lines {
             let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
@@ -699,7 +699,7 @@ Change the test, not the timer.".into(), look: None, acts: vec![] },
             island.set_day(dd);
             island.step(0.0, 10.0, now);
             island.settle();
-            surface.draw(&gfx, 2.0, |c| { island.render(c)?; island.draw_lap(c) })?;
+            surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0);
             surface.save_png(&dir.join(format!("{id}-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
     }
