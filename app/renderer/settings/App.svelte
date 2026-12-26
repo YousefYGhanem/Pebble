@@ -12,6 +12,8 @@
   import { PROVIDERS } from '../../shared/chat'
   import { LANG_NAMES } from '../../shared/quick'
   import { markdown } from '../island/md'
+  import Icon from '../island/Icon.svelte'
+  import { pill } from '../pill'
 
   let v = $state<SettingsView>()
   let tab = $state('general')
@@ -73,6 +75,7 @@
   }
   const TABS = ['general', 'island', 'look', 'pip', 'agents', 'chat', 'extras', 'day', 'strip', 'connectors', 'advanced', 'whatsnew'] as const
   type Tab = (typeof TABS)[number]
+  const TAB_ICON: Record<Tab, string> = { general: 'settings', island: 'island', look: 'eye', pip: 'pip', agents: 'agents', chat: 'chat', extras: 'grid', day: 'cup', strip: 'gamepad', connectors: 'plug', advanced: 'run', whatsnew: 'notes' }
 
   // ---------- search (about 70 settings in 9 tabs: people search before they guess a tab) ----------
   let query = $state('')
@@ -164,9 +167,9 @@
   <div class="shell">
     <nav aria-label={t('nav.label')}>
       <div class="brand">Pebble <span class="muted">{v.version}</span></div>
-      <input class="search" type="search" bind:this={searchBox} bind:value={query} placeholder={t('search.placeholder')} aria-label={t('search.placeholder')} />
+      <div class="find"><Icon name="search" size={13} /><input class="search" type="search" bind:this={searchBox} bind:value={query} placeholder={t('search.placeholder')} aria-label={t('search.placeholder')} /></div>
       {#each TABS as id}
-        <button class:active={tab === id && !query} aria-current={tab === id ? 'page' : undefined} onclick={() => { query = ''; tab = id }}>{t(`tab.${id}`, { pip })}</button>
+        <button class:active={tab === id && !query} aria-current={tab === id ? 'page' : undefined} onclick={() => { query = ''; tab = id }}><Icon name={TAB_ICON[id]} size={15} />{t(`tab.${id}`, { pip })}</button>
       {/each}
     </nav>
 
@@ -198,7 +201,7 @@
               <span class="inline">
                 {#if s.general[key] !== DEFAULTS.general[key]}<button class="ghost" title={t('general.reset')} aria-label={t('general.reset')} onclick={() => set(`general.${key}`, DEFAULTS.general[key])}>↺</button>{/if}
                 <button class="key" class:rec={recording === key} onclick={() => (recording = recording === key ? null : key)}>
-                  {recording === key ? t('general.pressKeys') : keysLabel(s.general[key]) || t('general.none')}
+                  {#if recording === key}{t('general.pressKeys')}{:else if s.general[key]}{#each keysLabel(s.general[key]).split('+') as k}<kbd>{k}</kbd>{/each}{:else}<span class="muted">{t('general.none')}</span>{/if}
                 </button></span></div>
           {/each}
           <button class="link" onclick={() => act({ do: 'welcome' })}>{t('general.welcome')}</button>
@@ -238,17 +241,17 @@
         <h1>{t('tab.island')}</h1>
         <section>
           <div class="row"><span>{t('island.shape')}</span>
-            <div class="seg">
+            <div class="seg" use:pill>
               <button class:on={s.island.style === 'notch'} aria-pressed={s.island.style === 'notch'} onclick={() => set('island.style', 'notch')}>{t('island.notch')}</button>
               <button class:on={s.island.style === 'floating'} aria-pressed={s.island.style === 'floating'} onclick={() => set('island.style', 'floating')}>{t('island.floating')}</button>
             </div></div>
           <div class="row"><span>{t('island.opens')}</span>
-            <div class="seg">
+            <div class="seg" use:pill>
               <button class:on={s.island.openOn === 'hover'} aria-pressed={s.island.openOn === 'hover'} onclick={() => set('island.openOn', 'hover')}>{t('island.hover')}</button>
               <button class:on={s.island.openOn === 'click'} aria-pressed={s.island.openOn === 'click'} onclick={() => set('island.openOn', 'click')}>{t('island.click')}</button>
             </div></div>
           <div class="row"><span>{t('island.position')}</span>
-            <div class="seg">
+            <div class="seg" use:pill>
               {#each ['left', 'center', 'right'] as const as p}
                 <button class:on={s.island.position === p} aria-pressed={s.island.position === p} onclick={() => set('island.position', p)}>{t(`island.pos.${p}`)}</button>
               {/each}
@@ -265,7 +268,7 @@
           <label class="row"><span>{t('island.seeThrough')}<small>{s.island.seeThrough}%</small></span>
             <input type="range" min="0" max="60" value={s.island.seeThrough} onchange={e => set('island.seeThrough', num(e))} /></label>
           <div class="row"><span>{t('island.compact')}<small>{t('island.compactHint')}</small></span>
-            <div class="seg">
+            <div class="seg" use:pill>
               {#each ['detailed', 'minimal'] as const as c}
                 <button class:on={s.island.compact === c} aria-pressed={s.island.compact === c} onclick={() => set('island.compact', c)}>{t(`island.compact.${c}`)}</button>
               {/each}
@@ -329,7 +332,7 @@
             <input type="range" min="0" max="40" step="1" value={tok.radius} onchange={e => act({ do: 'theme.edit', tokens: { radius: num(e) } })} /></label>
           </details>
           <div class="row"><span>{t('look.motion')}</span>
-            <div class="seg">
+            <div class="seg" use:pill>
               {#each ['system', 'full', 'reduced'] as const as m}
                 <button class:on={s.motion.mode === m} aria-pressed={s.motion.mode === m} onclick={() => set('motion.mode', m)}>{t(`motion.${m}`)}</button>
               {/each}
@@ -346,9 +349,9 @@
 
       {:else if tab === 'pip'}
         <h1>{pip} <span class="muted">· {t('pip.done', { count: v.pip.done })}</span></h1>
-        <h2>{t('pipLook.title', { pip })} <span class="muted">· {t('pipLook.hint')}</span></h2>
+        <h2>{t('pipLook.title', { name: pip })} <span class="muted">· {t('pipLook.hint')}</span></h2>
         <section>
-          <div class="icons" role="radiogroup" aria-label={t('pipLook.title', { pip })}>
+          <div class="icons" role="radiogroup" aria-label={t('pipLook.title', { name: pip })}>
             {#each PIP_LOOKS as id}
               <button class="icon" class:on={s.pip.look === id} role="radio" aria-checked={s.pip.look === id} onclick={() => set('pip.look', id)}>
                 <canvas width="112" height="96" style:width="56px" style:height="48px" use:paintPip={{ ...s.pip, look: id, tok: v.theme.tokens }}></canvas>
@@ -362,7 +365,7 @@
               <input type="color" value={s.pip.visor} onchange={e => set('pip.visor', text(e))} /></label>
           {/if}
         </section>
-        <h2>{t('pip.about', { pip })}</h2>
+        <h2>{t('pip.about', { name: pip })}</h2>
         <section>
           <label class="row"><span>{t('pip.name')}<small>{t('pip.nameHint')}</small></span>
             <input type="text" maxlength="24" value={s.pip.name} onchange={e => set('pip.name', text(e).trim() || 'Pip')} /></label>
@@ -423,7 +426,7 @@
             <input type="checkbox" class="switch" checked={s.chat.readAloud} onchange={() => set('chat.readAloud', !s.chat.readAloud)} /></label>
           <div class="row"><span>{t('chat.voice')}<small>{s.chat.voice !== 'natural' ? t('chat.voiceWindowsHint') : engine === 'downloading' ? t('chat.voiceDownloading') : engine === 'failed' ? t('chat.voiceFailed', { error: v.voiceEngine?.error ?? '' }) : t('chat.voiceNaturalHint')}</small>
             {#if s.chat.voice === 'natural' && engine === 'failed'}<button class="link" onclick={() => set('chat.voice', 'natural')}>{t('chat.voiceRetry')}</button>{/if}</span>
-            <div class="seg">
+            <div class="seg" use:pill>
               {#each ['natural', 'windows'] as const as x}
                 <button class:on={s.chat.voice === x} aria-pressed={s.chat.voice === x} onclick={() => set('chat.voice', x)}>{t(`chat.voice.${x}`)}</button>
               {/each}
@@ -478,7 +481,7 @@
           <label class="row"><span>{t('extras.lyrics')}<small>{t('extras.lyricsHint')}</small></span>
             <input type="checkbox" class="switch" checked={s.music.lyrics} disabled={!s.music.enabled} onchange={() => set('music.lyrics', !s.music.lyrics)} /></label>
           <div class="row"><span>{t('i.focus.sound')}<small>{t('extras.focusSoundHint')}</small></span>
-            <div class="seg">
+            <div class="seg" use:pill>
               {#each ['off', 'rain', 'deep', 'waves'] as const as k}
                 <button class:on={s.music.focusSound === k} aria-pressed={s.music.focusSound === k} onclick={() => set('music.focusSound', k)}>{t(`i.focus.sound.${k}`)}</button>
               {/each}
@@ -547,7 +550,7 @@
                 {#each PRAYER_METHODS as m}<option value={m}>{t(`prayer.m.${m}`)}</option>{/each}
               </select></label>
             <div class="row"><span>{t('prayer.asr')}</span>
-              <div class="seg">
+              <div class="seg" use:pill>
                 {#each ['shafi', 'hanafi'] as const as m}<button class:on={s.prayer.madhab === m} aria-pressed={s.prayer.madhab === m} onclick={() => set('prayer.madhab', m)}>{t(`prayer.${m}`)}</button>{/each}
               </div></div>
             <label class="row"><span>{t('prayer.notify')}</span>
@@ -653,7 +656,7 @@
         <h2>{t('report.title')} <span class="muted">· {t('report.hint')}</span></h2>
         <section>
           <div class="row"><span>{t('report.kind')}</span>
-            <div class="seg">
+            <div class="seg" use:pill>
               {#each PROBLEM_KINDS as k}
                 <button class:on={problem.kind === k} aria-pressed={problem.kind === k} onclick={() => (problem.kind = k)}>{t(`report.${k}`)}</button>
               {/each}
@@ -696,17 +699,19 @@
   :global(html), :global(body) { margin: 0; height: 100%; background: var(--background); color: var(--text); font: 14px var(--font); }
   :global(*) { box-sizing: border-box; }
   .shell { display: grid; grid-template-columns: 200px 1fr; height: 100vh; }
-  nav { display: flex; flex-direction: column; gap: 2px; padding: 18px 10px; background: color-mix(in srgb, var(--text) 4%, var(--background)); border-inline-end: 1px solid color-mix(in srgb, var(--text) 8%, transparent); }
+  nav { display: flex; flex-direction: column; gap: 2px; padding: 18px 10px; overflow-y: auto; scrollbar-width: none; background: color-mix(in srgb, var(--text) 4%, var(--background)); border-inline-end: 0.5px solid var(--stroke); }
   .brand { font-weight: 600; font-size: 16px; padding: 4px 12px 12px; }
-  .search { margin: 0 2px 10px; min-width: 0 !important; width: auto; }
+  .find { position: relative; flex: none; display: grid; margin: 0 2px 10px; color: var(--muted); }
+  .find > :global(svg) { position: absolute; inset-inline-start: 11px; align-self: center; }
+  .search { min-width: 0 !important; padding-inline-start: 32px !important; }
   .result { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: start; background: none; padding: 10px 4px; border-radius: 8px; }
   .result > span:first-child { display: flex; flex-direction: column; gap: 2px; }
-  .result + .result { border-top: 1px solid var(--stroke); border-radius: 0; }
+  .result + .result { border-top: 0.5px solid var(--stroke); border-radius: 0; }
   :global([dir='rtl']) .chev { transform: scaleX(-1); }
   :global(.found) { animation: found 1.8s ease-out; border-radius: 8px; }
   @keyframes found { 0%, 40% { background: color-mix(in srgb, var(--accent) 26%, transparent); } }
   details.more { margin-top: 22px; }
-  details.more.inner { margin: 0; padding: 4px 0; border-top: 1px solid var(--stroke); }
+  details.more.inner { margin: 0; padding: 4px 0; border-top: 0.5px solid var(--stroke); }
   details.more > summary { cursor: pointer; font-weight: 600; padding: 6px 0 10px; color: var(--text); }
   details.more.inner > summary { font-weight: 400; padding: 10px 0; }
   .inline { display: flex; align-items: center; gap: 8px; }
@@ -715,54 +720,54 @@
   small.warn { color: var(--question); }
   section.actions.apart { margin-top: 28px; }
   .row.sub { padding-inline-start: 18px; }
-  nav button { text-align: start; padding: 9px 12px; border-radius: 8px; background: none; }
+  nav button { display: flex; align-items: center; gap: 10px; text-align: start; padding: 8px 10px; background: none; }
+  nav button :global(svg) { flex: none; color: var(--muted); }
   nav button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
-  nav button.active { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text); font-weight: 600; }
+  nav button.active, nav button.active:hover { background: var(--sheet) var(--surface1); box-shadow: var(--edge), var(--lift); font-weight: 600; }
+  nav button.active :global(svg) { color: var(--accent-text); }
   main { overflow-y: auto; padding: 24px 36px 48px; }
   h1 { font-size: 22px; font-weight: 600; margin: 0 0 16px; }
-  h2 { font-size: 14px; font-weight: 600; margin: 26px 0 8px; }
+  h2 { font-size: 13px; font-weight: 600; margin: 24px 16px 8px; }
   .muted, small { color: var(--muted); font-weight: 400; }
-  section { background: color-mix(in srgb, var(--text) 4%, transparent); border-radius: var(--r-l); padding: 4px 16px; display: flex; flex-direction: column; animation: rise 0.18s ease-out; }
+  section { background: var(--sheet); box-shadow: var(--edge), var(--lift); border-radius: var(--r-xl); padding: 4px 16px; display: flex; flex-direction: column; animation: rise var(--fast) var(--ease); }
   section.card { margin-bottom: 12px; }
   section.actions { flex-direction: row; flex-wrap: wrap; gap: 8px; padding: 14px 16px; margin-top: 12px; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 0; min-height: 48px; }
-  .row + .row, .col + .row, .row + .col { border-top: 1px solid var(--stroke); }
+  .row + .row, .col + .row, .row + .col { border-top: 0.5px solid var(--stroke); }
   .col { display: flex; flex-direction: column; gap: 8px; padding: 11px 0; }
-  .row > span, .col > span { display: flex; flex-direction: column; gap: 2px; }
+  .row > span:not(.inline), .col > span:not(.inline) { display: flex; flex-direction: column; gap: 2px; }
   .head em { font-style: normal; font-size: 11px; color: var(--accent-text); }
   button, input, select, textarea { font: inherit; color: inherit; }
-  button { border: 0; cursor: pointer; border-radius: var(--r-m); padding: 8px 14px; background: color-mix(in srgb, var(--text) 9%, transparent); transition: background 0.12s; }
+  button { border: 0; cursor: pointer; border-radius: var(--r-m); padding: 8px 14px; background: var(--surface2); }
+  section.actions button, .outfit, .row > button:not(.key), .col button:not(.pick) { box-shadow: var(--edge); }
   button:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
   button:disabled { opacity: 0.45; cursor: default; }
   button.link { background: none; padding: 10px 0; color: var(--accent-text); align-self: flex-start; }
   button.danger { color: var(--error); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   input[type='number'], input[type='text'], input[type='password'], input[type='search'], select, textarea {
-    background: color-mix(in srgb, var(--text) 7%, var(--background)); border: 1px solid var(--stroke); border-radius: var(--r-m); padding: 7px 10px;
+    background: color-mix(in srgb, var(--text) 7%, var(--background)); border: 1px solid transparent; border-radius: var(--r-m); padding: 7px 10px; box-shadow: var(--edge); transition: box-shadow var(--quick);
   }
   input[type='number'] { width: 100px; }
   input[type='text'], input[type='password'], select { min-width: 240px; }
+  input:not([type='checkbox'], [type='range'], [type='color']):focus, textarea:focus { outline: 0; box-shadow: var(--focus); }
+  select { appearance: none; padding-inline-end: 30px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-size: 5px 5px; background-position: calc(100% - 17px) 55%, calc(100% - 12px) 55%; background-repeat: no-repeat; }
+  :global([dir='rtl']) select { background-position: 12px 55%, 17px 55%; }
   textarea { width: 100%; resize: vertical; }
   input[type='range'] { width: 220px; accent-color: var(--accent); }
-  .switch { appearance: none; width: 40px; height: 22px; border-radius: 11px; background: color-mix(in srgb, var(--text) 20%, transparent); position: relative; cursor: pointer; flex: none; transition: background 0.15s; }
-  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); transition: transform 0.18s cubic-bezier(.3, 1.4, .6, 1); }
-  .switch:checked { background: var(--accent); }
-  .switch:checked::after { transform: translateX(18px); background: var(--on-accent); }
-  :global([dir="rtl"]) .switch:checked::after { transform: translateX(-18px); }
-  :global([dir="rtl"]) .switch::after { left: auto; right: 3px; }
   .ok { color: var(--done); }
   .bad { color: var(--error); }
-  .switch:disabled { opacity: 0.4; cursor: default; }
-  .seg { display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: color-mix(in srgb, var(--text) 7%, transparent); }
-  .seg button { background: none; padding: 6px 12px; }
-  .seg button.on { background: var(--accent); color: var(--on-accent); }
-  button.go { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.go { background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: var(--raise) !important; }
   button.go:disabled { opacity: 0.45; }
-  .key { min-width: 180px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  .key { direction: ltr; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0; border-radius: 7px; background: none; }
+  .key:hover { background: none; }
+  .key:hover kbd { background: var(--sheet) var(--surface2); }
+  /* key caps: lit on top, a hard edge below */
+  kbd { min-width: 28px; height: 26px; padding: 0 8px; display: grid; place-items: center; font: 600 12px var(--font); border-radius: 7px; background: var(--sheet) var(--surface1); box-shadow: var(--edge), 0 1.5px 0 var(--shade); }
   .key.rec { outline: 2px solid var(--accent); }
   .outfits { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0 4px; }
   .outfit { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
-  .outfit.on { background: var(--accent); color: var(--on-accent); }
+  .outfit.on { background: var(--accent); color: var(--on-accent); box-shadow: var(--raise); }
   .outfit.on small { color: inherit; }
   .error, .problem { border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; background: color-mix(in srgb, var(--error) 18%, transparent); }
   .problem { margin: 0 0 8px; font-size: 13px; }
@@ -782,5 +787,5 @@
   .pick span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pick b { font-weight: 600; white-space: nowrap; }
   @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
-  @media (prefers-reduced-motion: reduce) { section { animation: none; } .switch::after { transition: none; } :global(.found) { animation: none; outline: 2px solid var(--accent); } }
+  @media (prefers-reduced-motion: reduce) { section { animation: none; } :global(.found) { animation: none; outline: 2px solid var(--accent); } }
 </style>

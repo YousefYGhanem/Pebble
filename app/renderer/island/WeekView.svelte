@@ -3,6 +3,8 @@
   // at (or tab to) takes the digits over, so there is no tooltip to chase.
   import { AGENT_NAMES, type Agent } from '../../shared/state'
   import { costOf, weekOf, type Day, type Days } from '../../shared/today'
+  import Num from './Num.svelte'
+  import { pill } from '../pill'
   import { locale, t } from '../i18n.svelte'
 
   let { days, now }: { days: Days; now: number } = $props()
@@ -32,11 +34,11 @@
 <section class="week" aria-label={t('i.week.title')}>
   <div class="sum">
     <span class="muted">{title}</span>
-    <b class="big">{say(over < 0 ? total : of(week[over]!.day))}</b>
-    {#each agents.slice(0, 3) as [a, n] (a)}<span class="agent"><span>{AGENT_NAMES[a as Agent]}</span>{say(n)}</span>{/each}
+    <b class="big"><Num text={say(over < 0 ? total : of(week[over]!.day))} /></b>
+    {#each agents.slice(0, 3) as [a, n] (a)}<span class="agent"><span>{AGENT_NAMES[a as Agent]}</span><Num text={say(n)} /></span>{/each}
   </div>
   <div class="chart">
-    <div class="seg" role="group" aria-label={t('i.week.by')}>
+    <div class="seg" use:pill role="group" aria-label={t('i.week.by')}>
       {#each priced ? ['tasks', 'time', 'cost'] as const : ['tasks', 'time'] as const as b (b)}<button class:on={by === b} aria-pressed={by === b} title={b === 'cost' ? t('i.week.estimate') : undefined} onclick={() => (by = b)}>{t(`i.week.${b}`)}</button>{/each}
     </div>
     <div class="bars" role="group" onpointerleave={() => (over = -1)}>
@@ -58,17 +60,15 @@
   .agent { display: flex; justify-content: space-between; gap: 10px; width: 100%; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .agent span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
   .chart { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .seg { align-self: flex-end; display: flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--surface1); font-size: 0.84em; }
-  .seg button { padding: 3px 11px; background: none; color: var(--muted); }
-  .seg button.on { background: var(--surface3); color: var(--text); }
+  .chart > .seg { align-self: flex-end; }
   .bars { display: flex; }
   .bar, .bar:hover:not(:disabled) { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; border-radius: var(--r-s); background: none; }
-  .bar:active:not(:disabled) { transform: none; }
+  .bar:active:not(:disabled) { scale: none; }
   .bar small { font-size: 0.8em; color: var(--muted); }
   .bar.on small, .bar.today small { color: var(--text); }
   .col { display: flex; align-items: flex-end; width: 24px; height: 84px; }
-  .col i { width: 100%; height: max(4px, calc(var(--h) * 100%)); border-radius: 7px 7px 3px 3px; background: color-mix(in srgb, var(--running) 48%, transparent); transition: height 0.45s cubic-bezier(.2, .8, .2, 1), background 0.2s; transform-origin: bottom; animation: rise 0.5s cubic-bezier(.2, .8, .2, 1) backwards; animation-delay: calc(var(--i) * 28ms); }
-  .today .col i { background: var(--running); box-shadow: 0 0 14px color-mix(in srgb, var(--running) 45%, transparent); }
+  .col i { width: 100%; height: max(4px, calc(var(--h) * 100%)); border-radius: 8px 8px 4px 4px; background: linear-gradient(color-mix(in srgb, var(--running) 66%, var(--background)), color-mix(in srgb, var(--running) 34%, var(--background))); box-shadow: var(--edge); transition: height var(--slow) var(--ease) calc(var(--i) * 22ms); transform-origin: bottom; animation: rise 0.5s var(--ease) backwards; animation-delay: calc(var(--i) * 28ms); }
+  .today .col i { background: linear-gradient(color-mix(in srgb, var(--running) 84%, var(--text)), var(--running)); box-shadow: inset 0 1px 0 #ffffff59, 0 4px 14px -2px color-mix(in srgb, var(--running) 50%, transparent); }
   .on .col i { background: color-mix(in srgb, var(--running) 70%, var(--text)); }
   .none .col i { height: 4px; border-radius: 2px; background: var(--surface3); box-shadow: none; }
   .note { font-size: 0.8em; text-align: end; margin-top: -4px; }

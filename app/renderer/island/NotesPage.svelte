@@ -4,7 +4,9 @@
   import Empty from './Empty.svelte'
   import { MAX_NOTES, MAX_NOTE_TEXT, MAX_TODOS, todayProgress, type Action, type Note, type Todo } from '../../shared/extras'
   import Icon from './Icon.svelte'
+  import { pill } from '../pill'
   import { t } from '../i18n.svelte'
+  import { fold } from '../motion'
   import { undo } from './undo.svelte'
   import { ago, hhmm } from './pages'
 
@@ -58,7 +60,7 @@
 <div class="page">
   <div class="page-head">
     <span class="page-title">{t('i.page.notes')}</span>
-    <div class="kinds" role="group" aria-label={t('i.notes.kinds')}>
+    <div class="seg" use:pill role="group" aria-label={t('i.notes.kinds')}>
       <button class:on={tab === 'notes'} aria-pressed={tab === 'notes'} onclick={() => (tab = 'notes')}>{t('i.page.notes')}</button>
       <button class:on={tab === 'todo'} aria-pressed={tab === 'todo'} onclick={() => (tab = 'todo')}>{t('i.todo.title')}{#if progress.total} · {progress.done}/{progress.total}{/if}</button>
     </div>
@@ -71,14 +73,14 @@
   </div>
   {#if tab === 'todo'}
     <form class="addtask" onsubmit={e => { e.preventDefault(); addTask() }}>
-      <input type="text" bind:value={task} maxlength="300" placeholder={t('i.todo.new')} aria-label={t('i.todo.new')} />
-      <input type="time" bind:value={time} aria-label={t('i.todo.time')} title={t('i.todo.time')} />
+      <input type="text" class="field" bind:value={task} maxlength="300" placeholder={t('i.todo.new')} aria-label={t('i.todo.new')} />
+      <input type="time" class="field" bind:value={time} aria-label={t('i.todo.time')} title={t('i.todo.time')} />
       <label class="daily"><input type="checkbox" bind:checked={daily} />{t('i.todo.daily')}</label>
       <button type="submit" class="likely" disabled={!task.trim() || full} aria-label={full ? t('i.full', { n: MAX_TODOS }) : t('i.todo.add')} title={full ? t('i.full', { n: MAX_TODOS }) : undefined}><Icon name="plus" size={13} /></button>
     </form>
     <div class="tasks">
       {#each todos.filter(x => !undo.hides(`todo:${x.id}`)) as x (x.id)}
-        <div class="task" class:done={x.done}>
+        <div class="task" class:done={x.done} transition:fold>
           <input type="checkbox" checked={x.done} onchange={() => act({ do: 'todo.toggle', id: x.id })} aria-label={x.text} />
           <span class="ttext">{x.text}</span>
           {#if x.due && !x.done}<span class="when">{hhmm(x.due)}{#if x.daily} · {t('i.todo.everyDay')}{/if}</span>{/if}
@@ -99,7 +101,7 @@
       </div>
       {#if current}
         <div class="editor">
-          <textarea bind:value={current.text} maxlength={MAX_NOTE_TEXT} oninput={() => { current.at = Date.now(); save() }} placeholder={t('i.notes.write')} aria-label={t('i.notes.write')}></textarea>
+          <textarea class="field" bind:value={current.text} maxlength={MAX_NOTE_TEXT} oninput={() => { current.at = Date.now(); save() }} placeholder={t('i.notes.write')} aria-label={t('i.notes.write')}></textarea>
         </div>
       {/if}
     </div>
@@ -107,27 +109,24 @@
 </div>
 
 <style>
-  .kinds { display: flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--surface1); }
-  .kinds button { padding: 3px 11px; font-size: 0.82em; background: none; color: var(--muted); }
-  .kinds button.on { background: var(--surface3); color: var(--text); }
   .addtask { display: flex; gap: 8px; align-items: center; }
-  .addtask input[type='text'] { flex: 1; min-width: 0; font: inherit; color: var(--text); background: var(--surface1); border: 1px solid var(--stroke); border-radius: var(--r-m); padding: 6px 10px; }
-  .addtask input[type='time'] { font: inherit; color: var(--text); background: var(--surface1); border: 1px solid var(--stroke); border-radius: var(--r-m); padding: 5px 8px; }
+  .addtask input[type='text'] { flex: 1; min-width: 0; }
   .daily { display: inline-flex; align-items: center; gap: 4px; font-size: 0.85em; color: var(--muted); white-space: nowrap; }
   .tasks { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow: auto; margin-bottom: 8px; }
   .task { display: flex; align-items: center; gap: 10px; padding: 5px 6px; border-radius: var(--r-m); }
   .task:hover { background: var(--surface1); }
-  .task input { accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
-  .ttext { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .task.done .ttext { color: var(--muted); text-decoration: line-through; }
+  /* done: a line draws itself through the words */
+  .ttext { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: linear-gradient(currentColor, currentColor) 0 55% / 0 1px no-repeat; transition: color var(--fast), background-size var(--fast) var(--ease); }
+  .ttext:dir(rtl) { background-position: 100% 55%; }
+  .task .ttext + * { margin-inline-start: auto; }
+  .task.done .ttext { color: var(--muted); background-size: 100% 1px; }
   .when { flex: none; font-size: 0.8em; color: var(--accent-text); }
   .notes { display: grid; grid-template-columns: 170px 1fr; gap: 12px; height: 220px; margin-bottom: 8px; }
-  .list { display: flex; flex-direction: column; gap: 2px; overflow: auto; }
+  .list { display: flex; flex-direction: column; gap: 2px; overflow: auto; padding-bottom: 6px; }
   .item { display: flex; flex-direction: column; text-align: start; background: none; border-radius: 10px; padding: 6px 10px; color: var(--muted); }
   .item .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .item small { font-size: 0.78em; opacity: 0.7; }
-  .item.on { background: var(--surface2); color: var(--text); }
+  .item.on, .item.on:hover:not(:disabled) { background: var(--sheet); box-shadow: var(--edge), var(--lift); color: var(--text); }
   .editor { position: relative; display: flex; }
-  textarea { flex: 1; resize: none; font: inherit; line-height: 1.5; color: var(--text); background: var(--surface1); border: 1px solid var(--stroke); border-radius: 12px; padding: 10px 12px; }
-  textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+  textarea { flex: 1; resize: none; line-height: 1.5; padding: 10px 12px; }
 </style>

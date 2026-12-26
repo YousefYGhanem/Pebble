@@ -5,6 +5,8 @@
   import Empty from './Empty.svelte'
   import { lyricIndex, positionNow, type Action, type ExtrasState } from '../../shared/extras'
   import Icon from './Icon.svelte'
+  import Swap from './Swap.svelte'
+  import { pill } from '../pill'
   import Wave from './Wave.svelte'
   import Words from './Words.svelte'
   import { clock, hhmm } from './pages'
@@ -67,7 +69,7 @@
   <div class="page-head"><span class="page-title">{t('i.page.music')}</span>
     <button class="ghost" class:on={mixer} aria-pressed={mixer} onclick={() => (mixer = !mixer)}><Icon name="volume" size={13} />{t('i.mixer.apps')}</button>
     {#if m && extras.lyrics}
-      <div class="seg" role="group" aria-label={t('i.music.view')}>
+      <div class="seg" use:pill role="group" aria-label={t('i.music.view')}>
         <button class:on={view === 'player'} aria-pressed={view === 'player'} onclick={() => (view = 'player')}>{t('i.music.player')}</button>
         <button class:on={view === 'lyrics'} aria-pressed={view === 'lyrics'} onclick={() => (view = 'lyrics')}>{t('i.music.lyrics')}</button>
       </div>
@@ -76,7 +78,7 @@
     <div class="mixer">
       {#each extras.mixer ?? [] as app (app.name)}
         <div class="app">
-          <button class="icon ghost" aria-label={t(app.muted ? 'i.quick.unmute' : 'i.quick.mute')} aria-pressed={app.muted} onclick={() => act({ do: 'mixer.set', name: app.name, muted: !app.muted })}><Icon name={app.muted ? 'mute' : 'volume'} size={14} /></button>
+          <button class="icon ghost" aria-label={t(app.muted ? 'i.quick.unmute' : 'i.quick.mute')} aria-pressed={app.muted} onclick={() => act({ do: 'mixer.set', name: app.name, muted: !app.muted })}><Swap name={app.muted ? 'mute' : 'volume'} size={14} /></button>
           <span class="aname">{app.name}</span>
           <input type="range" min="0" max="100" value={app.volume} aria-label={app.name} onchange={e => act({ do: 'mixer.set', name: app.name, volume: Number((e.currentTarget as HTMLInputElement).value) })} />
           <span class="aval">{app.volume}%</span>
@@ -108,7 +110,7 @@
     <div class="times muted"><span>{clock(pos)}</span><span>{m.durationMs ? clock(m.durationMs) : ''}</span></div>
       <div class="controls">
         <button class="icon ghost" aria-label={t('i.music.previous')} disabled={!m.canPrevious} onclick={() => act({ do: 'media', action: 'previous' })}><Icon name="previous" size={17} /></button>
-        <button class="icon play" aria-label={m.playing ? t('i.common.pause') : t('i.common.play')} onclick={() => act({ do: 'media', action: 'toggle' })}><Icon name={m.playing ? 'pause' : 'play'} size={18} /></button>
+        <button class="icon play" aria-label={m.playing ? t('i.common.pause') : t('i.common.play')} onclick={() => act({ do: 'media', action: 'toggle' })}><Swap name={m.playing ? 'pause' : 'play'} size={18} /></button>
         <button class="icon ghost" aria-label={t('i.music.next')} disabled={!m.canNext} onclick={() => act({ do: 'media', action: 'next' })}><Icon name="next" size={17} /></button>
         <label class="vol" title={t('i.music.volume')}><Icon name="volume" size={14} /><input type="range" min="0" max="100" bind:value={volume} oninput={() => { dragging = true; act({ do: 'volume', volume }) }} onchange={() => (dragging = false)} aria-label={t('i.music.volume')} /></label>
       </div>
@@ -145,16 +147,13 @@
   .body.lyricsOnly .lyrics { height: 190px; padding: 70px 0; }
   .body.lyricsOnly .ly { text-align: center; font-size: 1.12em; }
   .body.lyricsOnly .ly.now { font-size: 1.4em; }
-  .seg { display: flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--surface1); }
-  .seg button { padding: 3px 12px; font-size: 0.84em; background: none; color: var(--muted); }
-  .seg button.on { background: var(--surface3); color: var(--text); }
   .player { display: flex; gap: 18px; min-width: 0; }
   .coverbox { flex: none; }
-  .lean { position: relative; transition: transform 0.25s ease-out; }
+  .lean { position: relative; transition: transform var(--fast) var(--ease); }
   .source { position: absolute; inset-inline-end: 8px; bottom: 8px; padding: 1px 7px; border-radius: var(--r-pill); font-size: 10px; font-weight: 600;
     background: rgb(var(--album)); color: #111; box-shadow: 0 2px 8px #0006; }
   .cover { display: block; width: 148px; height: 148px; border-radius: 20px; object-fit: cover; box-shadow: 0 12px 28px #0007; }
-  .cover.none { display: grid; place-items: center; background: var(--surface2); color: var(--muted); }
+  .cover.none { display: grid; place-items: center; background: var(--sheet) var(--surface1); color: var(--muted); }
   .info { min-width: 0; flex: 1; display: flex; flex-direction: column; }
   .title { font: 600 1.45em/1.15 'Segoe UI Variable Display', var(--font); letter-spacing: -0.01em; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: 2px; }
   .by { color: color-mix(in srgb, var(--text) 72%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

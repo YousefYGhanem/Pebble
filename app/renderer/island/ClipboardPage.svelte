@@ -3,6 +3,8 @@
   import Empty from './Empty.svelte'
   import { looksSecret, maskSecret, type Action, type ExtrasState } from '../../shared/extras'
   import Icon from './Icon.svelte'
+  import { pill } from '../pill'
+  import { fold } from '../motion'
   import { ago, hhmm } from './pages'
   import { t } from '../i18n.svelte'
   import { undo } from './undo.svelte'
@@ -27,7 +29,7 @@
     {#if extras.clipboard.length && !undo.hides('clipboard')}<button class="ghost" onclick={() => undo.offer(t('i.undo.clipboard'), { hides: 'clipboard', commit: () => act({ do: 'clip.clear' }) })}><Icon name="trash" size={13} />{t('i.common.clear')}</button>{/if}
     <span class="page-time">{hhmm(now)}</span><span class="pip-room"></span>
     {#if hasPictures}
-      <div class="kinds" role="group" aria-label={t('i.clip.kinds')}>
+      <div class="seg" use:pill role="group" aria-label={t('i.clip.kinds')}>
         {#each ['all', 'text', 'pictures'] as const as k}<button class:on={kind === k} aria-pressed={kind === k} onclick={() => (kind = k)}>{t(`i.clip.${k}`)}</button>{/each}
       </div>
     {/if}
@@ -39,7 +41,7 @@
   {:else}
     <div class="list">
       {#each extras.clipboard.filter(c => !undo.hides(`clipboard:${c.id}`) && (shown === 'all' || (shown === 'pictures') === !!c.image)) as c (c.id)}
-        <div class="row">
+        <div class="row" out:fold>
           <button class="copy" onclick={() => copy(c.id)} title={t('i.clip.again')}>
             <!-- a key or a token shows only its ends: the island is on screen for anyone to see -->
             {#if c.image}<img class="pic" src={c.image} alt="" /><span class="text muted">{t('i.clip.picture')} · {c.size}</span>
@@ -57,9 +59,6 @@
 </div>
 
 <style>
-  .kinds { display: flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--surface1); }
-  .kinds button { padding: 3px 11px; font-size: 0.82em; background: none; color: var(--muted); }
-  .kinds button.on { background: var(--surface3); color: var(--text); }
   .pic { width: 56px; height: 40px; object-fit: cover; border-radius: var(--r-s); flex: none; }
   .list { display: flex; flex-direction: column; max-height: 270px; overflow: auto; margin: 0 -8px 8px; }
   .row { display: flex; align-items: flex-start; border-radius: 10px; }

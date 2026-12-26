@@ -13,7 +13,7 @@
 
 <style>
   .blank { display: flex; align-items: center; gap: 12px; padding: 10px 4px 12px; color: var(--muted); }
-  .mark { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--surface2); color: var(--accent-text); }
+  .mark { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: var(--sheet); box-shadow: var(--edge), var(--lift); color: var(--accent-text); }
   .words { flex: 1; min-width: 0; line-height: 1.35; }
   .do { flex: none; }
 </style>

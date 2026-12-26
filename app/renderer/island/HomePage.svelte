@@ -5,7 +5,10 @@
   import { BATTERY_LOW, focusLeft, todayProgress } from '../../shared/extras'
   import type { Session } from '../../shared/state'
   import Icon from './Icon.svelte'
+  import { pill } from '../pill'
   import { clock, detailText, hhmm, type Page } from './pages'
+  import Num from './Num.svelte'
+  import Swap from './Swap.svelte'
   import WeatherArt from './WeatherArt.svelte'
   import type { Widget } from '../../shared/connectors'
   import { locale, t } from '../i18n.svelte'
@@ -50,7 +53,7 @@
 <div class="page home">
   <div class="top">
     <div class="when">
-      <div class="big">{#each time as p, i (i)}{#if p.type === 'dayPeriod'}<small>{p.value}</small>{:else if p.value.trim()}{p.value}{/if}{/each}</div>
+      <div class="big">{#each time as p, i (i)}{#if p.type === 'dayPeriod'}<small>{p.value}</small>{:else if p.type === 'hour' || p.type === 'minute'}<Num text={p.value} />{:else if p.value.trim()}{p.value}{/if}{/each}</div>
       <div class="muted">{date.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       {#if update}<button class="likely update" onclick={() => act({ do: 'update.install' })}><Icon name="download" size={13} />{t('i.home.update', { version: update })}</button>{/if}
     </div>
@@ -69,7 +72,7 @@
       </button>
       <!-- its own button, next to the picture (not inside it): the keyboard reaches it too -->
       {#if extras.media}<button class="playpause" aria-label={extras.media.playing ? t('i.common.pause') : t('i.common.play')}
-        onclick={() => act({ do: 'media', action: 'toggle' })}><Icon name={extras.media.playing ? 'pause' : 'play'} size={13} /></button>{/if}
+        onclick={() => act({ do: 'media', action: 'toggle' })}><Swap name={extras.media.playing ? 'pause' : 'play'} size={13} /></button>{/if}
     </div>
 
     <button class="pic agents" onclick={() => go('agents')}>
@@ -117,7 +120,7 @@
     {#if todos.total}<button class="chip" onclick={() => go('notes')}><Icon name="check" size={13} />{t('i.todo.today', { done: todos.done, total: todos.total })}</button>{/if}
     <!-- wireless accessories' batteries, lowest first -->
     {#each extras.accessories as a (a.name)}
-      <span class="chip acc" class:low={a.level <= BATTERY_LOW && !a.charging} title="{t('i.home.batteries')}: {a.name}"><Icon name={ICON[a.kind]} size={13} /><span class="ctext">{a.name}</span> {a.charging ? '⚡' : ''}{a.level}%</span>
+      <span class="chip acc" class:low={a.level <= BATTERY_LOW && !a.charging} title="{t('i.home.batteries')}: {a.name}"><Icon name={ICON[a.kind]} size={13} /><span class="ctext">{a.name}</span><i class="level" class:charging={a.charging} style:--l="{a.level}%"></i>{a.charging ? '⚡\uFE0E ' : ''}{a.level}%</span>
     {/each}
   </div>
 
@@ -142,19 +145,19 @@
     {/if}
     {#if extras.volume}
       <label class="vol" title={t('i.music.volume')}>
-        <button class="qbtn" aria-label={t(extras.volume.muted ? 'i.quick.unmute' : 'i.quick.mute')} aria-pressed={extras.volume.muted} onclick={() => act({ do: 'volume', muted: !extras.volume!.muted })}><Icon name={extras.volume.muted ? 'mute' : 'volume'} size={14} /></button>
+        <button class="qbtn" aria-label={t(extras.volume.muted ? 'i.quick.unmute' : 'i.quick.mute')} aria-pressed={extras.volume.muted} onclick={() => act({ do: 'volume', muted: !extras.volume!.muted })}><Swap name={extras.volume.muted ? 'mute' : 'volume'} size={14} /></button>
         <input type="range" min="0" max="100" value={extras.volume.level} onchange={e => act({ do: 'volume', volume: Number((e.currentTarget as HTMLInputElement).value) })} aria-label={t('i.music.volume')} />
       </label>
     {/if}
     {#if extras.mic !== null}
-      <button class="qbtn" class:off={extras.mic} aria-pressed={extras.mic} title={t(extras.mic ? 'i.quick.micOn' : 'i.quick.micOff')} aria-label={t(extras.mic ? 'i.quick.micOn' : 'i.quick.micOff')} onclick={() => act({ do: 'mic.toggle' })}><Icon name={extras.mic ? 'micoff' : 'mic'} size={14} /></button>
+      <button class="qbtn" class:off={extras.mic} aria-pressed={extras.mic} title={t(extras.mic ? 'i.quick.micOn' : 'i.quick.micOff')} aria-label={t(extras.mic ? 'i.quick.micOn' : 'i.quick.micOff')} onclick={() => act({ do: 'mic.toggle' })}><Swap name={extras.mic ? 'micoff' : 'mic'} size={14} /></button>
     {/if}
     {#if extras.power}
-      <div class="power" role="group" aria-label={t('i.quick.power')}>
+      <div class="seg" use:pill role="group" aria-label={t('i.quick.power')}>
         {#each ['efficiency', 'balanced', 'performance'] as const as p}<button class:on={extras.power === p} aria-pressed={extras.power === p} onclick={() => act({ do: 'power', mode: p })}>{t(`i.quick.${p}`)}</button>{/each}
       </div>
     {/if}
-    <span class="load muted">{t('i.home.cpuChip')} {extras.system.cpu}% · {t('i.home.ramChip')} {extras.system.ram}%</span>
+    <span class="load muted">{t('i.home.cpuChip')} <Num text={`${extras.system.cpu}`} />% · {t('i.home.ramChip')} <Num text={`${extras.system.ram}`} />%</span>
     <button class="qbtn" title={t('i.home.settings')} aria-label={t('i.home.settings')} onclick={() => act({ do: 'settings.open' })}><Icon name="settings" size={15} /></button>
   </div>
 </div>
@@ -169,9 +172,11 @@
   .update { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 4px 12px; font-size: 0.86em; }
 
   /* the pictures */
-  .pic { position: relative; width: 108px; height: 102px; padding: 0 11px 9px; border-radius: 20px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; text-align: start; background: var(--surface2); transition: transform 0.3s cubic-bezier(.2, .8, .2, 1); }
+  .pic { position: relative; width: 108px; height: 102px; padding: 0 11px 9px; border-radius: var(--r-xl); overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; text-align: start; background: var(--sheet) var(--surface1); box-shadow: var(--lift); transition: translate var(--fast) var(--ease), scale var(--quick) var(--ease); }
+  .pic::before { content: ''; position: absolute; z-index: 2; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: var(--edge); }
+  .weather::before, .music.art::before { box-shadow: inset 0 0 0 0.5px #ffffff2e, inset 0 1px 0 #ffffff33; }
   .pic:disabled { opacity: 1; }
-  .pic:not(:disabled):hover { transform: translateY(-2px); }
+  .pic:not(:disabled):hover { translate: 0 -2px; }
   .pic b, .pic > span { position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
   .pic b { font-weight: 600; }
   .pic > span { font-size: 0.86em; color: color-mix(in srgb, var(--text) 74%, transparent); }
@@ -184,27 +189,27 @@
   .music.art::after { content: ''; position: absolute; inset: 30% 0 0; background: linear-gradient(transparent, #0f0a14eb 72%); }
   .music.art b, .music.art > span { z-index: 1; }
   .picwrap { position: relative; }
-  .playpause { position: absolute; inset-inline-end: 8px; top: 8px; width: 30px; height: 30px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--text); color: var(--background); }
+  .playpause { position: absolute; z-index: 3; box-shadow: 0 2px 8px #0006; inset-inline-end: 8px; top: 8px; width: 30px; height: 30px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--text); color: var(--background); }
   .playpause:hover:not(:disabled) { background: color-mix(in srgb, var(--text), var(--background) 14%); }
-  .agents, .agents:not(:disabled):hover { background: color-mix(in srgb, var(--running) 20%, transparent); }
-  .timer, .timer:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .agents, .agents:not(:disabled):hover { background: linear-gradient(160deg, color-mix(in srgb, var(--running) 32%, transparent), color-mix(in srgb, var(--running) 10%, transparent)); }
+  .timer, .timer:not(:disabled):hover { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 36%, transparent), color-mix(in srgb, var(--accent) 12%, transparent)); }
   .rings { position: absolute; top: 7px; inset-inline-start: 9px; width: 56px; height: 56px; transform: rotate(-90deg); fill: none; }
   .rings circle { fill: none; stroke: var(--surface3); stroke-width: 5.5; stroke-linecap: round; }
-  .agents .v { stroke: var(--running); transition: stroke-dasharray 0.6s; }
+  .agents .v { stroke: var(--running); transition: stroke-dasharray var(--slow) var(--ease); }
   .agents .two { stroke: color-mix(in srgb, var(--running) 55%, var(--text)); }
   .rings .ticks { stroke-width: 7; stroke-linecap: butt; stroke-dasharray: 0.7 1.8; }
   .rings .ticks.v { stroke: var(--accent-text); }
   .rings mask circle { stroke: #fff; stroke-width: 12; stroke-linecap: butt; }
-  .num { font-variant-numeric: tabular-nums; }
 
   /* the day */
   .day, .day:hover:not(:disabled) { display: block; width: 100%; padding: 0; border-radius: var(--r-s); background: none; text-align: start; }
-  .day:active:not(:disabled) { transform: none; }
+  .day:active:not(:disabled) { scale: none; }
   .say { display: block; margin-bottom: 9px; color: var(--muted); }
   .say b { font-weight: 600; color: var(--text); }
-  .track { position: relative; display: block; height: 10px; border-radius: 5px; background: var(--surface2); }
+  .track { position: relative; display: block; height: 10px; border-radius: 5px; background: var(--surface1); box-shadow: var(--well); }
   .track i { position: absolute; top: 0; height: 10px; border-radius: 5px; }
-  .past { inset-inline-start: 0; background: var(--surface2); }
+  .past { inset-inline-start: 0; background: linear-gradient(90deg, var(--surface1), color-mix(in srgb, var(--text) 20%, transparent)); }
+  .past:dir(rtl) { background: linear-gradient(-90deg, var(--surface1), color-mix(in srgb, var(--text) 20%, transparent)); }
   .mark { min-width: 10px; width: 10px; background: color-mix(in srgb, var(--accent) 65%, var(--text)); }
   .mark:not(.focus) { margin-inline-start: -5px; }
   .mark.task { background: var(--question); }
@@ -221,10 +226,17 @@
   .hours:dir(rtl) span:last-child:not(:first-child) { transform: translateX(100%); }
 
   .chips { display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.88em; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: var(--r-pill); background: var(--surface1); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: var(--r-pill); background: var(--sheet); box-shadow: var(--edge); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .chip:not(:disabled):hover { background: var(--sheet) var(--surface1); }
   .chip:disabled { opacity: 1; }
+  .chip :global(svg) { color: var(--muted); }
   .ctext { max-width: 124px; overflow: hidden; text-overflow: ellipsis; }
-  .chip.acc { background: none; border: 1px solid var(--stroke); color: var(--muted); }
+  /* a small gauge says it before the number does */
+  .level { --b: color-mix(in srgb, var(--text) 72%, transparent); width: 18px; height: 9px; border-radius: 3px; background: linear-gradient(90deg, var(--b) var(--l), var(--surface3) 0); }
+  .level:dir(rtl) { background: linear-gradient(-90deg, var(--b) var(--l), var(--surface3) 0); }
+  .level.charging { --b: var(--done); }
+  .num { font-variant-numeric: tabular-nums; }
+  .low .level { --b: var(--question); }
   .chip.tone-ok :global(svg) { color: var(--done); }
   .chip.tone-warn :global(svg), .chip.low { color: var(--question); }
   .chip.tone-error :global(svg) { color: var(--error); }
@@ -237,11 +249,9 @@
   .quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.86em; }
   .vol { display: inline-flex; align-items: center; gap: 6px; }
   .vol input { width: 100px; }
-  .qbtn { width: 32px; height: 32px; padding: 0; display: inline-grid; place-items: center; background: var(--surface1); color: var(--muted); }
-  .qbtn.on, .qbtn.on:hover:not(:disabled) { background: var(--text); color: var(--background); }
-  .qbtn.off { color: var(--error); }
-  .power { display: flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--surface1); }
-  .power button { padding: 4px 10px; background: none; color: var(--muted); }
-  .power button.on { background: var(--surface3); color: var(--text); }
+  .qbtn { width: 32px; height: 32px; padding: 0; display: inline-grid; place-items: center; background: var(--surface2); box-shadow: var(--edge); color: var(--muted); }
+  .qbtn:hover:not(:disabled) { background: var(--surface3); color: var(--text); }
+  .qbtn.on, .qbtn.on:hover:not(:disabled) { background: var(--text); color: var(--background); box-shadow: var(--lift); }
+  .qbtn.off, .qbtn.off:hover:not(:disabled) { color: var(--error); }
   .load { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 </style>

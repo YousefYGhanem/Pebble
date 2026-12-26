@@ -929,8 +929,8 @@
   .who { font-size: 0.78em; color: var(--muted); margin-bottom: 2px; }
   .who.tipline { color: var(--accent-text); }
   .tip, .undo { display: flex; align-items: center; gap: 12px; align-self: center; width: fit-content; margin: 0 auto 6px; padding: 5px 6px 5px 14px; border-radius: var(--r-pill); }
-  .tip { background: color-mix(in srgb, var(--accent) 22%, transparent); font-size: 0.86em; }
-  .undo { background: var(--surface2); font-size: 0.88em; }
+  .tip { box-shadow: var(--edge); background: color-mix(in srgb, var(--accent) 22%, transparent); font-size: 0.86em; }
+  .undo { background: var(--sheet) var(--surface1); box-shadow: var(--edge), var(--lift); font-size: 0.88em; }
   .tip button, .undo button { padding: 3px 12px; }
   .line { display: flex; align-items: center; gap: 10px; padding: 0 56px 0 16px; }
   .title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -948,7 +948,7 @@
   /* done: the ring draws itself, then the tick */
   .tick { width: 30px; height: 30px; flex: none; fill: none; stroke: var(--done); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
   .tick * { stroke-dasharray: 100; }
-  .tick circle { animation: draw 0.7s 0.2s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .tick circle { animation: draw 0.7s 0.2s var(--ease) backwards; }
   .tick path { animation: draw 0.35s 0.65s ease-out backwards; }
   @keyframes draw { from { stroke-dashoffset: 100; opacity: 0; } }
 
@@ -976,6 +976,7 @@
   .roll { position: absolute; inset: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .buttons button { flex: 1; min-height: 34px; }
+  .buttons button:not(:global(.likely, .yes)), .tip button, .undo button, .reminder button:not(:global(.likely)) { box-shadow: var(--edge); }
   .chip.quiet { color: var(--muted); font-weight: 400; }
   .peektime { padding: 0 20px; font-size: 1.04em; }
 </style>

@@ -14,16 +14,77 @@
   --r-s: 6px;
   --r-m: 10px;
   --r-l: 14px;
+  --r-xl: 18px;
   --r-pill: 999px;
+
+  /* one material: a hairline all round, light on the top edge, a short shadow. Cards and chosen things use all three,
+     controls the edge alone, places to type or slide in are pressed in (--well). light-dark() follows theme.ts's colorScheme */
+  --shine: light-dark(#ffffffd9, #ffffff17);
+  --shade: light-dark(#1d18301f, #00000066);
+  --edge: inset 0 0 0 0.5px var(--stroke), inset 0 1px 0 var(--shine);
+  --lift: 0 1px 2px var(--shade), 0 6px 14px -8px var(--shade);
+  --well: inset 0 1px 2px var(--shade), inset 0 0 0 0.5px var(--stroke);
+  --raise: inset 0 1px 0 #ffffff40, var(--lift);                  /* on a filled button */
+  --focus: inset 0 0 0 1px var(--accent-text), 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent);
+  --sheet: linear-gradient(light-dark(#ffffffa6, color-mix(in srgb, var(--text) 8.5%, transparent)), light-dark(#ffffff66, color-mix(in srgb, var(--text) 4.5%, transparent)));
+
+  /* one motion scale: a press or a colour, a move, something large; --ease for all of them, --spring for a knob */
+  --quick: 150ms;
+  --fast: 250ms;
+  --slow: 400ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: cubic-bezier(0.34, 1.36, 0.64, 1);
 }
+/* less motion: the same rules, at once */
+.reduced { --quick: 1ms; --fast: 1ms; --slow: 1ms; }
+@media (prefers-reduced-motion: reduce) { :root { --quick: 1ms; --fast: 1ms; --slow: 1ms; } }
+
+/* a press shows: the button gives a little under the pointer; a hover comes in faster than it leaves */
+button { transition: scale var(--quick) var(--ease), background-color 200ms, box-shadow 200ms, color 200ms; }
+button:hover { transition-duration: var(--quick), 120ms, 120ms, 120ms; }
+button:active:not(:disabled) { scale: 0.97; transition-duration: 80ms, 120ms, 120ms, 120ms; }
+.reduced button:active:not(:disabled) { scale: none; }
+@media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { scale: none; } }
+
+/* a small switch between a few choices; its highlight slides (pill.ts) */
+.seg { position: relative; display: flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--surface1); box-shadow: var(--well); }
+div.seg > button { position: relative; padding: 3px 11px; border-radius: var(--r-pill); font-size: 0.86em; background: none; color: var(--muted); }
+div.seg > button:hover:not(:disabled) { background: none; color: var(--text); }
+div.seg > button.on { color: var(--text); }
+.pill { position: absolute; left: 0; top: 0; border-radius: var(--r-pill); background: var(--sheet) var(--surface2); box-shadow: var(--edge), var(--lift); pointer-events: none; }
+.pill.moves { transition: transform var(--fast) var(--ease), width var(--fast) var(--ease); }
+
+.switch { appearance: none; margin: 0; width: 40px; height: 22px; border-radius: 11px; background: color-mix(in srgb, var(--text) 20%, transparent); box-shadow: inset 0 1px 2px var(--shade); position: relative; cursor: pointer; flex: none; transition: background-color var(--quick); }
+.switch::after { content: ''; position: absolute; top: 3px; inset-inline-start: 3px; width: 16px; height: 16px; border-radius: 8px; background: light-dark(#fff, var(--text)); box-shadow: 0 1px 3px var(--shade); transition: translate var(--fast) var(--spring), width var(--quick); }
+.switch:active:not(:disabled)::after { width: 19px; }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { translate: 18px; background: var(--on-accent); }
+.switch:checked:active:not(:disabled)::after { translate: 15px; }
+[dir='rtl'] .switch:checked::after { translate: -18px; }
+[dir='rtl'] .switch:checked:active:not(:disabled)::after { translate: -15px; }
+.switch:disabled { opacity: 0.4; cursor: default; }
+
+/* a tick box: the tick draws itself */
+input[type='checkbox']:not(.switch) { appearance: none; margin: 0; flex: none; position: relative; width: 18px; height: 18px; border-radius: var(--r-s); cursor: pointer; box-shadow: inset 0 0 0 1.2px color-mix(in srgb, var(--text) 42%, transparent); transition: background-color var(--quick), box-shadow var(--quick); }
+input[type='checkbox']:not(.switch):hover { box-shadow: inset 0 0 0 1.2px color-mix(in srgb, var(--text) 70%, transparent); }
+input[type='checkbox']:not(.switch):checked { background: var(--accent); box-shadow: inset 0 1px 0 #ffffff40; }
+input[type='checkbox']:not(.switch)::after { content: ''; position: absolute; inset: 3px; background: var(--on-accent); clip-path: inset(0 100% 0 0); transition: clip-path var(--fast) var(--ease) 40ms;
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 13l5.500 5.500L20.500 6' fill='none' stroke='black' stroke-width='3.600' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: var(--tick); }
+input[type='checkbox']:not(.switch):checked::after { clip-path: inset(0); }
+
+/* thin scrollbars that sit on the dark glass */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { background: var(--surface3); border-radius: 3px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
 
 /* Windows contrast themes: controls get the system's colours and visible edges (the island's canvas keeps the theme) */
 @media (forced-colors: active) {
   button, input, select, textarea, section, .card, .tile, .file { border: 1px solid ButtonText; }
-  button.likely, button.go, .seg button.on, .switch:checked { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  button.likely, button.go, .seg button.on, .switch:checked, input[type='checkbox']:checked { forced-color-adjust: none; background: Highlight !important; color: HighlightText !important; }
+  .switch::after { forced-color-adjust: none; background: ButtonText !important; }
+  .switch:checked::after { background: HighlightText !important; }
+  input[type='checkbox']:not(.switch)::after { background: HighlightText; }
+  .pill { display: none; }
   :focus-visible { outline: 2px solid Highlight !important; }
 }
-
-/* a press shows: the button gives a little under the pointer */
-button:active:not(:disabled) { transform: scale(0.96); transition: transform 80ms ease-out; }
-@media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { transform: none; } }

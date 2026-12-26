@@ -11,6 +11,8 @@
   import { voiceSend } from './voice'
   import Icon from './Icon.svelte'
   import Instant from './Instant.svelte'
+  import Orb from './Orb.svelte'
+  import Swap from './Swap.svelte'
   import { locale, t } from '../i18n.svelte'
   import { clock, hhmm } from './pages'
 
@@ -96,7 +98,7 @@
     {@const w = chat.word}
     <div class="log word">
       <div class="muted">{w.doc ? t('i.word.fixesFor', { doc: w.doc }) : t('i.word.reading')}</div>
-      {#if w.busy && !w.fixes.length}<div class="msg assistant thinking" aria-label={t('i.word.readingAria', { name })}><i></i><i></i><i></i></div>{/if}
+      {#if w.busy && !w.fixes.length}<div class="msg assistant thinking"><Orb />{t('i.word.readingAria', { name })}</div>{/if}
       {#if w.error}<div class="error">{w.error}</div>{/if}
       {#if w.done}<div class="done"><Icon name="check" size={13} />{t('i.word.done', { done: w.done })}</div>{/if}
       {#if !w.busy && !w.fixes.length && !w.error && !w.done}<div class="empty">{t('i.word.nothing')}</div>{/if}
@@ -152,6 +154,7 @@
           {/if}
         </div>
       {/each}
+      {#if thinking}<div class="msg assistant thinking" aria-hidden="true"><Orb />{t('i.chat.thinking', { name })}</div>{/if}
       {#if chat.error}<div class="error">{chat.error}{#if chat.signIn} <button class="ghost" onclick={() => act({ do: 'chat.signIn' })}>{t('i.chat.signIn')}</button>{/if}</div>{/if}
     </div>
     {#if thinking}<div class="stage" bind:this={stage} role="status" aria-label={t('i.chat.thinking', { name })}></div>{/if}
@@ -174,36 +177,33 @@
           if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enter() }
           else if (e.key === 'Tab' && !e.shiftKey && instant?.shown()) { e.preventDefault(); send() } // ask Pip instead
         }}></textarea>
-      {#if chat.busy}
-        <button type="button" onclick={() => act({ do: 'chat.stop' })} aria-label={t('i.common.stop')}><Icon name="stop" size={13} /></button>
-      {:else}
-        <button type="submit" class="go" disabled={!text.trim()} aria-label={t('i.chat.send')}><Icon name="send" size={13} /></button>
-      {/if}
+      <!-- one button: send, and while an answer arrives, stop -->
+      <button type={chat.busy ? 'button' : 'submit'} class="go" disabled={!chat.busy && !text.trim()} aria-label={t(chat.busy ? 'i.common.stop' : 'i.chat.send')} onclick={chat.busy ? () => act({ do: 'chat.stop' }) : undefined}><Swap name={chat.busy ? 'stop' : 'send'} size={13} /></button>
     </form>
   {/if}
 </div>
 
 <style>
   .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
-  .starters button { display: inline-flex; align-items: center; gap: 6px; font-size: 0.86em; padding: 5px 12px; border-radius: 999px; background: var(--surface1); }
+  .starters button { display: inline-flex; align-items: center; gap: 6px; font-size: 0.86em; padding: 5px 12px; border-radius: 999px; background: var(--sheet); box-shadow: var(--edge); }
   .who { font-size: 11px; }
   .log.short { height: 118px; }
   .stage { height: 62px; margin-bottom: 0; }
   .log { height: 190px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 8px; }
-  .msg { position: relative; max-width: 85%; padding: 8px 12px; border-radius: 14px; line-height: 1.45; overflow-wrap: anywhere; animation: pop 0.2s ease-out; }
-  .msg.user { align-self: flex-end; background: color-mix(in srgb, var(--accent) 34%, transparent); white-space: pre-wrap; border-end-end-radius: 5px; }
+  .msg { position: relative; max-width: 85%; padding: 8px 12px; border-radius: 16px; line-height: 1.45; overflow-wrap: anywhere; animation: pop var(--fast) var(--ease); }
+  .msg.user { align-self: flex-end; background: linear-gradient(color-mix(in srgb, var(--accent) 46%, transparent), color-mix(in srgb, var(--accent) 32%, transparent)); box-shadow: var(--edge), var(--lift); white-space: pre-wrap; border-end-end-radius: 5px; }
   .msg.assistant { align-self: flex-start; max-width: 94%; padding: 4px 30px 4px 6px; font-size: 1.14em; line-height: 1.5; }
   .msg.assistant:dir(rtl) { padding: 4px 6px 4px 30px; }
-  .msg.assistant.thinking { font-size: 1em; }
+  .msg.assistant.thinking { display: flex; align-items: center; gap: 9px; padding-block: 2px; font-size: 1em; color: var(--muted); }
   .msg.assistant :global(p) { margin: 0 0 6px; }
   .msg.assistant :global(p:last-child) { margin: 0; }
   .msg.assistant :global(pre) { overflow-x: auto; }
-  .did { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin-top: 6px; padding: 4px 12px; border-radius: 12px; font-size: 12px; background: var(--surface1); }
+  .did { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin-top: 6px; padding: 4px 12px; border-radius: 12px; font-size: 12px; background: var(--sheet); box-shadow: var(--edge); }
   .did span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .did button { flex: none; font-size: 12px; }
   .did.done { color: var(--done); }
   .did.done span { color: var(--text); }
-  .did.waiting { padding: 8px 12px; background: var(--surface2); }
+  .did.waiting { padding: 8px 12px; box-shadow: var(--edge), var(--lift); }
   .did.waiting span { white-space: normal; }
   .did.undone span, .did.declined span, .did.failed span { opacity: 0.6; }
   .chip.yes { background: var(--accent); color: var(--on-accent); padding: 5px 12px; }
@@ -211,10 +211,6 @@
   .say { position: absolute; inset-inline-end: 6px; top: 6px; width: 20px; height: 20px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: none; opacity: 0.5; }
   .say:hover, .say.on { opacity: 1; }
   .say.on { color: var(--accent); }
-  .thinking { display: flex; gap: 4px; }
-  .thinking i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: dot 1s infinite steps(5, jump-none); }
-  .thinking i:nth-child(2) { animation-delay: 0.15s; }
-  .thinking i:nth-child(3) { animation-delay: 0.3s; }
   .error { color: var(--error); font-size: 12px; }
   .picker { gap: 4px; }
   .word { gap: 6px; }
@@ -222,25 +218,26 @@
   .fix span { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
   .fix s { color: var(--error); }
   .fix b { color: var(--done); font-weight: 500; }
-  .fix input { accent-color: var(--accent); margin-top: 3px; }
+  .fix input { margin-top: 1px; }
   .done { display: flex; gap: 6px; align-items: center; color: var(--done); }
   .ask .wide { width: auto; border-radius: 12px; padding: 0 16px; margin-inline-start: auto; }
   .win { display: flex; justify-content: space-between; gap: 12px; text-align: start; background: none; border-radius: 10px; padding: 7px 10px; }
   .win b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .win:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
-  .attached { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 6px; animation: pop 0.2s ease-out; }
+  .attached { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 6px; animation: pop var(--fast) var(--ease); }
   .attached span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .chip { border-radius: 999px; padding: 3px 10px; font-size: 11px; background: color-mix(in srgb, var(--accent) 25%, transparent); white-space: nowrap; }
   .x { margin-inline-start: auto; padding: 2px 6px; }
   .ask { display: flex; gap: 6px; align-items: flex-end; margin-bottom: 8px; }
-  .ask textarea { flex: 1; resize: none; max-height: 80px; field-sizing: content; font: inherit; color: inherit; background: color-mix(in srgb, var(--text) 8%, transparent); border: 0; border-radius: 12px; padding: 8px 12px; }
-  .ask textarea:focus-visible { outline: 2px solid var(--accent); }
+  /* the message box is one piece: what you type, and its buttons inside it */
+  form.ask { gap: 2px; padding: 4px; border-radius: 21px; background: var(--sheet); box-shadow: var(--edge), var(--lift); transition: box-shadow var(--quick); }
+  form.ask:has(textarea:focus) { box-shadow: var(--focus); }
+  .ask textarea { flex: 1; min-width: 0; resize: none; max-height: 80px; field-sizing: content; font: inherit; line-height: 18px; color: inherit; background: none; border: 0; outline: 0; padding: 8px 10px; }
   .ask button { border-radius: 50%; width: 34px; height: 34px; display: grid; place-items: center; padding: 0; flex: none; }
-  .ask .tool { background: none; }
-  .ask .tool:hover { background: color-mix(in srgb, var(--text) 9%, transparent); }
-  .ask .go { background: var(--accent); color: var(--on-accent); }
+  .ask .tool { background: none; color: var(--muted); }
+  .ask .tool:hover:not(:disabled) { background: var(--surface2); color: var(--text); }
+  .ask .go, .ask .go:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); box-shadow: var(--raise); }
   .ask .go:disabled { opacity: 0.4; }
   @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
-  @keyframes dot { 0%, 100% { opacity: 0.3; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
-  @media (prefers-reduced-motion: reduce) { .msg, .thinking i, .attached { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .msg, .attached { animation: none; } }
 </style>

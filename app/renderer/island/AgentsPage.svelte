@@ -11,6 +11,7 @@
   import AskView from './AskView.svelte'
   import DiffView from './DiffView.svelte'
   import Icon from './Icon.svelte'
+  import { pill } from '../pill'
   import WeekView from './WeekView.svelte'
   import { forecast, usageNow, type Days } from '../../shared/today'
 
@@ -72,7 +73,7 @@
 
 <div class="page">
   <header>
-    <div class="tabs" role="tablist">
+    <div class="tabs" use:pill role="tablist">
       {#each sessions as x (x.id)}
         <button role="tab" aria-selected={!showHistory && !showUsage && x.id === s?.id} class="tab" class:on={!showHistory && !showUsage && x.id === s?.id} onclick={e => { e.stopPropagation(); selected = x.id; showHistory = showUsage = false }}>
           <StatusMark status={x.status} size={9} />{x.project}
@@ -166,7 +167,7 @@
         {/if}
         {#if s.replyable}
           <div class="reply">
-            <textarea rows="1" placeholder={t('i.agents.replyTo', { name: AGENT_NAMES[s.agent] })} bind:value={draft}
+            <textarea class="field" rows="1" placeholder={t('i.agents.replyTo', { name: AGENT_NAMES[s.agent] })} bind:value={draft}
               onkeydown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }}></textarea>
             <button class="likely" disabled={!draft.trim()} onclick={send}>{t('i.agents.send')}</button>
           </div>
@@ -199,8 +200,8 @@
   .limits { display: flex; flex-direction: column; gap: 13px; padding: 6px 2px 10px; max-height: 300px; overflow: auto; scrollbar-width: none; }
   .limit { display: grid; grid-template-columns: minmax(150px, 1.2fr) 2fr auto minmax(120px, auto); align-items: center; gap: 2px 12px; font-size: 0.9em; }
   .lname { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .lbar { position: relative; height: 10px; border-radius: 5px; background: var(--surface2); }
-  .lbar > i { position: absolute; inset-block: 0; inset-inline-start: 0; min-width: 10px; border-radius: 5px; transition: width 0.6s cubic-bezier(.2, .8, .2, 1); animation: fill 0.6s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .lbar { position: relative; height: 10px; border-radius: 5px; background: var(--surface1); box-shadow: var(--well); }
+  .lbar > i { position: absolute; inset-block: 0; inset-inline-start: 0; min-width: 10px; border-radius: 5px; transition: width 0.6s var(--ease); animation: fill 0.6s var(--ease) backwards; }
   .lbar .used { background: var(--c); box-shadow: 0 0 12px color-mix(in srgb, var(--c) 40%, transparent); }
   .lbar .ahead { background: color-mix(in srgb, var(--c) 26%, transparent); animation-delay: 0.18s; }
   @keyframes fill { from { width: 0; } }
@@ -212,10 +213,10 @@
   .warnmark { width: 6px; height: 6px; border-radius: 50%; }
   .page { padding: 0 18px 12px; display: flex; flex-direction: column; gap: 10px; }
   header { height: 44px; display: flex; align-items: center; gap: 12px; }
-  .tabs { flex: 1; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .tabs { position: relative; flex: 1; align-items: center; padding: 6px 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
   .pip-room { width: 52px; flex: none; } /* where Pip sits */
-  .tab { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: none; color: var(--muted); white-space: nowrap; }
-  .tab.on { background: var(--surface2); color: var(--text); }
+  .tab { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: none; color: var(--muted); white-space: nowrap; }
+  .tab.on, .tab.on:hover:not(:disabled) { background: none; color: var(--text); }
   .time { color: var(--muted); flex: none; }
 
   .body { display: grid; grid-template-columns: 250px 1fr; gap: 16px; min-height: 0; }
@@ -229,7 +230,7 @@
   .prompt { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .summary { font-size: 0.85em; color: var(--muted); }
   .steps { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
-  .steps li { display: flex; align-items: center; gap: 7px; font-size: 0.88em; color: var(--muted); min-width: 0; animation: up 0.18s ease-out both; }
+  .steps li { display: flex; align-items: center; gap: 7px; font-size: 0.88em; color: var(--muted); min-width: 0; animation: up var(--fast) var(--ease) both; }
   .steps li span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .steps li :global(svg) { flex: none; }
   .steps li.current { color: var(--text); }
@@ -238,14 +239,13 @@
   @keyframes up { from { opacity: 0; transform: translateY(4px); } }
 
   .right { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-  .card { border-radius: 12px; padding: 10px 12px; background: var(--surface1); max-height: 170px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+  .card { max-height: 170px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
   .card.muted { color: var(--muted); }
   .reply { display: flex; gap: 8px; align-items: flex-end; }
   .suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
   .suggest .q { flex-basis: 100%; font-weight: 600; font-size: 0.92em; }
   .suggest button { padding: 4px 12px; font-size: 0.9em; }
-  .reply textarea { flex: 1; font: inherit; color: var(--text); background: var(--surface1); border: 1px solid var(--stroke); border-radius: 12px; padding: 6px 10px; resize: none; max-height: 90px; field-sizing: content; }
-  .reply textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+  .reply textarea { flex: 1; resize: none; max-height: 90px; field-sizing: content; }
 
   .history { display: flex; flex-direction: column; gap: 6px; max-height: 310px; overflow: auto; scrollbar-width: none; }
   .h-item { padding: 7px 0; border-top: 1px solid var(--stroke); }
@@ -259,7 +259,7 @@
   .usage { display: inline-flex; align-items: center; gap: 6px; }
   .usage svg { transform: rotate(-90deg); }
   .track { fill: none; stroke: var(--surface3); stroke-width: 3; }
-  .arc { fill: none; stroke-width: 3; stroke-linecap: round; transition: stroke-dasharray 0.6s ease-out; }
+  .arc { fill: none; stroke-width: 3; stroke-linecap: round; transition: stroke-dasharray 0.6s var(--ease); }
   .grow { flex: 1; }
   .cup { width: 28px; height: 28px; padding: 0; display: inline-grid; place-items: center; background: none; color: var(--muted); transition: background 0.2s, color 0.2s; }
   .cup.on, .cup.on:hover:not(:disabled) { background: var(--text); color: var(--background); }

@@ -4,30 +4,21 @@ html, body { background: transparent; overflow: hidden; user-select: none; force
 body { font: var(--font-size) var(--font); color: var(--text); }
 
 button { font: inherit; border: 0; border-radius: 999px; padding: 6px 14px; cursor: pointer; color: var(--text); background: var(--surface3); }
-button.likely { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.likely { background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: var(--raise); }
 button:hover:not(:disabled) { background: color-mix(in srgb, var(--surface3), var(--text) 10%); }
 button.likely:hover:not(:disabled) { background: var(--accent); filter: brightness(1.12); }
 /* the yes to an agent's question: its own colour, so the two answers never look the same. A soft one when the tool can
    change things (you should read it first), a full one when it only reads */
-button.yes { background: color-mix(in srgb, var(--question) 24%, transparent); color: color-mix(in srgb, var(--question) 55%, var(--text)); font-weight: 600; }
+button.yes { background: color-mix(in srgb, var(--question) 24%, transparent); color: color-mix(in srgb, var(--question) 55%, var(--text)); font-weight: 600; box-shadow: var(--edge); }
 button.yes:hover:not(:disabled) { background: color-mix(in srgb, var(--question) 36%, transparent); }
-button.yes.likely, button.yes.likely:hover:not(:disabled) { background: var(--question); color: var(--background); }
+button.yes.likely, button.yes.likely:hover:not(:disabled) { background: var(--question); color: var(--background); box-shadow: var(--raise); }
 /* a word of Pip's answer as it arrives (land.ts); inline, so right-to-left text keeps its order */
-.landing { animation: landing 0.45s ease-out backwards; }
+.landing { animation: landing 0.45s var(--ease) backwards; }
 @keyframes landing { from { opacity: 0; filter: blur(4px); } }
 button:disabled { opacity: 0.45; cursor: default; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* a press shows: the button gives a little under the pointer */
-button:active:not(:disabled) { transform: scale(0.96); transition: transform 80ms ease-out; }
-@media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { transform: none; } }
 input, textarea { user-select: text; }
 .reduced *, .reduced *::before, .reduced *::after { animation: none !important; }
-
-/* thin scrollbars that sit on the dark glass */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-thumb { background: var(--surface3); border-radius: 3px; }
-::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
-::-webkit-scrollbar-button { display: none; }
 
 /* every page: the same header line and spacing (the Agents page has its own header with session tabs) */
 .page { padding: 0 18px 2px; display: flex; flex-direction: column; gap: 10px; }
@@ -40,7 +31,10 @@ input, textarea { user-select: text; }
 button.ghost { background: none; color: var(--muted); padding: 4px 8px; display: inline-flex; align-items: center; gap: 5px; }
 button.ghost:hover { color: var(--text); background: var(--surface2); }
 button.icon { width: 34px; height: 34px; padding: 0; display: inline-grid; place-items: center; }
-.card { border-radius: var(--r-l); background: var(--surface1); padding: 10px 12px; }
+.card { border-radius: var(--r-xl); background: var(--sheet); box-shadow: var(--edge), var(--lift); padding: 12px 14px; }
+/* where you type: pressed out of the same glass, lit in the accent while you do. The clear border shows in a Windows contrast theme */
+.field { font: inherit; color: var(--text); background: var(--sheet); border: 1px solid transparent; border-radius: 12px; padding: 6px 10px; box-shadow: var(--edge); transition: box-shadow var(--quick); }
+.field:focus { outline: 0; box-shadow: var(--focus); }
 input[type='range'] { accent-color: var(--text); }
 
 /* Arabic: the open island's pages run right to left (the short lines keep their shape); Pip stays in the top right

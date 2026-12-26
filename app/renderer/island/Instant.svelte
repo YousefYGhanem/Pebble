@@ -137,7 +137,7 @@
 {/if}
 
 <style>
-  .instant { margin: 0 0 6px; border-radius: var(--r-l, 14px); background: var(--surface1); border: 1px solid var(--stroke); }
+  .instant { margin: 0 0 6px; border-radius: var(--r-l, 14px); background: var(--sheet); box-shadow: var(--edge), var(--lift); }
   .answer { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: start; padding: 8px 14px; border-radius: var(--r-l, 14px); background: none; }
   .answer:hover { background: var(--surface2); }
   .line { display: flex; align-items: center; gap: 10px; min-width: 0; width: 100%; }

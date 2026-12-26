@@ -42,7 +42,7 @@
         <div class="presets">
           {#each PRESETS as p (p)}<button class:on={minutes === p} onclick={() => (minutes = p)}>{t('i.focus.min', { n: p })}</button>{/each}
         </div>
-        <label class="custom muted">{t('i.focus.or')} <input type="number" min="1" max="600" bind:value={minutes} aria-label={t('i.focus.minutes')} /> {t('i.focus.minutes')}</label>
+        <label class="custom muted">{t('i.focus.or')} <input class="field" type="number" min="1" max="600" bind:value={minutes} aria-label={t('i.focus.minutes')} /> {t('i.focus.minutes')}</label>
         <button class="likely start" disabled={!(minutes >= 1)} onclick={() => start(Math.round(minutes * 60))}>{t('i.focus.startFor', { n: minutes })}</button>
       {:else}
         <div class="title">{focus.break ? t('i.focus.onBreak') : focus.left !== undefined ? t('i.focus.paused') : t('i.focus.roundOf', { n: inCycle + 1, total: ROUNDS })}</div>
@@ -71,11 +71,12 @@
   .sounds { display: flex; align-items: center; gap: 4px; margin-top: 8px; font-size: 0.82em; }
   .sounds .muted { margin-inline-end: 4px; }
   .sounds button { padding: 2px 10px; background: none; color: var(--muted); }
-  .sounds button.on { background: var(--surface3); color: var(--text); }
+  .presets button, .row button:not(:global(.likely)) { box-shadow: var(--edge); }
+  .sounds button.on { background: var(--sheet) var(--surface1); box-shadow: var(--edge), var(--lift); color: var(--text); }
   .stones { width: 108px; height: 74px; overflow: visible; }
   .stones ellipse { fill: none; stroke: color-mix(in srgb, var(--text) 26%, transparent); stroke-width: 1.3; stroke-dasharray: 3 3; }
   .stones .next { stroke: var(--accent-text); }
-  .stones .full { fill: color-mix(in srgb, var(--accent) 60%, var(--text)); stroke: none; animation: settle 0.5s cubic-bezier(.3, 1.3, .5, 1) backwards; }
+  .stones .full { fill: color-mix(in srgb, var(--accent) 60%, var(--text)); stroke: none; animation: settle 0.5s var(--spring) backwards; }
   .stones .full.odd { fill: color-mix(in srgb, var(--accent) 36%, var(--text)); }
   @keyframes settle { from { transform: translateY(-14px); opacity: 0; } }
   .title { font: 600 1.45em/1.15 'Segoe UI Variable Display', var(--font); padding-inline-end: 50px; }
@@ -85,12 +86,12 @@
   .dial line { stroke: var(--surface3); stroke-width: 2.6; stroke-linecap: round; transition: stroke 0.4s; }
   .dial .lit { stroke: var(--accent-text); }
   .dial .head { stroke: var(--text); stroke-width: 4; }
-  .time { font: 600 3em/1 'Segoe UI Variable Display', var(--font); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .time { font-variant-numeric: tabular-nums; font: 600 3em/1 'Segoe UI Variable Display', var(--font); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
   .time.long { font-size: 2.2em; }
   .side { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
   .presets { display: flex; flex-wrap: wrap; gap: 6px; }
-  .presets .on { background: var(--accent); color: var(--on-accent); }
-  .custom input { width: 60px; font: inherit; color: var(--text); background: var(--surface1); border: 1px solid var(--stroke); border-radius: 8px; padding: 3px 6px; }
+  .presets .on { background: var(--accent); color: var(--on-accent); box-shadow: var(--raise); }
+  .custom input { width: 60px; padding: 3px 6px; }
   .row { display: flex; gap: 8px; }
   .start { min-width: 120px; }
 </style>
