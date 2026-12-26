@@ -12,7 +12,7 @@ namespace Pebble.Native;
 //    the same number)
 //  - game controllers Windows knows (Xbox and others, through Windows.Gaming.Input)
 //  - Razer wireless mice and keyboards through their receiver: the request Razer Synapse makes (a HID feature report,
-//    documented by the OpenRazer project). A device that does not answer it (a wired keyboard) is not asked again.
+//    documented by the OpenRazer project)
 static partial class Accessories
 {
     // DEVPKEY_Bluetooth_Battery (a byte, 0-100) and DEVPKEY_Device_FriendlyName, read from the device tree directly
@@ -38,8 +38,8 @@ static partial class Accessories
     [LibraryImport("hid.dll")] private static partial int HidP_GetCaps(nint data, out HIDP_CAPS caps);
     [StructLayout(LayoutKind.Sequential)] unsafe struct HIDP_CAPS { public ushort usage, usagePage, input, output, feature; public fixed ushort reserved[17]; public fixed ushort counts[10]; }
 
-    // a Razer receiver's path → the transaction id it answers to (0: it has no battery to report)
-    static readonly Dictionary<string, byte> razer = new(StringComparer.OrdinalIgnoreCase);
+    // a Razer receiver's path → the transaction id it answers to, and its last reading
+    static readonly Dictionary<string, (byte tid, string name, int level, bool charging)> razer = new(StringComparer.OrdinalIgnoreCase);
     static readonly Lock gate = new();
 
     /// <summary>[{ name, kind: mouse|keyboard|headset|controller|device, level: 1-100, charging?: bool }]</summary>
@@ -159,7 +159,8 @@ static partial class Accessories
     }
     static bool Has(string n, params string[] words) => words.Any(n.Contains);
 
-    /// <summary>Razer receivers (vendor 1532), each asked for its battery and charging; the ones without a battery are remembered.</summary>
+    /// <summary>Razer receivers (vendor 1532), each asked for its battery and charging. A sleeping mouse or a
+    /// busy receiver misses an answer now and then: its last reading stays while the receiver is plugged in.</summary>
     static List<(string name, int level, bool charging)> Razer()
     {
         var found = new List<(string, int, bool)>();
@@ -168,23 +169,21 @@ static partial class Accessories
             var p = path.ToLowerInvariant();
             // the control interface: the first (mi_00), or the only one when a device has a single interface
             if (!p.Contains("vid_1532") || (p.Contains("&mi_") && !p.Contains("&mi_00"))) continue;
-            if (razer.TryGetValue(path, out var known) && known == 0) continue;
             try
             {
                 using var h = CreateFile(path, 0, 3, 0, 3, 0, 0); // no read/write access: feature reports only, shared with Synapse
                 if (h.IsInvalid) continue;
-                byte tid = known;
-                int battery = -1;
-                foreach (var t in known != 0 ? [known] : new byte[] { 0x1F, 0x3F, 0xFF })
+                foreach (var t in razer.TryGetValue(path, out var known) ? [known.tid] : new byte[] { 0x1F, 0x3F, 0xFF })
                 {
-                    battery = Ask(h, t, 0x80);
-                    if (battery >= 0) { tid = t; break; }
+                    var battery = Ask(h, t, 0x80);
+                    if (battery < 0) continue;
+                    if (battery == 0) break; // the device is asleep or off
+                    var name = new byte[256];
+                    var title = HidD_GetProductString(h, name, name.Length) ? System.Text.Encoding.Unicode.GetString(name).TrimEnd('\0') : "Razer";
+                    razer[path] = (t, title, (int)Math.Round(battery * 100 / 255.0), Ask(h, t, 0x84) == 1);
+                    break;
                 }
-                razer[path] = battery >= 0 ? tid : (byte)0;
-                if (battery <= 0) continue; // 0: the device is asleep or off
-                var name = new byte[256];
-                var title = HidD_GetProductString(h, name, name.Length) ? System.Text.Encoding.Unicode.GetString(name).TrimEnd('\0') : "Razer";
-                found.Add((title, (int)Math.Round(battery * 100 / 255.0), Ask(h, tid, 0x84) == 1));
+                if (razer.TryGetValue(path, out var last)) found.Add((last.name, last.level, last.charging));
             }
             catch { /* the device went away */ }
         }
