@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 pub mod cli;
-mod http;
+pub mod http;
 #[cfg(test)]
 mod tests;
 
@@ -53,6 +53,8 @@ pub enum Event {
     Pid(String, u32),
     /// an agent's usage changed: before and now (alerts follow it)
     Usage(Agent, Option<Usage>, Usage),
+    /// what a session has cost so far, in US dollars (Claude Code's own estimate, at list prices)
+    Cost(Agent, String, f64),
 }
 
 /// The window that runs a session (from the window hook, or found for a pid).
@@ -81,7 +83,17 @@ struct Inner {
 enum Msg { Reply(String), Closed }
 
 /// A held request (a permission, a script's ask) or a reply wait; serial tells it from a newer one for the same id.
-struct Held { serial: u64, tx: Sender<Msg>, agent: Agent, suggestions: Option<Vec<Value>> }
+struct Held { serial: u64, tx: Sender<Msg>, agent: Agent, asked: Asked }
+/// What was asked: the tool call, and the rules "Always" would add.
+#[derive(Default)]
+struct Asked { tool: Option<String>, input: Option<Json>, suggestions: Option<Vec<Value>> }
+
+impl Asked {
+    /// The tool call that ended is this one. A question or plan comes back with your answers added to its input.
+    fn is(&self, e: &HookEvent) -> bool {
+        self.tool == e.tool_name && (matches!(self.tool.as_deref(), Some("AskUserQuestion" | "ExitPlanMode")) || self.input == e.tool_input)
+    }
+}
 struct Wait { serial: u64, tx: Sender<Msg> }
 
 /// What a connection thread waits on for a held request.
@@ -123,10 +135,10 @@ impl State {
         (tx.clone(), Pending { id: id.into(), serial: self.serial, wait, tx, rx, until: Instant::now() + Duration::from_secs(seconds - 5) })
     }
 
-    fn hold(&mut self, id: &str, agent: Agent, seconds: u64, suggestions: Option<Vec<Value>>) -> Pending {
+    fn hold(&mut self, id: &str, agent: Agent, seconds: u64, asked: Asked) -> Pending {
         self.release(id, json!({})); // an older question for this session was answered elsewhere
         let (tx, p) = self.pending(id, false, seconds);
-        self.held.insert(id.into(), Held { serial: p.serial, tx, agent, suggestions });
+        self.held.insert(id.into(), Held { serial: p.serial, tx, agent, asked });
         p
     }
 
@@ -152,7 +164,7 @@ fn find_line(file: &str, text: &str) -> u32 {
 }
 
 /// Constant-time comparison, so the token cannot be guessed a byte at a time.
-fn same(a: &[u8], b: &[u8]) -> bool { a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0 }
+pub fn same(a: &[u8], b: &[u8]) -> bool { a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0 }
 
 fn cut(s: &str, n: usize) -> String { s.chars().take(n).collect() }
 
@@ -170,7 +182,8 @@ impl Inner {
     fn serve(&self, mut stream: TcpStream) {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
         let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
-        let reply = match http::read_request(&mut stream) {
+        // the token is checked from the head: a request without it is refused before its body is read
+        let reply = match http::read_request_if(&mut stream, |r| same(r.header(TOKEN_HEADER).unwrap_or("").as_bytes(), self.token.as_bytes())) {
             Some(req) => self.route(&req),
             None => status(400),
         };
@@ -206,8 +219,8 @@ impl Inner {
         loop {
             match p.rx.recv_timeout(p.until.saturating_duration_since(Instant::now())) {
                 Ok(Msg::Reply(body)) => return Some(body),
-                Ok(Msg::Closed) => { if self.gone(&p, false) { return None; } }
-                Err(RecvTimeoutError::Timeout) => { if self.gone(&p, true) { return Some("{}".into()); } }
+                Ok(Msg::Closed) => { if self.gone(&p) { return None; } }
+                Err(RecvTimeoutError::Timeout) => { if self.gone(&p) { return Some("{}".into()); } }
                 Err(RecvTimeoutError::Disconnected) => return None,
             }
             // not ours any more: it was released, and its reply is already in the channel
@@ -215,7 +228,7 @@ impl Inner {
     }
 
     /// The client left or the wait ran out (res.on('close') and the timers in hub.ts). false: it was released already.
-    fn gone(&self, p: &Pending, timed_out: bool) -> bool {
+    fn gone(&self, p: &Pending) -> bool {
         self.with(|st, ev| {
             let id = p.id.as_str();
             if p.wait {
@@ -225,7 +238,7 @@ impl Inner {
             } else {
                 if st.held.get(id).is_none_or(|h| h.serial != p.serial) { return false; }
                 let h = st.held.remove(id).expect("checked above");
-                if h.agent == Agent::Cli && !timed_out { st.sessions.remove(id); }
+                if h.agent == Agent::Cli { st.sessions.remove(id); }
                 st.patch(id, ev, |s| s.ask = None);
             }
             true
@@ -273,17 +286,25 @@ impl Inner {
         let now = now_ms();
         self.with(|st, ev| {
             let id = e.session_id.as_str();
-            let next = apply(st.sessions.get(id), &e, agent, now, &find_line);
+            let before = st.sessions.get(id).cloned();
+            let mut next = apply(before.as_ref(), &e, agent, now, &find_line);
+            // a finished tool means the permission was answered elsewhere, if it is the tool that was asked about: helper agents
+            // and parallel tools end meanwhile. New words from you, or the end of the turn, always do.
+            if let Some(h) = st.held.get(id) {
+                if matches!(name, "UserPromptSubmit" | "Stop" | "StopFailure" | "SessionEnd") || (matches!(name, "PostToolUse" | "PostToolUseFailure") && h.asked.is(&e)) {
+                    st.release(id, json!({}));
+                } else if name != "PermissionRequest" && let (Some(n), Some(b)) = (next.as_mut(), before.filter(|b| b.ask.is_some())) {
+                    (n.status, n.detail, n.ask) = (b.status, b.detail, b.ask); // still waiting for you
+                }
+            }
             match &next { Some(s) => { st.sessions.insert(id.into(), s.clone()); } None => { st.sessions.remove(id); } }
             // you typed in the terminal, or the session ended: the island's reply box is no longer needed
             if matches!(name, "UserPromptSubmit" | "SessionEnd") { st.end_wait(id); }
-            // a finished tool means the permission was answered elsewhere (PreToolUse may run in parallel, so not that one)
-            if matches!(name, "PostToolUse" | "PostToolUseFailure" | "Stop" | "StopFailure" | "SessionEnd") { st.release(id, json!({})); }
             if let (Some(s), "Stop") = (&next, name) { ev.push(Event::Finished(s.clone())); }
             let reply = if next.is_some() && name == "PermissionRequest" && answering {
                 if let Some(s) = st.sessions.get_mut(id) { s.ask = Some(ask_of(&e)); }
                 let suggestions = e.permission_suggestions.clone().filter(|v| !v.is_empty());
-                let p = st.hold(id, agent, PERMISSION_WAIT_S, suggestions);
+                let p = st.hold(id, agent, PERMISSION_WAIT_S, Asked { tool: e.tool_name.clone(), input: e.tool_input.clone(), suggestions });
                 ev.push(Event::Question(id.into()));
                 Reply::Hold(p)
             } else {
@@ -318,6 +339,7 @@ impl Inner {
         let context = num(obj(d.get("context_window")).get("used_percentage"));
         let line = self.with(|st, ev| {
             if let Some(u) = &usage { st.note_usage(Agent::Claude, u, ev); }
+            if let (Some(id), Some(usd)) = (d.get("session_id").and_then(Value::as_str), num(obj(d.get("cost")).get("total_cost_usd"))) { ev.push(Event::Cost(Agent::Claude, id.into(), usd)); }
             match d.get("session_id").and_then(Value::as_str) {
                 Some(id) if st.sessions.contains_key(id) => {
                     let (model, provider) = (model.clone(), provider_of(model.as_deref()));
@@ -375,7 +397,7 @@ impl Inner {
                 id: id.clone(), agent: Agent::Cli, project: title, status: Status::Question, detail: question, at: now_ms(),
                 ask: Some(Ask::Question { input, questions }), ..Session::default()
             });
-            let p = st.hold(&id, Agent::Cli, CLI_ASK_WAIT_S, None);
+            let p = st.hold(&id, Agent::Cli, CLI_ASK_WAIT_S, Asked::default());
             ev.push(Event::Question(id.clone()));
             ev.push(Event::Change);
             Reply::Hold(p)
@@ -411,10 +433,10 @@ fn window_info(d: &Json) -> WindowInfo {
     }
 }
 
-fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
+pub fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
 
 /// N bytes from the system's CSPRNG.
-fn random<const N: usize>() -> [u8; N] {
+pub fn random<const N: usize>() -> [u8; N] {
     use windows::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
     let mut b = [0u8; N];
     // cannot fail with the system RNG and a valid buffer; a predictable token would be worse than stopping
@@ -462,7 +484,7 @@ impl Hub {
             let (Ask::Permission { input, .. } | Ask::Question { input, .. } | Ask::Plan { input, .. }) = ask;
             let decision = match answer {
                 Answer::Permission { choice: Choice::Deny } => json!({ "behavior": "deny", "message": "Denied from Pebble." }),
-                Answer::Permission { choice: Choice::Always } if h.suggestions.is_some() => json!({ "behavior": "allow", "updatedPermissions": h.suggestions }),
+                Answer::Permission { choice: Choice::Always } if h.asked.suggestions.is_some() => json!({ "behavior": "allow", "updatedPermissions": h.asked.suggestions }),
                 Answer::Permission { .. } => json!({ "behavior": "allow" }),
                 Answer::Question { answers } => {
                     let mut input = input;

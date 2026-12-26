@@ -61,13 +61,13 @@ pub(crate) fn natural(input: &str) -> String {
     if let Some(m) = re!(r"(?is)^translate\s+(.+)$").captures(&s) { return format!("tr {}", &m[1]) }
     // timers: "set a timer for 10 minutes (for tea)", "a 25 minute timer", "remind me in 5 min to stretch", "مؤقت 10 دقائق"
     let first = |m: &regex::Match<'_>| m.as_str().chars().next().unwrap_or('m');
-    if let Some(m) = re!(r"(?i)^(?:set |start )?(?:a |an )?timer (?:for |of )?([0-9]+(?:\.[0-9]+)?)\s*([a-z]+)?(?:\s+(?:for|called|named)\s+(.+))?$").captures(&s) {
+    if let Some(m) = re!(r"(?i)^(?:set |start )?(?:a |an )?timer (?:for |of )?([0-9]+(?:\.[0-9]+)?)\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)?(?:\s+(?:for|called|named)\s+(.+))?$").captures(&s) {
         return format!("timer {}{} {}", &m[1], m.get(2).map_or('m', |u| first(&u)), m.get(3).map_or("", |x| x.as_str())).trim().into()
     }
     if let Some(m) = re!(r"(?i)^(?:set |start )?(?:a |an )?([0-9]+(?:\.[0-9]+)?)[ -]?(second|sec|minute|min|hour|hr)s? timer(?:\s+(?:for|called|named)\s+(.+))?$").captures(&s) {
         return format!("timer {}{} {}", &m[1], first(&m.get(2).expect("group")), m.get(3).map_or("", |x| x.as_str())).trim().into()
     }
-    if let Some(m) = re!(r"(?i)^remind me in ([0-9]+(?:\.[0-9]+)?)\s*([a-z]+)(?:\s+(?:to|about)\s+(.+))?$").captures(&s) {
+    if let Some(m) = re!(r"(?i)^remind me in ([0-9]+(?:\.[0-9]+)?)\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)(?:\s+(?:to|about)\s+(.+))?$").captures(&s) {
         return format!("timer {}{} {}", &m[1], first(&m.get(2).expect("group")), m.get(3).map_or("", |x| x.as_str())).trim().into()
     }
     if let Some(m) = re!(r"^(?:مؤقت|ذكرني بعد)\s+([0-9]+(?:\.[0-9]+)?)?\s*(\S+)(?:\s+(?:لـ\s*|عن\s+)?(.+))?$").captures(&s)

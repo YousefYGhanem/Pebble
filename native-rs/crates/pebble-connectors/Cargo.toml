@@ -12,6 +12,7 @@ serde.workspace = true
 # "Find values" lists a JSON answer's values in their own order, as Electron does
 serde_json = { workspace = true, features = ["preserve_order"] }
 regex.workspace = true
+base64 = "0.23"
 # Windows' own TLS (schannel), as pebble-ai
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Cryptography"] }

@@ -96,6 +96,11 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Test scenes: pages home, music, files, phone, clipboard, notes, focus, widgets, Pip's chat | M2 | done | M7: plus Agents; the phone scene shows a QR for a made-up link (checked live) |
 | Reduced motion: all springs and particles are skipped, state changes snap | M1 | wip | built (M7 audit); not checked live yet — was: `motion.mode` system, full, reduced; Settings value only; the Windows setting is not read |
 | Motion speed 0.5×–2× | M5 | done | `motion.speed` divides the island's spring response (island.rs `step`) |
+| Lit from inside: a pool of light with its glow on the floor and edge; the colour is the state, the place is Pip's or the cover's; the theme's `light` token sets the strength (0 in High contrast) | After 0.5.5 | wip | light.rs; pictures checked in several themes; not checked in the live window yet |
+| A light runs round the edge while an agent works or Pip thinks (not with reduced motion), drawn apart from the rest | After 0.5.5 | wip | `draw_lap`, `present_lap`; measured live 22 Dec: 3.75% of one core while it runs, 0.3% at rest, 76-78 MB; drawn without Direct2D since 24 Dec (its software target counts as GPU use in Task Manager: 24-44% with a busy CPU, now 2%); smoothness not judged by eye yet |
+| Resting with the mouse on it: a peek at the time and weather, then it opens after 0.8 s (no peek with chips) | After 0.5.5 | wip | pictures checked in several themes; not checked in the live window yet |
+| Agent line with Pip in front; a bigger "done" line for 6 s with a tick that draws itself; ask card with a big Pip and Allow in the question's colour | After 0.5.5 | wip | pictures checked in several themes; not checked in the live window yet |
+| The page row: one quiet pill that slides; pages have no titles | After 0.5.5 | wip | pictures checked in several themes; not checked in the live window yet |
 
 ### Pip
 
@@ -167,8 +172,9 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Gemini, Cursor, OpenCode, Codex questions stay in their own UI; the island says they wait with Jump to terminal | M1 | wip | |
 | Background sessions (`claude agents --json`) listed, marked "background", with "Open in a terminal" | M1 | wip | built (M7 audit); not checked live yet — was: reply is copied and a notification explains; claude agents --json has no time limit yet |
 | Session model: steps (read, edit, run, search, web, task), files, diff, answer message, prompt, model, context | M1 | wip | reducer ported with its tests |
-| Terminals: lines added to Windows PowerShell, PowerShell 7 and Git Bash between `# >>> pebble >>>` markers | M1 | wip | opens in new terminals; snippet and installer built; not wired into the app yet |
-| Commands that ran at least `terminals.minSeconds` (default 10) tell you when they end; red on failure | M1 | wip | same: not wired into the app yet |
+| Terminals: lines added to Windows PowerShell, PowerShell 7 and Git Bash between `# >>> pebble >>>` markers | M1 | wip | opens in new terminals; Settings → Terminals adds and removes it; not checked live |
+| Terminals: a block written for another exe path or other settings is written again at start | after 0.5.5 | wip | `terminals::refresh` with its test; the installed copy only, so a build from the source tree leaves your profiles alone |
+| Commands that ran at least `terminals.minSeconds` (default 10) tell you when they end; red on failure | M1 | wip | built with the terminal block above; not checked live |
 | VS Code / Cursor extension link shows the exact terminal tab | M1 | done | M7: Jump to terminal opens the extension's link when the agent runs in VS Code, Insiders or Cursor with the extension installed; the extension finds Pebble Native too (its token, port and header) for long-command notices; not checked in VS Code |
 | Jump to terminal brings the agent's window forward | M1 | done | |
 | Windows notification when an agent needs you (only when the island is out of sight, or after 20 s unanswered) | M1 | wip | `notify.asks` |
@@ -181,7 +187,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| One tab per session with a status mark; empty state "No agent sessions yet" | M1 | done | tabs that do not fit are dropped (no scrolling) |
+| One tab per session with a status mark; empty state "No agent sessions yet" | M1 | wip | tabs that do not fit are dropped (no scrolling or overflow yet) |
 | Session left side: status, live timer, prompt, steps summary ("read 3, edited 2..."), last 6 steps | M1 | wip | current step pulses |
 | Session right side: the code diff (red out, green in) while running | M1 | wip | |
 | Session right side: the agent's answer once done, else the detail or "Waiting for the next step..." | M1 | wip | |
@@ -190,14 +196,18 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Footer: usage ring with "session N% · week N%", or tokens for Codex and DeepSeek Harness | M1 | wip | |
 | Footer: context %, agent name, background, provider, model | M1 | wip | |
 | Footer: Jump to terminal and Hide from island | M1 | done | |
+| Keep the PC awake while an agent works: the cup in the footer, a switch in Settings → Notifications (off by default) | after 0.8 | wip | plugged in only; the screen may turn off; the Windows call is tested, a night with an agent is not |
 | "Done" and "stopped" count as seen once you look at them | M1 | wip | |
-| History tab: last 40 finished turns (project, agent, duration, files, age, prompt, first result line) | M1 | done | `history.json`; Settings → Advanced → Clear history; stored 40; shows the newest 6 only |
+| History tab: last 40 finished turns (project, agent, duration, files, age, prompt, first result line) | M1 | wip | `history.json`; Settings → Advanced → Clear history; stored 40; shows the newest 6 only (no scrolling yet) |
+| Your week on History: a bar a day, tasks, time or cost, the day you point at in large digits, each agent's part | after 0.8 | wip | `past` and `costs` in `today.json`; cost from Claude Code's status line; pictures checked |
 | Usage tab: every limit of every CLI (5-hour session, week, other weekly, spend limit, tokens) with a bar and the reset time | M1 | wip | a dot on the tab from 75% |
 | Usage tab: "sign-in expired" note when Claude's token cannot be renewed | M1 | wip | |
 | Claude plan usage: asks Anthropic every 5 minutes with Claude Code's sign-in (`~/.claude/.credentials.json`) | M1 | wip | `agents.claude.planUsage`, off by default |
 | Claude plan usage renews an expired sign-in and writes the new tokens back to the same file | M1 | n/a | tokens go only to Anthropic; Native on purpose does not renew an expired sign-in (usage.rs) |
 | Codex usage from its session files; DeepSeek Harness tokens from its logs | M1 | wip | |
 | Usage alerts at 75%, 90% and when reached: notification, peek and a worried Pip | M1 | wip | `features.usageAlerts`; session, week, spend |
+| Usage forecast: a faint part of the bar and "At this pace, full at 15:20"; the alerts say it too; a limit whose reset has passed shows 0% | after 0.8 | wip | `today::forecast`, `usage_now`; pictures checked, a real limit not yet |
+| A limit at 90% or more starts over: notification, peek, happy Pip | after 0.8 | wip | looked at each second (`reset_look`); not checked live yet |
 | Permission card: "{project} wants to use {tool}" with the summary of the change | M1 | done | |
 | Permission buttons: Allow, Always allow (when offered), Deny | M1 | wip | risky tools are not highlighted as the likely choice |
 | Question card: pick options (single or multi-select) or type your own answer; Send answer | M1 | wip | answers go in `updatedInput.answers` |
@@ -234,6 +244,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Quick control: microphone mute for every app | M2 | wip | |
 | Quick control: power mode Efficiency, Balanced, Performance | M2 | wip | |
 | Quick control: CPU and memory readings | M2 | done | |
+| New Home: big clock, picture tiles, the day as one line, connectors and batteries as chips | After 0.5.5 | wip | today.rs (tests), pages.rs; pictures checked in several themes; not checked in the live window yet |
 
 ---
 
@@ -255,6 +266,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Island moves an agent to the split pill while music shows | M2 | done | M7: music keeps the line, the agent goes to the split pill |
 | Music pauses at prayer time when set | M2 | wip | `prayer.pauseMusic` |
 | Empty state "Nothing is playing. Start music in any app" | M2 | done | |
+| Large cover that leans to the mouse and colours the page; large lyrics; the sung words light up on the line | After 0.5.5 | wip | pictures checked in several themes; not checked in the live window yet |
 
 ---
 
@@ -330,6 +342,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Named timers from Pip's page: "timer 10m pasta" counts down on the island | M2 | wip | built (M7 audit); not checked live yet |
 | Timer end: peek "Time's up", chime and Windows notification | M2 | wip | |
 | "timers" lists running timers with Stop | M2 | wip | built (M7 audit); not checked live yet |
+| 60 marks that go out, a stone per finished round | After 0.5.5 | wip | pictures checked in several themes; not checked in the live window yet |
 
 ---
 
@@ -381,7 +394,12 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Look: suggestion chip per app (page, code, error, text, sheet, any) | M3 | done | checked live: Notepad → "Make this text clearer" |
 | Look: screenshots in `chat` folder, deleted with Clear | M3 | done | checked live: Clear deleted the screenshot |
 | Look: failure notification "Pip could not look" | M3 | wip | |
-| Voice: Ctrl+Alt+Space or the mic starts Windows voice typing in the box | M3 | wip | `voiceShortcut` |
+| Voice: Ctrl+Alt+Space or the mic starts Windows voice typing in the box | M3 | wip | `voiceShortcut`; the mic takes the keyboard to the box first (checked live with another app in front) |
+| Voice: what you said is sent after 2 s without new words; typing or editing by hand turns that off | after 0.5.5 | wip | `chat.voiceSend`, `voice.rs` with its tests; checked live with typed-in words; not tried with a real voice |
+| Pip can do things: timers, tasks (with a time, daily), notes, music, volume, focus, and what is in Pebble now | after 0.5.5 | wip | `chat.actions`; Claude Code and the Anthropic API; `actions.rs`, `day/pip.rs` with their tests; live: Claude Code against a pretend Pebble (`live_claude_code_acts`, run by hand); the API path only in tests |
+| Pip asks first: finish a task, stop a timer, stop focus (2 minutes, silence is no; Stop and a CLI that gave up take the card away) | after 0.5.5 | wip | the island stays open while a card waits |
+| What Pip did under his answer, with Undo; the AI hears what became of it with your next message | after 0.5.5 | wip | |
+| Claude Code gets the tools from a server made for each message (own port and key, at most 24 calls, gone with the answer) | after 0.5.5 | done | `tool_server.rs` |
 | Read aloud: speaker on each answer; stop reading | M3 | wip | checked live with a Windows voice; stop not yet |
 | Read answers aloud automatically | M3 | wip | `chat.readAloud` |
 | Voices: Windows voices, each answer read in its own language | M3 | wip | Windows voice checked live (English) |
@@ -393,7 +411,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Instant: unit conversion (length, mass, volume, data, time, speed, temperature) | M3 | wip | "how many miles is 5 km" |
 | Instant: currency conversion with today's rates (Frankfurter), money words and signs | M3 | wip | rates fetched live from Frankfurter (`live_rates`, run by hand) |
 | Instant: time in another city ("what time is it in Tokyo", "9am tokyo in hebron") | M3 | wip | Windows time zones; about 115 cities and zones (Tokyo checked against Windows) |
-| Instant: translate ("translate good morning to French") via the chat provider | M3 | wip | `quick.translateTo`, `auto` for Arabic and English into each other |
+| Instant: translate ("translate good morning to French") via the chat provider | M3 | wip | `quick.translateTo`, `auto` for Arabic and English into each other; a refused one is asked again only by Enter |
 | Instant: timers from words ("set a timer for 10 minutes for tea", "remind me in 5 min", `timer 10m pasta`) | M3 | wip | 1 s to 7 days |
 | Instant: `timers` lists and stops timers | M3 | wip | |
 | Instant: colours (`#53e4ff`, `rgb(...)`, `hsl(...)`) shown in the other two forms | M3 | wip | |
@@ -408,6 +426,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Anything else goes to Pip as a message | M3 | wip | |
 | Instant: Arabic phrases (for example the Arabic words for timer, explain, summarize, ask, colour) | Later | todo | with Arabic |
 | Fix in Word | M6 | wip | built; not checked live yet (see "Fix in Word") |
+| Pip comes to the middle while he thinks (instead of dots); his words land one by one | After 0.5.5 | wip | pictures checked in several themes; not checked in the live window yet |
 
 ---
 
@@ -434,7 +453,9 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | GitHub: unread notifications; chip "N reviews · M unread" | M4 | wip | |
 | GitHub: open PRs' CI as a live activity (checks done of all, a look every 30 s), then passed or failed | M4 | wip | notifications "CI passed", "CI failed" |
 | GitHub: card on Home | M4 | wip | |
-| Weather: Open-Meteo, city (or your prayer city when blank), celsius or fahrenheit | M4 | done | Amman checked live |
+| GitHub: approve, merge (only the commit you saw) and run failed checks again from the card, with a second press | after 0.8 | wip | tested against made-up answers; not on the real site yet |
+| Local servers: stop one from its card; never a program others share (Docker, WSL, Windows) | after 0.8 | wip | `pebble_win::ports`; a test stops a real server it started |
+| Weather: Open-Meteo, city (or your prayer city when blank), celsius or fahrenheit | M4 | done | Amman checked live; a click opens MSN Weather at that city, in that unit |
 | Weather: chip with icon and temperature, card, "Rain in the next hour" | M4 | done | notification "Rain is coming" once; chip and card live; the rain notification not seen live |
 | Calendar: secret iCal link (encrypted); next event card and chip | M4 | wip | |
 | Calendar: reminder N minutes before | M4 | wip | `remindMinutes` |
@@ -452,6 +473,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | "Add your own connector (plugins folder)..." button | Later | n/a | same decision |
 | Permission prompt when a added connector's permissions change | Later | n/a | same decision |
 | Connector process sandbox and shared process for built-ins | Later | n/a | built-ins run in Native's own tokio runtime |
+| `events: [{ title, at }]` on a card (up to 12), shown on Home's day line; the calendar sends them | After 0.5.5 | wip | tests; not checked with a real calendar yet |
 
 ---
 
@@ -567,6 +589,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Connectors tab: list with On or Off, fields, Find values, Copy webhook address, Edit connectors.json | M5 | done | connectors themselves M4; shots checked; live check pending |
 | Advanced: Test mode scene picker and "Off (real sessions)" | M5 | done | M7 |
 | Advanced: port for agents (47911) with restart note | M5 | done | `server.port` 1024–65535; shots checked; live check pending |
+| Advanced: Remove Pebble from all agents and shells (a second click confirms) | after 0.5.5 | wip | built; the button not pressed on this PC (it would take the hooks out) |
 | Advanced: Edit settings.json, Open log, Clear history, Restart, Quit | M5 | done | shots checked; live check pending |
 | Advanced: Report a problem (kind, description, diagnostics and recent log with the user folder hidden, GitHub problem form; tray item opens it) | M6 | wip | built; not checked live yet (added after 0.5.3; see ROADMAP "Changes to Pebble after 0.5.3") |
 | Crashes: a crashed window reloads by itself; crashes and a run that didn't end through Quit go in the log | M6 | wip | built; not checked live yet (added after 0.5.3) |
@@ -601,7 +624,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Phone button on the Files page starts the drop; it runs only while the page is open, at most an hour | M6 | wip | built; not checked live yet (port 47912) |
+| Phone button on the Files page starts the drop; it runs until Stop, another page or an hour (closing the island keeps it) | M6 | wip | built; not checked live yet (port 47912) |
 | QR code for the phone's camera; random key in the code | M6 | wip | built; not checked live yet (same Wi-Fi) |
 | Phone can save what is on the shelf | M6 | wip | built; not checked live yet |
 | "Send to PC": photos and files land in Downloads and on the shelf | M6 | wip | built; not checked live yet |
@@ -713,9 +736,9 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
 | Program under 15 MB (Piper voices are an optional download) | M7 | done | 6.8 MB; CI "Size budget" step checks it |
-| Memory under 80 MB at rest with the island, hub and connectors running | M7 | done | measured 6 Dec: 74 MB private, 56 MB working set (Electron 0.5.3: 239 / 557 MB, 8 processes) |
+| Memory under 80 MB at rest with the island, hub and connectors running | M7 | done | measured 23 Dec: 77 MB private in a new profile; one real copy (before that day's changes) held 96-111 MB with music and connectors: look again after a day of use; 6 Dec: 74 MB private, 56 MB working set (Electron 0.5.3: 239 / 557 MB, 8 processes) |
 | Memory under 150 MB with Settings open | M7 | done | measured 6 Dec: 85 MB private |
-| CPU at rest: none (frames only when something moves) | M7 | wip | frames only when something moves; at 60 fps: 1.15% of one core at rest (blinks at 30 fps), 0.47% tucked; tucked 0.36% = 7 threads each charged one 15.6 ms scheduler tick per 30 s (the floor Windows' accounting resolves). Electron 0.5.3: 1.5% |
+| CPU at rest: none (frames only when something moves) | M7 | wip | frames only when something moves; Pip's dance and the sound wave go on top of the kept rest at 30 fps (`draw_moving`, `present_apart`), only the rows in use are drawn (`reach`), texts stay laid out (`Gfx::text`). By CPU cycles, 23 Dec: rest 1.2%, tucked 0.4%, agent working 4.0% (was 8.2%), music 3.7% (was 19.5%), Home with music 8.8% (was 51%), Music page with lyrics 20%. Before: at 60 fps: 1.15% of one core at rest (blinks at 30 fps), 0.47% tucked; tucked 0.36% = 7 threads each charged one 15.6 ms scheduler tick per 30 s (the floor Windows' accounting resolves). Electron 0.5.3: 1.5% |
 | First frame under 150 ms | M7 | done | CI "Startup budget" step: best 48-60 ms; ~270 ms on this PC (RivaTuner hooks D2D). Electron 0.5.3: first window ~1.3 s here |
 | Frame rate capped at 60 | M1 | wip | 16 ms timer |
 | Island uses the software Direct2D target | M0 | wip | built (M7 audit); not checked live yet — was: avoids the 200 ms device start |

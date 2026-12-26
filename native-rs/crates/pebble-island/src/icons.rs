@@ -16,6 +16,8 @@ pub const PATHS: &[(&str, &str)] = &[
     ("history", "M3 12a9 9 0 1 0 3-6.7 M3 4v4h4 M12 7v5l3 2"),
     ("check", "M5 12l5 5 9-10"),
     ("close", "M6 6l12 12 M18 6L6 18"),
+    ("merge", "M7 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M7 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M17 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M7 8v8 M7 8c0 3 3 4 7.5 4"),
+    ("cup", "M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z M16 10h1.5a2.5 2.5 0 0 1 0 5H16 M8.5 3v2.5 M12.5 3v2.5"),
     ("home", "M4 11l8-7 8 7 M6 9.5V20h12V9.5"),
     ("agents", "M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4z M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"),
     ("music", "M9 18V5l11-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"),
@@ -55,6 +57,9 @@ pub const PATHS: &[(&str, &str)] = &[
     ("volume", "M4 9h4l5-4v14l-5-4H4z M16 9a4 4 0 0 1 0 6 M19 6a8 8 0 0 1 0 12"),
     ("folder", "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 10h18"),
     ("snip", "M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M8.1 7.9L20 20 M8.1 16.1L20 4"),
+    ("island", "M3 4h18v13H3z M9 8h6 M9 21h6"),
+    ("pip", "M8 7h8a5 5 0 0 1 5 5v1a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5v-1a5 5 0 0 1 5-5z M9 12v1 M15 12v1 M12 7V4"),
+    ("plug", "M9 3v5 M15 3v5 M6 8h12v3a6 6 0 0 1-12 0z M12 17v4"),
     ("grid", "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z"),
 ];
 
@@ -70,7 +75,7 @@ pub fn draw(c: &mut Canvas, name: &str, x: f32, y: f32, size: f32, color: Color)
 mod tests {
     #[test]
     fn every_page_and_step_has_an_icon() {
-        for n in ["read", "edit", "run", "search", "web", "task", "other", "jump", "history", "agents", "home", "focus", "check", "close"] {
+        for n in ["read", "edit", "run", "search", "web", "task", "other", "jump", "history", "agents", "home", "focus", "check", "close", "merge", "cup"] {
             assert!(super::PATHS.iter().any(|(k, _)| *k == n), "{n}");
         }
     }

@@ -7,7 +7,7 @@ mod api;
 mod connectors;
 mod pick;
 
-pub use api::{Fetch, Resp, Windows, http, interval};
+pub use api::{Change, Fetch, Resp, StopPort, Windows, http, interval};
 pub use pick::{Found, find_values, read_value};
 
 use api::{Connector, Cx, Out};
@@ -36,6 +36,25 @@ pub enum Tone { #[default] Plain, Ok, Warn, Info, Error }
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Item { pub text: String, pub link: Option<String> }
 
+/// What you can do with a card's row. sure: a second press confirms it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Button { pub id: String, pub label: String, pub sure: bool }
+
+/// One thing on a card (a pull request, a server), with what you can do about it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Row {
+    pub id: String,
+    pub text: String,
+    pub sub: String,
+    pub tone: Tone,
+    pub link: Option<String>,
+    pub buttons: Vec<Button>,
+    /// the button being carried out (the host says so)
+    pub busy: Option<String>,
+    /// why the last one did not work
+    pub note: Option<String>,
+}
+
 /// What a connector shows. chip: beside Pip; activity: the island while it is live; card: Home and the Widgets page.
 /// `connector/id` is stable (e.g. `github/count`), as in Electron, so a chip setting `widget:github/count` keeps working.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -57,7 +76,10 @@ pub struct Widget {
     /// since when: the island counts the time next to an activity (a call, a meeting)
     pub started_ms: Option<i64>,
     pub ends_ms: Option<i64>,
+    pub rows: Vec<Row>,
     pub items: Vec<Item>,
+    /// what happens at a time (title, ms): Home's day line shows it
+    pub events: Vec<(String, i64)>,
     pub updated_ms: i64,
 }
 
@@ -104,7 +126,7 @@ pub struct View {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Context { pub city: Option<String>, pub lat_lon: Option<(f64, f64)>, pub locale: Option<String> }
 
-enum Msg { Stop, Refresh, Pause(bool), Webhook(Value) }
+enum Msg { Stop, Refresh, Pause(bool), Webhook(Value), Act { widget: String, row: String, button: String } }
 
 struct Worker { generation: u64, tx: Sender<Msg> }
 
@@ -119,6 +141,8 @@ struct State {
     workers: HashMap<String, Worker>,
     generation: u64,
     notices: Vec<Notice>,
+    /// a row's button being carried out: ("connector/widget", row) → the button. A new card keeps showing it.
+    acting: HashMap<(String, String), String>,
     paused: bool,
     context: Context,
 }
@@ -127,11 +151,15 @@ struct Shared {
     dir: PathBuf,
     defs: Vec<Def>,
     on_change: Arc<dyn Fn() + Send + Sync>,
-    fetch: Fetch,
+    net: Net,
     windows: Windows,
     port: u16,
     st: Mutex<State>,
 }
+
+/// How connectors reach out: read, change, and end a server on this PC. Tests pass fakes.
+#[derive(Clone)]
+struct Net { fetch: Fetch, send: Change, stop_port: StopPort }
 
 /// The connector host. Send + Sync; share it in an Arc.
 pub struct Host { sh: Arc<Shared> }
@@ -142,14 +170,14 @@ impl Host {
     /// Loads connectors.json (moving secrets typed into it into encrypted storage), starts the enabled connectors on
     /// their own threads, and listens for the webhook inbox on 127.0.0.1:47921 (another free port when that is taken).
     pub fn new(data_dir: PathBuf, on_change: Arc<dyn Fn() + Send + Sync>) -> Host {
-        Host::build(data_dir, on_change, Arc::new(api::http), Arc::new(api::real_windows), WEBHOOK_PORT)
+        Host::build(data_dir, on_change, Net { fetch: Arc::new(api::http), send: Arc::new(api::send), stop_port: Arc::new(pebble_win::ports::stop_port) }, Arc::new(api::real_windows), WEBHOOK_PORT)
     }
 
-    fn build(dir: PathBuf, on_change: Arc<dyn Fn() + Send + Sync>, fetch: Fetch, windows: Windows, port: u16) -> Host {
+    fn build(dir: PathBuf, on_change: Arc<dyn Fn() + Send + Sync>, net: Net, windows: Windows, port: u16) -> Host {
         let _ = std::fs::create_dir_all(dir.join("connector-data"));
         let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port))).or_else(|_| TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0))));
         let bound = listener.as_ref().ok().and_then(|l| l.local_addr().ok()).map_or(0, |a| a.port());
-        let sh = Arc::new(Shared { dir, defs: connectors::all(), on_change, fetch, windows, port: bound, st: Mutex::new(State::default()) });
+        let sh = Arc::new(Shared { dir, defs: connectors::all(), on_change, net, windows, port: bound, st: Mutex::new(State::default()) });
         match listener {
             Ok(l) => { let weak = Arc::downgrade(&sh); std::thread::Builder::new().name("connectors-webhook".into()).spawn(move || listen(weak, l)).ok(); }
             Err(e) => pebble_core::warn!("connectors", "the webhook inbox could not listen: {e}"),
@@ -240,6 +268,21 @@ impl Host {
     /// Runs it now.
     pub fn refresh(&self, id: &str) {
         if let Some(w) = lock(&self.sh).workers.get(id) { let _ = w.tx.send(Msg::Refresh); }
+    }
+
+    /// A row's button, pressed on the island: only one the card shows now, and one at a time for a row.
+    pub fn act(&self, connector: &str, widget: &str, row: &str, button: &str) {
+        {
+            let mut st = lock(&self.sh);
+            let key = (format!("{connector}/{widget}"), row.to_string());
+            let shown = st.widgets.get(&key.0).and_then(|w| w.rows.iter().find(|r| r.id == row)).is_some_and(|r| r.buttons.iter().any(|b| b.id == button));
+            if !shown || st.acting.contains_key(&key) { return }
+            let msg = Msg::Act { widget: widget.into(), row: row.into(), button: button.into() };
+            if !st.workers.get(connector).is_some_and(|w| w.tx.send(msg).is_ok()) { return }
+            mark(&mut st, &key, Some(button.into()), None);
+            st.acting.insert(key, button.into());
+        }
+        (self.sh.on_change)();
     }
 
     /// Your prayer city and place: a blank weather city uses them. Weather restarts when they change.
@@ -409,7 +452,7 @@ fn cx_for(sh: &Shared, st: &State, d: &Def) -> Cx {
     }
     Cx {
         id: d.id, name: d.name, settings, secrets: st.secrets.get(d.id).cloned().unwrap_or_default(), store: Map::new(), store_dirty: false,
-        context: st.context.clone(), now: pebble_core::time::now_ms(), fetch: sh.fetch.clone(), windows: sh.windows.clone(), out: vec![], wake: None,
+        context: st.context.clone(), now: pebble_core::time::now_ms(), net: sh.net.clone(), windows: sh.windows.clone(), out: vec![], wake: None,
     }
 }
 
@@ -420,6 +463,24 @@ fn stop(st: &mut State, id: &str) {
     st.ready.remove(id);
     st.problems.remove(id);
     st.widgets.retain(|_, w| w.connector != id);
+    let mine = format!("{id}/");
+    st.acting.retain(|(w, _), _| !w.starts_with(&mine));
+}
+
+fn mark(st: &mut State, key: &(String, String), busy: Option<String>, note: Option<String>) {
+    if let Some(r) = st.widgets.get_mut(&key.0).and_then(|w| w.rows.iter_mut().find(|r| r.id == key.1)) { (r.busy, r.note) = (busy, note); }
+}
+
+/// A row's button has done its work, or did not manage (then the row says why). False when this worker was stopped meanwhile.
+fn acted(sh: &Shared, id: &str, generation: u64, key: &(String, String), error: Option<String>) -> bool {
+    {
+        let mut st = lock(sh);
+        if st.workers.get(id).map(|w| w.generation) != Some(generation) { return false }
+        st.acting.remove(key);
+        mark(&mut st, key, None, error.map(|e| api::cut(&e, 200)));
+    }
+    (sh.on_change)();
+    true
 }
 
 fn start(sh: &Arc<Shared>, st: &mut State, id: &str) {
@@ -464,6 +525,7 @@ fn work(sh: Arc<Shared>, id: &'static str, generation: u64, mut conn: Box<dyn Co
                 Err(RecvTimeoutError::Disconnected) => None,
             },
         };
+        let mut done = None; // the row whose button just did its work
         let run = match msg {
             None | Some(Msg::Stop) => return,
             Some(Msg::Pause(p)) => { let woke = paused && !p; paused = p; woke }
@@ -474,12 +536,27 @@ fn work(sh: Arc<Shared>, id: &'static str, generation: u64, mut conn: Box<dyn Co
                 if !apply(&sh, id, generation, &mut cx, None) { return }
                 false
             }
+            Some(Msg::Act { widget, row, button }) => {
+                prepare(&sh, &mut cx);
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| conn.act(&mut cx, &row, &button))).unwrap_or_else(|_| Err("crashed (see the log)".into()));
+                let key = (format!("{id}/{widget}"), row);
+                match r {
+                    // look again first: the row shows its button working until the card is right
+                    Ok(()) => { done = Some(key); true }
+                    Err(e) => {
+                        pebble_core::warn!("connectors", "{id}: {button}: {e}");
+                        if !acted(&sh, id, generation, &key, Some(e)) { return }
+                        false
+                    }
+                }
+            }
         };
         if !run { continue }
         prepare(&sh, &mut cx);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| conn.run(&mut cx))).unwrap_or_else(|_| Err("crashed (see the log)".into()));
         let wake_ms = cx.wake.take();
         if !apply(&sh, id, generation, &mut cx, Some(result)) { return }
+        if let Some(key) = done && !acted(&sh, id, generation, &key, None) { return }
         due = every.map(|e| Instant::now() + e);
         wake = wake_ms.map(|ms| Instant::now() + Duration::from_millis(ms as u64));
     }
@@ -498,7 +575,11 @@ fn apply(sh: &Shared, id: &str, generation: u64, cx: &mut Cx, result: Option<Res
         if st.workers.get(id).map(|w| w.generation) != Some(generation) { return false }
         for o in cx.out.drain(..) {
             match o {
-                Out::Show(w) => { st.widgets.insert(format!("{id}/{}", w.id), w); }
+                Out::Show(mut w) => {
+                    let key = format!("{id}/{}", w.id);
+                    for r in &mut w.rows { r.busy = st.acting.get(&(key.clone(), r.id.clone())).cloned(); }
+                    st.widgets.insert(key, w);
+                }
                 Out::Remove(wid) => { st.widgets.remove(&format!("{id}/{wid}")); }
                 Out::Notify(n) => st.notices.push(n),
             }
@@ -587,7 +668,7 @@ mod tests {
     fn host(dir: &Path, fetch: Fetch) -> (Host, Arc<AtomicUsize>) {
         let changes = Arc::new(AtomicUsize::new(0));
         let c = changes.clone();
-        (Host::build(dir.into(), Arc::new(move || { c.fetch_add(1, Ordering::Relaxed); }), fetch, Arc::new(Vec::new), 0), changes)
+        (Host::build(dir.into(), Arc::new(move || { c.fetch_add(1, Ordering::Relaxed); }), api::test::net(fetch), Arc::new(Vec::new), 0), changes)
     }
 
     fn wait(what: impl Fn() -> bool) -> bool {
@@ -675,7 +756,6 @@ mod tests {
         assert!(wait(|| h.widgets().iter().any(|w| w.connector == "localhost" && w.id == "chip")));
         assert_eq!(status(&h, "localhost").0, Status::On);
         assert!(changes.load(Ordering::Relaxed) > 0);
-        assert!(std::fs::read_to_string(store_file(dir.path(), "localhost")).unwrap().contains("3000"));
 
         h.set_field("deepseek", "apiKey", json!("sk-1")).unwrap();
         h.set_enabled("deepseek", true);
@@ -683,6 +763,36 @@ mod tests {
         h.set_enabled("localhost", false);
         assert!(h.widgets().iter().all(|w| w.connector != "localhost"), "its widgets go with it");
         assert_eq!(status(&h, "localhost").0, Status::Off);
+    }
+
+    #[test]
+    fn a_rows_button_works_once_then_the_card_is_right_or_says_why_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let (go, wait_for) = mpsc::channel::<Result<(), String>>();
+        let (u, wait_for) = (up.clone(), Mutex::new(wait_for));
+        let answers = up.clone();
+        let mut net = api::test::net(Arc::new(move |_, _| if answers.load(Ordering::Relaxed) { Ok(Resp { status: 200, text: String::new() }) } else { Err("refused".into()) }));
+        net.stop_port = Arc::new(move |_| { let r = wait_for.lock().unwrap().recv().unwrap(); if r.is_ok() { u.store(false, Ordering::Relaxed); } r });
+        let h = Host::build(dir.path().into(), Arc::new(|| {}), net, Arc::new(Vec::new), 0);
+        h.set_field("localhost", "ports", json!(["3000"])).unwrap();
+        h.set_enabled("localhost", true);
+        let row = || h.widgets().into_iter().find(|w| w.id == "card").and_then(|w| w.rows.first().cloned());
+        assert!(wait(|| row().is_some()));
+        h.act("localhost", "card", "3000", "format-disk"); // a button the card does not show
+        assert_eq!(row().unwrap().busy, None);
+        h.act("localhost", "card", "3000", "stop");
+        h.act("localhost", "card", "3000", "stop"); // a second press changes nothing
+        assert_eq!(row().unwrap().busy.as_deref(), Some("stop"));
+        go.send(Err("node runs this one: stop it there".into())).unwrap();
+        assert!(wait(|| row().unwrap().note.is_some()));
+        assert_eq!((row().unwrap().busy, row().unwrap().note.as_deref()), (None, Some("node runs this one: stop it there")));
+        h.act("localhost", "card", "3000", "stop");
+        assert_eq!(row().unwrap().note, None);
+        go.send(Ok(())).unwrap();
+        assert!(wait(|| row().is_none()), "it stopped: gone from the card");
+        assert!(wait(|| lock(&h.sh).acting.is_empty()));
+        assert!(h.take_notices().is_empty(), "you stopped it yourself: no news");
     }
 
     #[test]

@@ -6,6 +6,7 @@ use crate::icons;
 use crate::ui::{Action, Ui};
 use pebble_core::t;
 use pebble_ui::a11y::Role;
+use pebble_ui::gfx::Canvas;
 use pebble_ui::layout::Frame;
 use pebble_ui::Color;
 use windows::core::Result;
@@ -15,6 +16,109 @@ pub enum Kind { #[default] Card, Chip, Activity }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tone { #[default] Info, Ok, Warn, Error }
+
+/// What you can do with a card's row; sure: a second press confirms it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Button { pub id: String, pub label: String, pub sure: bool }
+
+/// One thing on a card (a pull request, a server).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Row {
+    pub id: String,
+    pub text: String,
+    pub sub: String,
+    pub tone: Tone,
+    /// a click opens it in the browser
+    pub link: bool,
+    pub buttons: Vec<Button>,
+    /// the button being carried out
+    pub busy: Option<String>,
+    /// why the last one did not work
+    pub note: Option<String>,
+}
+
+/// What the cards' motion needs: seconds since the page came, the island's clock, and the button that asks "Sure?".
+pub struct Motion<'a> { pub age: f32, pub t: f32, pub reduced: bool, pub sure: Option<&'a (Do, f32)>, pub left: &'a Left,
+    /// where the turning rings go, and from where to where down the page they show (it scrolls)
+    pub spins: &'a std::cell::RefCell<Vec<Spin>>, pub seen: (f32, f32) }
+
+/// A ring that turns on a button while it works: its middle, its colour and the ring's under it.
+#[derive(Clone, Copy, Debug)]
+pub struct Spin { pub x: f32, pub y: f32, pub color: Color, pub rest: Color }
+const SPIN_R: f32 = 5.5;
+
+/// Where the ring's coloured quarter begins at t: eighteen steps a turn, as in Electron.
+pub(crate) fn spin_at(t: f32) -> f32 { (t / 0.9 * 18.0).floor() % 18.0 / 18.0 * std::f32::consts::TAU }
+
+/// A ring right onto the pixels, without Direct2D (see `Surface::tint`): the page under it is not drawn again.
+pub(crate) fn spin_onto(s: &mut pebble_ui::Surface, scale: f32, spin: Spin, t: f32) {
+    let (width, from) = (s.width as usize, spin_at(t));
+    let px = |v: f32| ((v - SPIN_R - 1.5) * scale).max(0.0) as usize..=((v + SPIN_R + 1.5) * scale).max(0.0) as usize;
+    for (color, quarter) in [(spin.rest, false), (spin.color, true)] {
+        s.tint(color, px(spin.y).flat_map(|y| px(spin.x).map(move |x| (x, y))).filter(|p| p.0 < width).map(|(x, y)| {
+            let (dx, dy) = ((x as f32 + 0.5) / scale - spin.x, (y as f32 + 0.5) / scale - spin.y);
+            // how far into the quarter, in px along the ring from its nearer end
+            let a = (dy.atan2(dx) - from).rem_euclid(std::f32::consts::TAU);
+            let along = if quarter { (a.min(std::f32::consts::FRAC_PI_2 - a) * SPIN_R * scale + 0.5).clamp(0.0, 1.0) } else { 1.0 };
+            (y * width + x, ((1.0 - (dx.hypot(dy) - SPIN_R).abs()) * scale + 0.5).clamp(0.0, 1.0) * along * color.a)
+        }));
+    }
+}
+
+/// The same ring with Direct2D.
+pub(crate) fn spin(c: &Canvas, s: Spin, t: f32) -> Result<()> {
+    let ring = |from: f32, part: f32| c.gfx.path().and_then(|mut p| { p.arc(s.x, s.y, SPIN_R, SPIN_R, from, from + std::f32::consts::TAU * part); p.finish() });
+    c.stroke(&ring(0.0, 0.9999)?, s.rest, 2.0);
+    c.stroke(&ring(spin_at(t), 0.25)?, s.color, 2.0);
+    Ok(())
+}
+
+/// What just changed on the cards: rows that left them (they fold away) and buttons that worked (they show a tick).
+#[derive(Clone, Debug, Default)]
+pub struct Left { rows: Vec<Leaving>, did: Vec<(String, f32)> }
+
+/// A row that left its card; at: since when (infinity until the next frame).
+#[derive(Clone, Debug)]
+struct Leaving { card: String, index: usize, row: Row, at: f32 }
+
+/// How long a tick shows, how long it shows on a row before the row leaves, and how long that takes.
+const DID: f32 = 1.1;
+const WAIT: f32 = 0.55;
+const FOLD: f32 = 0.32;
+
+impl Left {
+    /// The cards changed from `old` to `new`.
+    pub fn changed(&mut self, old: &[Widget], new: &[Widget]) {
+        for was in old {
+            let card = was.chip_key();
+            let Some(now) = new.iter().find(|w| w.connector == was.connector && w.id == was.id) else { continue };
+            for (index, row) in was.rows.iter().enumerate() {
+                match now.rows.iter().find(|r| r.id == row.id) {
+                    None => self.rows.push(Leaving { card: card.clone(), index, row: row.clone(), at: f32::INFINITY }),
+                    Some(r) => if let (Some(b), None, None) = (&row.busy, &r.busy, &r.note) { self.did.push((format!("{card}/{}/{b}", r.id), f32::INFINITY)); }
+                }
+            }
+            self.rows.retain(|l| l.card != card || now.rows.iter().all(|r| r.id != l.row.id)); // it came back
+        }
+    }
+    /// A frame at t: new ones begin, finished ones go.
+    pub fn step(&mut self, t: f32) {
+        for at in self.rows.iter_mut().map(|l| &mut l.at).chain(self.did.iter_mut().map(|d| &mut d.1)) { *at = at.min(t); }
+        self.rows.retain(|l| t - l.at < l.wait() + FOLD);
+        self.did.retain(|d| t - d.1 < DID);
+    }
+    pub fn moving(&self) -> bool { !self.rows.is_empty() || !self.did.is_empty() }
+    fn on<'a>(&'a self, card: &'a str) -> impl Iterator<Item = &'a Leaving> { self.rows.iter().filter(move |l| l.card == card) }
+}
+
+impl Leaving {
+    fn wait(&self) -> f32 { if self.row.busy.is_some() { WAIT } else { 0.0 } }
+    /// How high and how clear it still is: it fades first, then its place closes.
+    fn shape(&self, t: f32) -> (f32, f32) {
+        let k = 1.0 - crate::feel::ease_out((t - self.at - self.wait()) / FOLD);
+        ((k / 0.6).min(1.0), (1.0 - (1.0 - k) / 0.4).max(0.0))
+    }
+}
 
 /// What a connector shows (shared/connectors.ts Widget).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -27,6 +131,8 @@ pub struct Widget {
     /// a line icon's name ("agents"), or an emoji drawn as text
     pub icon: Option<String>,
     pub tone: Tone,
+    /// a card's rows with buttons: such a card is as wide as the page
+    pub rows: Vec<Row>,
     /// a card's extra lines
     pub lines: Vec<String>,
     /// 0–100, a progress line under an activity
@@ -34,6 +140,8 @@ pub struct Widget {
     /// an activity counts the time since then (a call)
     pub since: Option<i64>,
     pub link: Option<String>,
+    /// what happens at a time (a calendar's events): Home's day line shows them
+    pub events: Vec<(String, i64)>,
 }
 
 impl Widget {
@@ -68,12 +176,12 @@ pub const BATTERY_LOW: u8 = 20;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sensors { pub gpu: Option<u8>, pub gpu_temp: Option<u8>, pub cpu_temp: Option<u8> }
 
-fn tone_color(ui: &Ui, tone: Tone) -> Option<Color> {
+pub(crate) fn tone_color(ui: &Ui, tone: Tone) -> Option<Color> {
     match tone { Tone::Ok => Some(ui.pal.done), Tone::Warn => Some(ui.pal.question), Tone::Error => Some(ui.pal.error), Tone::Info => None }
 }
 
 /// An emoji ("⚽") is drawn as text, a name ("agents") as a line icon. Returns the width taken.
-fn icon(ui: &mut Ui, name: Option<&str>, x: f32, y: f32, size: f32, color: Color) -> Result<f32> {
+pub(crate) fn icon(ui: &mut Ui, name: Option<&str>, x: f32, y: f32, size: f32, color: Color) -> Result<f32> {
     let Some(name) = name.filter(|n| !n.is_empty()) else { return Ok(0.0) };
     if name.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
         icons::draw(ui.c, name, x, y, size, color)?;
@@ -84,20 +192,41 @@ fn icon(ui: &mut Ui, name: Option<&str>, x: f32, y: f32, size: f32, color: Color
     Ok(tl.width + 6.0)
 }
 
+/// How wide an icon is drawn (an emoji may be wider than its size).
+fn icon_width(ui: &Ui, name: &str, size: f32) -> Result<f32> {
+    Ok(if name.chars().all(|c| c.is_ascii_lowercase() || c == '-') { size } else { ui.layout(name, &ui.pal.font(size / ui.pal.size), 40.0)?.width })
+}
+
 /// A card: title, value, a few lines; a click opens its link (no link: it can't be clicked).
 pub fn card(ui: &mut Ui, w: &Widget, x: f32, y: f32, cw: f32, ch: f32) -> Result<()> {
-    let pal = ui.pal;
     let f = Frame { x, y, w: cw, h: ch };
     let hover = w.link.is_some() && ui.hovered(f);
-    ui.rect(x, y, cw, ch, 16.0, if hover { pal.s2 } else { pal.s1 })?;
-    if let Some(c) = tone_color(ui, w.tone) { ui.rect(x, y + 10.0, 3.0, ch - 20.0, 1.5, c)?; }
+    ui.card(f, 18.0, hover)?;
+    head(ui, w, x, y, cw, ch)
+}
+
+/// A card's words: title, value, a few lines.
+fn head(ui: &mut Ui, w: &Widget, x: f32, y: f32, cw: f32, ch: f32) -> Result<()> {
+    let pal = ui.pal;
+    let f = Frame { x, y, w: cw, h: ch };
     let title = w.title.clone().unwrap_or_else(|| w.connector.clone());
-    let ix = icon(ui, w.icon.as_deref(), x + 12.0, y + 11.0, 13.0, pal.muted)?;
     let go = if w.link.is_some() { 18.0 } else { 0.0 };
-    ui.text(&title, &pal.font(0.85), x + 12.0 + ix, y + 9.0, cw - 24.0 - ix - go, pal.muted)?;
-    if w.link.is_some() { icons::draw(ui.c, "jump", x + cw - 23.0, y + 12.0, 11.0, pal.muted)?; }
-    let mut ly = y + 30.0;
-    ly += ui.text(&w.text, &pal.font(1.0).semibold(), x + 12.0, ly, cw - 24.0, pal.text)? + 2.0;
+    // its icon on a small tile in the colour of its state
+    let mut ix = 0.0;
+    if let Some(name) = w.icon.as_deref().filter(|n| !n.is_empty()) {
+        let tone = tone_color(ui, w.tone);
+        let tile = Frame { x: x + 12.0, y: y + 11.0, w: 24.0, h: 24.0 };
+        ui.rect(tile.x, tile.y, 24.0, 24.0, 8.0, tone.unwrap_or(pal.text).alpha(0.15))?;
+        pal.edge(ui.c, tile, 8.0)?;
+        let wide = icon_width(ui, name, 13.0)?;
+        icon(ui, Some(name), tile.x + (24.0 - wide) / 2.0, tile.y + 5.5, 13.0, tone.unwrap_or(pal.muted).mix(pal.text, 0.22))?;
+        ix = 32.0;
+    }
+    let tt = ui.layout(&title, &pal.font(0.85), cw - 24.0 - ix - go)?;
+    ui.c.text(&tt, x + 12.0 + ix, y + 23.0 - tt.height / 2.0, pal.muted);
+    if w.link.is_some() { icons::draw(ui.c, "jump", x + cw - 23.0, y + 17.5, 11.0, pal.muted.alpha(0.7))?; }
+    let mut ly = y + if ix > 0.0 { 40.0 } else { 34.0 };
+    ly += ui.text(&w.text, &pal.font(1.06).semibold(), x + 12.0, ly, cw - 24.0, pal.text)? + 1.0;
     for l in &w.lines {
         if ly + 16.0 > y + ch - 6.0 { break }
         ly += ui.text(l, &pal.font(0.84), x + 12.0, ly, cw - 24.0, pal.muted)? + 1.0;
@@ -109,19 +238,146 @@ pub fn card(ui: &mut Ui, w: &Widget, x: f32, y: f32, cw: f32, ch: f32) -> Result
     Ok(())
 }
 
-/// Cards in rows of `per_row`, `ch` high. Returns the height used.
-pub fn cards(ui: &mut Ui, list: &[&Widget], x: f32, y: f32, w: f32, per_row: usize, ch: f32) -> Result<f32> {
+const HEAD_W: f32 = 150.0;
+
+/// A card with rows: what it is on the left, its rows with their buttons beside it. Returns its height.
+fn rows_card(ui: &mut Ui, w: &Widget, m: &Motion, x: f32, y: f32, cw: f32) -> Result<f32> {
+    let pal = ui.pal;
+    let rx = x + 12.0 + HEAD_W + 14.0;
+    let small = pal.font(0.84);
+    // the rows that just left are still folding away in their old places
+    let card = w.chip_key();
+    let mut list: Vec<(&Row, f32, f32, bool)> = w.rows.iter().map(|r| (r, 1.0, 1.0, false)).collect();
+    for l in m.left.on(&card) { let (high, clear) = l.shape(m.t); list.insert(l.index.min(list.len()), (&l.row, high, clear, true)); }
+    // the words under each row first: they say how high it is
+    let mut rows = vec![];
+    for (r, high, clear, gone) in list {
+        let mut bw = 0.0;
+        for b in &r.buttons { bw += button_width(ui, b)? + 8.0; }
+        let room = x + cw - 12.0 - bw - (rx + 16.0);
+        let text = ui.layout(&r.text, &pal.font(1.0), room)?;
+        let (sub, color) = match &r.note { Some(n) => (n, pal.error), None => (&r.sub, pal.muted) };
+        let sub = (!sub.is_empty()).then(|| ui.layout(sub, &if r.note.is_some() { small.clone().lines(2) } else { small.clone() }, room)).transpose()?;
+        let words = text.height + sub.as_ref().map_or(0.0, |s| s.height);
+        rows.push((r, room, text, sub, color, words, (words + 6.0).max(36.0), high, clear, gone));
+    }
+    let h = (rows.iter().map(|r| (r.6 + 2.0) * r.7).sum::<f32>() - 2.0 + 20.0).max(84.0);
+    ui.card(Frame { x, y, w: cw, h }, 18.0, false)?;
+    head(ui, w, x, y, HEAD_W + 24.0, 84.0)?;
+
+    let mut ry = y + 10.0;
+    for (i, (r, room, text, sub, sub_color, words, rh, high, clear, gone)) in rows.iter().enumerate() {
+        let k = crate::feel::ease_out((m.age - i as f32 * 0.03) / 0.24);
+        let top = ry + 5.0 * (1.0 - k);
+        let place = (rh + 2.0) * high;
+        let first_hit = ui.hits.len();
+        let draw = |ui: &mut Ui| -> Result<()> {
+            let color = tone_color(ui, r.tone).unwrap_or(pal.running);
+            let mid = top + rh / 2.0;
+            // the line under the rows above, as long as there are any
+            let above = rows[..i].iter().map(|r| r.8).fold(0.0, f32::max);
+            if above > 0.0 { ui.rect(rx - 2.0, top - 1.4, x + cw - 12.0 - rx + 2.0, 0.8, 0.0, pal.stroke.alpha(above))?; }
+            ui.c.circle(rx + 3.5, mid, 6.5, color.alpha(0.18));
+            ui.c.circle(rx + 3.5, mid, 3.5, color);
+            let f = Frame { x: rx + 12.0, y: top, w: room + 8.0, h: *rh };
+            let ty = mid - words / 2.0;
+            ui.c.text(text, rx + 16.0, ty, if r.link && ui.hovered(f) { pal.accent_text } else { pal.text });
+            if let Some(s) = sub { ui.c.text(s, rx + 16.0, ty + text.height, *sub_color); }
+            if r.link {
+                let label = format!("{}{} · {}", r.text, r.note.as_ref().or(Some(&r.sub)).filter(|s| !s.is_empty()).map_or(String::new(), |s| format!(", {s}")), t("i.common.open", &[]));
+                ui.hit(f, Action::Do(Do::RowOpen(w.connector.clone(), w.id.clone(), r.id.clone())), &label, Role::Button)?;
+            }
+            let mut bx = x + cw - 12.0;
+            for b in r.buttons.iter().rev() {
+                let bw = button_width(ui, b)?;
+                bx -= bw;
+                row_button(ui, w, r, b, m, Frame { x: bx, y: mid - 14.0, w: bw, h: 28.0 }, *gone)?;
+                bx -= 8.0;
+            }
+            Ok(())
+        };
+        let shown = k * clear;
+        if shown < 1.0 || *high < 1.0 {
+            if shown > 0.0 || !gone { // (one that just came is there for a press and a screen reader already)
+                let whole = ui.c.gfx.rrect(rx - 8.0, top - 6.0, x + cw - rx + 8.0, (place + 10.0).max(0.0), 0.0, 0.0)?;
+                let Ui { c, pal, hits, mouse, focus, pressed, glide } = ui;
+                c.layer(&whole, shown, |c| draw(&mut Ui { c, pal, hits, mouse: *mouse, focus: *focus, pressed: *pressed, glide }))??;
+            }
+        } else { draw(ui)?; }
+        if *gone { ui.hits.truncate(first_hit); } // it is gone: nothing to press
+        ry += place;
+    }
+    Ok(h)
+}
+
+fn button_label(b: &Button) -> String {
+    match b.id.as_str() { "approve" | "merge" | "rerun" | "stop" => t(&format!("i.act.{}", b.id), &[]), _ => b.label.clone() }
+}
+
+/// Wide enough for its name and for "Sure?": it never changes width.
+fn button_width(ui: &Ui, b: &Button) -> Result<f32> {
+    let font = ui.pal.font(0.86).semibold();
+    Ok((ui.layout(&button_label(b), &font, 160.0)?.width.max(ui.layout(&t("i.act.sure", &[]), &font, 160.0)?.width) + 42.0).max(84.0))
+}
+
+/// What cannot be taken back asks for a second press: the button says "Sure?" while its fill runs out.
+fn row_button(ui: &mut Ui, w: &Widget, r: &Row, b: &Button, m: &Motion, f: Frame, gone: bool) -> Result<()> {
+    let pal = ui.pal;
+    let color = match b.id.as_str() { "approve" | "merge" => pal.done, "stop" => pal.error, _ => pal.text };
+    let act = Do::WidgetAct { connector: w.connector.clone(), id: w.id.clone(), row: r.id.clone(), button: b.id.clone(), sure: b.sure };
+    let asked = m.sure.filter(|(d, _)| *d == act).map(|(_, at)| if m.reduced { 1.0 } else { (1.0 - (m.t - at) / crate::day::SURE).clamp(0.0, 1.0) });
+    let r2 = f.h / 2.0;
+    if let Some(left) = asked {
+        ui.rect(f.x, f.y, f.w, f.h, r2, color.alpha(0.14))?;
+        ui.c.push_clip(f.x, f.y, f.w * left, f.h);
+        let filled = ui.rect(f.x, f.y, f.w, f.h, r2, color.alpha(0.34));
+        ui.c.pop_clip(); // before an error leaves
+        filled?;
+    } else { ui.rect(f.x, f.y, f.w, f.h, r2, if r.busy.is_none() && !gone && ui.hovered(f) { pal.s3 } else { pal.s2 })?; }
+    pal.edge(ui.c, f, r2)?;
+    if ui.pressed == Some(f) { ui.rect(f.x, f.y, f.w, f.h, r2, pal.text.alpha(0.14))?; }
+    // its name, a spinner while it works, a tick when it did: all three in the same place, so it never changes size
+    let key = format!("{}/{}/{}", w.chip_key(), r.id, b.id);
+    let mine = r.busy.as_ref() == Some(&b.id);
+    let did = (gone && mine) || m.left.did.iter().any(|d| d.0 == key);
+    let busy = ui.glide.to(&format!("busy {key}"), if mine && !gone { 1.0 } else { 0.0 }, 0.2);
+    let ok = ui.glide.to(&format!("did {key}"), if did { 1.0 } else { 0.0 }, 0.2);
+    let (cx, cy) = (f.x + f.w / 2.0, f.y + r2);
+    if busy > 0.01 {
+        // (one that is half scrolled away is not drawn: it goes on top of the finished page, past the list's edge)
+        if cy - 7.0 > m.seen.0 && cy + 7.0 < m.seen.1 { m.spins.borrow_mut().push(Spin { x: cx, y: cy, color: color.alpha(busy), rest: pal.s3.alpha(busy) }); }
+    }
+    if ok > 0.01 { let s = 14.0 * (0.6 + 0.4 * ok); icons::draw(ui.c, "check", cx - s / 2.0, cy - s / 2.0, s, pal.done.alpha(ok))?; }
+    let (label, font) = if asked.is_some() { (t("i.act.sure", &[]), pal.font(0.86).semibold()) } else { (button_label(b), pal.font(0.86)) };
+    // (from the spinner straight to the tick, its name does not come back in between)
+    let clear = (1.0 - ui.glide.to(&format!("name {key}"), if mine || did { 1.0 } else { 0.0 }, 0.2)) * if r.busy.is_some() && !mine { 0.5 } else { 1.0 };
+    if clear > 0.01 {
+        let tl = ui.layout(&label, &font, f.w)?;
+        let tx = f.x + (f.w - tl.width - 18.0) / 2.0;
+        let icon = match b.id.as_str() { "approve" => "check", "merge" => "merge", "rerun" => "history", "stop" => "stop", _ => "play" };
+        icons::draw(ui.c, icon, tx, cy - 6.0, 12.0, color.alpha(clear))?;
+        ui.c.text(&tl, tx + 18.0, cy - tl.height / 2.0, pal.text.alpha(clear));
+    }
+    // while one of this row's buttons works, the others wait
+    if r.busy.is_none() && !did { ui.hit(f, Action::Do(act), &format!("{label} {}: {}", if asked.is_some() { button_label(b) } else { String::new() }, r.text).replace(" :", ":"), Role::Button)?; }
+    Ok(())
+}
+
+/// Cards in rows of `per_row`, `ch` high; one with buttons takes the whole width. Returns the height used.
+pub fn cards(ui: &mut Ui, list: &[&Widget], m: &Motion, x: f32, y: f32, w: f32, per_row: usize, ch: f32) -> Result<f32> {
     if list.is_empty() { return Ok(0.0) }
     let cw = (w - 8.0 * (per_row as f32 - 1.0)) / per_row as f32;
-    for (i, wd) in list.iter().enumerate() {
-        card(ui, wd, x + (i % per_row) as f32 * (cw + 8.0), y + (i / per_row) as f32 * (ch + 8.0), cw, ch)?;
+    let (mut col, mut cy) = (0, y);
+    for wd in list {
+        let wide = !wd.rows.is_empty() || m.left.on(&wd.chip_key()).next().is_some();
+        if col == per_row || (col > 0 && wide) { (col, cy) = (0, cy + ch + 8.0); }
+        if !wide { card(ui, wd, x + col as f32 * (cw + 8.0), cy, cw, ch)?; col += 1; } else { cy += rows_card(ui, wd, m, x, cy, w)? + 8.0; }
     }
-    let rows = list.len().div_ceil(per_row);
-    Ok(rows as f32 * ch + (rows as f32 - 1.0) * 8.0)
+    Ok(cy - y + if col > 0 { ch } else { -8.0 })
 }
 
 /// The Widgets page: every card, then the connectors in trouble with "Fix in Settings".
-pub fn page(ui: &mut Ui, widgets: &[Widget], trouble: &[Trouble], x: f32, y: f32, w: f32) -> Result<f32> {
+pub fn page(ui: &mut Ui, widgets: &[Widget], trouble: &[Trouble], m: &Motion, x: f32, y: f32, w: f32) -> Result<f32> {
     let pal = ui.pal;
     let list: Vec<&Widget> = widgets.iter().filter(|w| w.kind != Kind::Chip).collect();
     let mut cy = y;
@@ -135,7 +391,7 @@ pub fn page(ui: &mut Ui, widgets: &[Widget], trouble: &[Trouble], x: f32, y: f32
         ui.button(&label, None, x + (w - bw) / 2.0, cy, bw, crate::ui::Style::Normal, Action::Do(Do::Settings("connectors")))?;
         return Ok(cy + 40.0 - y)
     }
-    if !list.is_empty() { cy += cards(ui, &list, x, cy, w, 3, 84.0)? + 10.0; }
+    if !list.is_empty() { cy += cards(ui, &list, m, x, cy, w, 3, 84.0)? + 10.0; }
     for tr in trouble {
         let label = t("i.widgets.fix", &[]);
         let bw = ui.layout(&label, &pal.font(0.93).semibold(), 200.0)?.width + 30.0;
@@ -144,33 +400,6 @@ pub fn page(ui: &mut Ui, widgets: &[Widget], trouble: &[Trouble], x: f32, y: f32
         cy += h.max(30.0) + 8.0;
     }
     Ok(cy - y)
-}
-
-/// Accessory batteries, lowest first: icon, name, a bar, the level (red when low, a bolt while charging).
-pub fn batteries(ui: &mut Ui, list: &[Battery], x: f32, y: f32, w: f32) -> Result<f32> {
-    if list.is_empty() { return Ok(0.0) }
-    let pal = ui.pal;
-    let per_row = ((w - 24.0) / 200.0).floor().max(1.0) as usize;
-    let cw = (w - 24.0 - 14.0 * (per_row as f32 - 1.0)) / per_row as f32;
-    let rows = list.len().div_ceil(per_row);
-    let h = 16.0 + rows as f32 * 20.0 + (rows as f32 - 1.0) * 6.0;
-    ui.rect(x, y, w, h, 16.0, pal.s1)?;
-    for (i, b) in list.iter().enumerate() {
-        let (bx, by) = (x + 12.0 + (i % per_row) as f32 * (cw + 14.0), y + 8.0 + (i / per_row) as f32 * 26.0);
-        let low = b.level <= BATTERY_LOW && !b.charging;
-        let color = if low { pal.error } else { pal.text };
-        icons::draw(ui.c, b.kind.icon(), bx, by + 3.0, 14.0, pal.muted)?;
-        let level = format!("{}{}%", if b.charging { "⚡" } else { "" }, b.level);
-        let lt = ui.layout(&level, &pal.font(0.86), 60.0)?;
-        let bar_w = 40.0;
-        let name_w = cw - 20.0 - bar_w - 8.0 - lt.width - 8.0;
-        ui.text(&b.name, &pal.font(0.86), bx + 20.0, by + 1.0, name_w, pal.text)?;
-        let bar_x = bx + cw - lt.width - 8.0 - bar_w;
-        ui.rect(bar_x, by + 8.0, bar_w, 4.0, 2.0, pal.s3)?;
-        ui.rect(bar_x, by + 8.0, bar_w * f32::from(b.level.min(100)) / 100.0, 4.0, 2.0, if low { pal.error } else { pal.done })?;
-        ui.c.text(&lt, bx + cw - lt.width, by + 10.0 - lt.height / 2.0, color);
-    }
-    Ok(h)
 }
 
 /// The one-line island while an activity lasts: icon, "title · text", a clock since it began, a progress line.
@@ -245,6 +474,38 @@ mod tests {
         assert_eq!(strip_item("cpuTemp", 0, 10, 20, s, None, None), None);
         assert_eq!(strip_item("music", 0, 10, 20, s, None, Some("Song")).as_deref(), Some("♪ Song"));
         assert_eq!(strip_item("agent", 0, 10, 20, s, None, None), None);
+    }
+
+    #[test]
+    fn the_ring_looks_the_same_with_and_without_direct2d() {
+        let gfx = pebble_ui::Gfx::new().unwrap();
+        let ring = Spin { x: 16.0, y: 16.0, color: Color::rgb(255, 0, 0), rest: Color::rgb(0, 0, 255) };
+        let sums = [false, true].map(|onto| {
+            let mut s = pebble_ui::Surface::new(&gfx, 64, 64).unwrap();
+            s.draw(&gfx, 2.0, |c| if onto { Ok(()) } else { spin(c, ring, 0.3) }).unwrap();
+            if onto { spin_onto(&mut s, 2.0, ring, 0.3); }
+            let mut px = vec![];
+            s.keep(64, &mut px);
+            px.as_chunks::<4>().0.iter().fold([0u32; 2], |n, p| [n[0] + p[0] as u32, n[1] + p[2] as u32])
+        });
+        for i in 0..2 { let (a, b) = (sums[0][i] as f32, sums[1][i] as f32); assert!(a > 0.0 && (a / b - 1.0).abs() < 0.08, "{sums:?}"); }
+    }
+
+    #[test]
+    fn a_row_that_leaves_shows_its_tick_and_then_folds() {
+        let row = |id: &str, busy: bool| Row { id: id.into(), busy: busy.then(|| "merge".into()), ..Row::default() };
+        let card = |rows| vec![Widget { connector: "github".into(), id: "card".into(), rows, ..Widget::default() }];
+        let mut left = Left::default();
+        left.changed(&card(vec![row("a", true), row("b", true), row("c", false)]), &card(vec![row("b", false), row("c", false)]));
+        assert_eq!((left.rows.len(), left.did.len()), (1, 1)); // a left, b's button worked
+        left.step(5.0);
+        assert_eq!(left.rows[0].shape(5.5), (1.0, 1.0));
+        let (high, clear) = left.rows[0].shape(5.75);
+        assert!(high < 1.0 && clear == 0.0);
+        left.changed(&card(vec![row("b", false)]), &card(vec![row("a", false), row("b", false)]));
+        assert!(left.rows.is_empty()); // it came back
+        left.step(6.2);
+        assert!(!left.moving());
     }
 
     #[test]

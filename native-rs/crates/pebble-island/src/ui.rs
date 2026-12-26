@@ -1,6 +1,7 @@
 // What the island's pages draw with: the theme's colours (tokens.css), and an immediate-mode layer that draws a
 // control and remembers where it is (a hit) so a click, the Tab key or a screen reader can reach it next.
 use crate::icons;
+use crate::surface::{FAST, Glide};
 use pebble_core::theme::Theme;
 use pebble_state::Status;
 use pebble_ui::a11y::Role;
@@ -17,6 +18,8 @@ pub struct Pal {
     pub ready: Color, pub running: Color, pub done: Color, pub error: Color, pub question: Color,
     pub family: String,
     pub size: f32,
+    /// what cards and controls are made of (surface.rs)
+    pub glass: crate::surface::Material,
 }
 
 impl Pal {
@@ -25,10 +28,12 @@ impl Pal {
         let text = t.color(&t.text);
         let layer = |own: &Option<String>, k: f32| own.as_deref().map_or(text.alpha(k), |v| t.color(v));
         let accent = t.color(&t.accent);
+        let (bg, stroke) = (t.color(&t.background), layer(&t.stroke, 0.12));
         Pal {
-            bg: t.color(&t.background), text, muted: t.color(&t.muted), accent, on_accent: t.color(&t.on_accent),
+            glass: crate::surface::Material::new(bg, text, stroke),
+            bg, text, muted: t.color(&t.muted), accent, on_accent: t.color(&t.on_accent),
             accent_text: t.accent_text.as_deref().map_or(accent.mix(text, 0.3), |v| t.color(v)),
-            s1: layer(&t.surface1, 0.05), s2: layer(&t.surface2, 0.09), s3: layer(&t.surface3, 0.13), stroke: layer(&t.stroke, 0.12),
+            s1: layer(&t.surface1, 0.05), s2: layer(&t.surface2, 0.09), s3: layer(&t.surface3, 0.13), stroke,
             ready: t.color(&t.ready), running: t.color(&t.running), done: t.color(&t.done), error: t.color(&t.error), question: t.color(&t.question),
             family: theme.tokens.font_family(),
             size: if t.font_size > 0.0 { t.font_size } else { 14.0 },
@@ -39,6 +44,8 @@ impl Pal {
     }
     /// The theme's font at em × its size.
     pub fn font(&self, em: f32) -> Font { Font::new(&self.family, self.size * em) }
+    /// Big words and numbers.
+    pub fn display(&self, em: f32) -> Font { Font::new("Segoe UI Variable Display", self.size * em).semibold() }
 }
 
 /// Which text field (the island keeps their contents between frames).
@@ -88,7 +95,14 @@ impl Hit {
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
-pub enum Style { #[default] Normal, Likely, Ghost, Tab, On }
+pub enum Style {
+    #[default] Normal, Likely, Ghost, Tab, On,
+    /// the yes to an agent's question, in its own colour, so the two answers never look the same: full when the tool
+    /// only reads, soft when it can change things (you should read it first)
+    Yes, SoftYes,
+}
+
+impl Style { pub fn yes(tool: &str) -> Style { if pebble_state::risky(tool) { Style::SoftYes } else { Style::Yes } } }
 
 /// One frame's drawing context for a page.
 pub struct Ui<'a, 'b> {
@@ -98,6 +112,10 @@ pub struct Ui<'a, 'b> {
     /// the mouse, in window app px
     pub mouse: Option<(f32, f32)>,
     pub focus: Option<&'a Action>,
+    /// the control just pressed (for about 0.12 s): it shows a darker tint, as Electron's buttons give under the pointer
+    pub pressed: Option<Frame>,
+    /// what changes place moves there (surface.rs)
+    pub glide: &'a Glide,
 }
 
 impl Ui<'_, '_> {
@@ -114,6 +132,29 @@ impl Ui<'_, '_> {
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, color: Color) -> Result<()> {
         let p = self.c.gfx.rrect(x, y, w, h, r, r)?;
         self.c.fill(&p, color);
+        Ok(())
+    }
+
+    /// A card, a little lighter under the mouse.
+    pub fn card(&mut self, f: Frame, r: f32, hover: bool) -> Result<()> { self.pal.card(self.c, f, r, hover.then_some(self.pal.s1)) }
+
+    /// One of two icons in the same place: they fade into each other when `on` changes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn swap_icon(&mut self, key: &str, on: bool, (yes, no): (&str, &str), x: f32, y: f32, size: f32, color: Color) -> Result<()> {
+        let k = self.glide.to(key, if on { 1.0 } else { 0.0 }, FAST);
+        for (name, k) in [(yes, k), (no, 1.0 - k)] {
+            if k > 0.01 { let s = size * (0.7 + 0.3 * k); icons::draw(self.c, name, x + (size - s) / 2.0, y + (size - s) / 2.0, s, color.alpha(k))?; }
+        }
+        Ok(())
+    }
+
+    /// A soft light round a shape, `spread` px out.
+    pub fn glow(&mut self, f: Frame, r: f32, spread: f32, color: Color) -> Result<()> {
+        const N: i32 = 10;
+        for i in 1..=N {
+            let d = spread * i as f32 / N as f32;
+            self.rect(f.x - d, f.y - d, f.w + 2.0 * d, f.h + 2.0 * d, r + d, color.alpha(0.03 * (1.0 - 0.7 * i as f32 / N as f32)))?;
+        }
         Ok(())
     }
 
@@ -138,10 +179,18 @@ impl Ui<'_, '_> {
         let hover = self.hovered(f);
         let (fill, fg) = match style {
             Style::Likely | Style::On => (Some(self.pal.accent), self.pal.on_accent),
-            Style::Normal => (Some(if hover { self.pal.s3 } else { self.pal.s2 }), self.pal.text),
+            Style::Normal | Style::Yes | Style::SoftYes => (Some(if hover { self.pal.s3 } else { self.pal.s2 }), self.pal.text),
             Style::Ghost | Style::Tab => (hover.then_some(self.pal.s2), if hover { self.pal.text } else { self.pal.muted }),
         };
-        if let Some(c) = fill { self.c.circle(x + size / 2.0, y + size / 2.0, size / 2.0, c); }
+        if let Some(c) = fill {
+            self.c.circle(x + size / 2.0, y + size / 2.0, size / 2.0, c);
+            match style {
+                Style::Likely | Style::On => self.pal.raise(self.c, f, size / 2.0)?,
+                Style::Ghost | Style::Tab => {}
+                _ => self.pal.edge(self.c, f, size / 2.0)?,
+            }
+        }
+        if self.pressed == Some(f) { self.c.circle(x + size / 2.0, y + size / 2.0, size / 2.0, self.pal.text.alpha(0.14)); }
         let k = (size * 0.5).round();
         icons::draw(self.c, icon, x + (size - k) / 2.0, y + (size - k) / 2.0, k, fg)?;
         self.hit(f, action, label, Role::Button)?;
@@ -153,11 +202,17 @@ impl Ui<'_, '_> {
         let font = self.pal.font(0.86);
         let texts = items.iter().map(|(l, _, _)| self.layout(l, &font, 200.0)).collect::<Result<Vec<_>>>()?;
         let w: f32 = texts.iter().map(|t| t.width + 20.0).sum::<f32>() + 4.0;
-        self.rect(x, y, w, 26.0, 13.0, self.pal.s1)?;
+        self.pal.well(self.c, Frame { x, y, w, h: 26.0 }, 13.0)?;
+        if let Some(i) = items.iter().position(|i| i.1) {
+            // the chosen one's plate slides
+            let key = format!("seg {} {}", items.len(), items[0].0);
+            let at = self.glide.to(&key, 2.0 + texts[..i].iter().map(|t| t.width + 20.0).sum::<f32>(), FAST);
+            let wide = self.glide.to(&format!("{key} w"), texts[i].width + 20.0, FAST);
+            self.pal.card(self.c, Frame { x: x + at, y: y + 2.0, w: wide, h: 22.0 }, 11.0, Some(self.pal.s2))?;
+        }
         let mut cx = x + 2.0;
         for ((label, on, action), t) in items.iter().zip(texts) {
             let f = Frame { x: cx, y: y + 2.0, w: t.width + 20.0, h: 22.0 };
-            if *on { self.rect(f.x, f.y, f.w, f.h, 11.0, self.pal.s3)?; }
             self.c.text(&t, cx + 10.0, y + (26.0 - t.height) / 2.0, if *on || self.hovered(f) { self.pal.text } else { self.pal.muted });
             self.hit(f, action.clone(), label, Role::Button)?;
             self.toggled(*on);
@@ -168,15 +223,16 @@ impl Ui<'_, '_> {
 
     /// A slider: value 0–1 along w; dragging it sends `action` (the island turns the mouse into a value).
     pub fn slider(&mut self, x: f32, y: f32, w: f32, value: f32, label: &str, shown: &str, color: Color, action: Action) -> Result<()> {
-        self.slider_line(x, y, w, value, label, shown, color, action, false)
+        self.slider_line(x, y, w, value, label, shown, (color, self.pal.s3), action, false)
     }
 
     /// A slider whose line is a still wave (the song's position while it plays, MusicPage.svelte `.wavy`).
-    pub fn slider_line(&mut self, x: f32, y: f32, w: f32, value: f32, label: &str, shown: &str, color: Color, action: Action, wavy: bool) -> Result<()> {
+    pub fn slider_line(&mut self, x: f32, y: f32, w: f32, value: f32, label: &str, shown: &str, (color, track): (Color, Color), action: Action, wavy: bool) -> Result<()> {
         let v = value.clamp(0.0, 1.0);
         let cy = y + 12.0;
-        if wavy { self.line(x, cy, w, self.pal.s3, true)?; self.line(x, cy, w * v, color, true)?; } else {
-            self.rect(x, cy - 2.0, w, 4.0, 2.0, self.pal.s3)?;
+        if wavy { self.line(x, cy, w, track, true)?; self.line(x, cy, w * v, color, true)?; } else {
+            self.rect(x, cy - 2.0, w, 4.0, 2.0, track)?;
+            self.pal.edge(self.c, Frame { x, y: cy - 2.0, w, h: 4.0 }, 2.0)?;
             self.rect(x, cy - 2.0, w * v, 4.0, 2.0, color)?;
         }
         self.c.circle(x + w * v, cy, 6.0, self.pal.text);
@@ -206,13 +262,24 @@ impl Ui<'_, '_> {
         self.c.stroke_round(&p, color, 2.4)
     }
 
+    /// The box of a checkbox (18 px): its tick draws itself.
+    pub fn tick_box(&mut self, x: f32, y: f32, on: bool, hover: bool, key: &str) -> Result<()> {
+        let k = self.glide.to(key, if on { 1.0 } else { 0.0 }, FAST);
+        if k < 1.0 { let p = self.c.gfx.rrect(x + 0.6, y + 0.6, 16.8, 16.8, 5.4, 5.4)?; self.c.stroke(&p, self.pal.text.alpha(if hover { 0.7 } else { 0.42 } * (1.0 - k)), 1.2); }
+        if k <= 0.0 { return Ok(()) }
+        self.rect(x, y, 18.0, 18.0, 6.0, self.pal.accent.alpha((k * 2.0).min(1.0)))?;
+        self.c.push_clip(x, y, 3.0 + 12.0 * k, 18.0);
+        let drawn = icons::draw(self.c, "check", x + 3.0, y + 3.0, 12.0, self.pal.on_accent);
+        self.c.pop_clip(); // before an error leaves
+        drawn
+    }
+
     /// A checkbox with its label to the right. Returns its width.
     pub fn checkbox(&mut self, x: f32, y: f32, on: bool, label: &str, action: Action) -> Result<f32> {
         let t = self.layout(label, &self.pal.font(0.9), 240.0)?;
-        let f = Frame { x, y, w: 22.0 + t.width, h: 22.0 };
-        let box_ = self.c.gfx.rrect(x + 2.0, y + 3.0, 16.0, 16.0, 4.0, 4.0)?;
-        if on { self.c.fill(&box_, self.pal.accent); icons::draw(self.c, "check", x + 4.0, y + 5.0, 12.0, self.pal.on_accent)?; } else { self.c.stroke(&box_, self.pal.muted, 1.5); }
-        self.c.text(&t, x + 24.0, y + (22.0 - t.height) / 2.0, self.pal.text);
+        let f = Frame { x, y, w: 26.0 + t.width, h: 22.0 };
+        self.tick_box(x + 1.0, y + 2.0, on, self.hovered(f), &format!("tick {label}"))?;
+        self.c.text(&t, x + 26.0, y + (22.0 - t.height) / 2.0, self.pal.text);
         self.hit(f, action, label, Role::CheckBox)?;
         self.toggled(on);
         Ok(f.w)
@@ -220,7 +287,7 @@ impl Ui<'_, '_> {
 
     /// A pill button with an optional icon; w: a fixed width (0 = fit the label). Returns its width.
     pub fn button(&mut self, label: &str, icon: Option<&str>, x: f32, y: f32, w: f32, style: Style, action: Action) -> Result<f32> {
-        let font = if style == Style::Likely { self.pal.font(0.93).semibold() } else { self.pal.font(0.93) };
+        let font = if matches!(style, Style::Likely | Style::Yes | Style::SoftYes) { self.pal.font(0.93).semibold() } else { self.pal.font(0.93) };
         let (pad, h) = if style == Style::Ghost || style == Style::Tab || style == Style::On { (8.0, 24.0) } else { (14.0, 30.0) };
         let iw = if icon.is_some() { 18.0 } else { 0.0 };
         let t = self.layout(label, &font, if w > 0.0 { w - 2.0 * pad - iw } else { 260.0 })?;
@@ -231,9 +298,16 @@ impl Ui<'_, '_> {
             Style::Likely => (Some(if hover { self.pal.accent.mix(Color::rgb(255, 255, 255), 0.12) } else { self.pal.accent }), self.pal.on_accent),
             Style::Normal => (Some(if hover { self.pal.s3.mix(self.pal.text, 0.1) } else { self.pal.s3 }), self.pal.text),
             Style::On => (Some(self.pal.s2), self.pal.text),
+            Style::Yes => (Some(self.pal.question), self.pal.bg),
+            Style::SoftYes => (Some(self.pal.question.alpha(if hover { 0.36 } else { 0.24 })), self.pal.text.mix(self.pal.question, 0.55)),
             Style::Ghost | Style::Tab => (hover.then_some(self.pal.s2), if hover { self.pal.text } else { self.pal.muted }),
         };
-        if let Some(fill) = fill { self.rect(x, y, bw, h, h / 2.0, fill)?; }
+        if style == Style::On { self.pal.card(self.c, f, h / 2.0, Some(self.pal.s1))?; }
+        else if let Some(fill) = fill {
+            self.rect(x, y, bw, h, h / 2.0, fill)?;
+            match style { Style::Likely | Style::Yes => self.pal.raise(self.c, f, h / 2.0)?, Style::Normal | Style::SoftYes => self.pal.edge(self.c, f, h / 2.0)?, _ => {} }
+        }
+        if self.pressed == Some(f) { self.rect(x, y, bw, h, h / 2.0, self.pal.text.alpha(0.14))?; }
         let tx = x + (bw - t.width - iw) / 2.0;
         if let Some(name) = icon { icons::draw(self.c, name, tx, y + (h - 13.0) / 2.0, 13.0, fg)?; }
         self.c.text(&t, tx + iw, y + (h - t.height) / 2.0, fg);

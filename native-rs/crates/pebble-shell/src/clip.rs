@@ -5,8 +5,8 @@
 pub const MAX: usize = 25;
 /// Pictures are big: only the newest few unpinned ones stay.
 pub const MAX_PICTURES: usize = 8;
-/// Longer copied text is cut to this many characters.
-pub const MAX_TEXT: usize = 5000;
+/// A longer copy is not listed: part of it, pasted back, would look like all of it.
+pub const MAX_TEXT: usize = 1_000_000;
 
 /// A copied picture.
 #[derive(Clone, Debug, PartialEq)]
@@ -77,11 +77,10 @@ impl History {
     /// The item with this id.
     pub fn get(&self, id: u64) -> Option<&Item> { self.items.iter().find(|i| i.id == id) }
 
-    /// Adds a copy (blank text is skipped, long text cut); the same content again moves to the top. Returns its id.
+    /// Adds a copy (blank and huge texts are skipped); the same content again moves to the top. Returns its id.
     pub fn push(&mut self, content: Content, now: i64) -> Option<u64> {
         let content = match content {
-            Content::Text(t) if t.trim().is_empty() => return None,
-            Content::Text(t) if t.chars().count() > MAX_TEXT => Content::Text(t.chars().take(MAX_TEXT).collect()),
+            Content::Text(t) if t.trim().is_empty() || t.chars().count() > MAX_TEXT => return None,
             c => c,
         };
         let id = match self.items.iter_mut().find(|i| i.content == content) {
@@ -185,7 +184,8 @@ mod tests {
         assert_eq!(h.items().iter().map(|i| i.at).collect::<Vec<_>>(), [3, 2]);
         assert_eq!(h.push(text("  \n"), 4), None);
         h.push(text(&"x".repeat(6000)), 5);
-        assert!(matches!(&h.items()[0].content, Content::Text(t) if t.len() == MAX_TEXT));
+        assert!(matches!(&h.items()[0].content, Content::Text(t) if t.len() == 6000), "a long copy is kept whole");
+        assert_eq!(h.push(text(&"x".repeat(MAX_TEXT + 1)), 6), None);
     }
 
     #[test]

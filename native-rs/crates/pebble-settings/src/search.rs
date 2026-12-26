@@ -22,7 +22,7 @@ fn home(prefix: &str) -> Option<Tab> {
 
 /// words that are states, not settings (shown only sometimes: nothing to go to), or Pebble-only (M6)
 const NOT_FOUND: &[&str] = &["colors.custom", "colors.revert", "connectors.on", "connectors.off", "connectors.attention", "connectors.starting",
-    "general.taken", "general.reset", "size.reset", "advanced.restartNow", "advanced.historyCleared", "advanced.scene", "advanced.sceneHint",
+    "general.taken", "general.reset", "size.reset", "advanced.restartNow", "advanced.historyCleared", "advanced.removeAllConfirm", "advanced.remove", "advanced.scene", "advanced.sceneHint",
     "advanced.sceneOff", "connectors.add", "general.pressKeys"];
 
 #[derive(Clone, Debug, PartialEq)]

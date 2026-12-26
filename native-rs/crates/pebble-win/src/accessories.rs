@@ -3,7 +3,7 @@
 //    shows the same number), read from the device tree (cfgmgr32)
 //  - game controllers Windows knows (Xbox and others, through Windows.Gaming.Input)
 //  - Razer wireless mice and keyboards through their receiver: the request Razer Synapse makes (a HID feature
-//    report, documented by the OpenRazer project). A device that does not answer it is not asked again.
+//    report, documented by the OpenRazer project)
 //  - Logitech devices through HID++ 2.0 (as Logitech's own software; documented by the Solaar project)
 // batteries() blocks (up to a few seconds with a Logitech receiver: each empty slot waits 0.5 s): call it from a
 // worker, every 30 s or so. It is not reentrant-safe to call from two threads at once (Razer's cache is locked).
@@ -173,7 +173,10 @@ fn bluetooth() -> Vec<(String, String, Option<Kind>, i32)> {
 
 fn controllers() -> Vec<(String, String, i32, bool)> {
     let Ok(all) = RawGameController::RawGameControllers() else { return vec![] }; // no game controller support
-    all.into_iter().filter_map(|c| {
+    // by index up to the size read once: the list's own iterator runs until GetAt fails, and while a game set up
+    // its controllers it never did, filling memory at ~1 GB per 15 s (11 Dec 2026)
+    let n = all.Size().unwrap_or(0).min(16);
+    (0..n).filter_map(|i| all.GetAt(i).ok()).filter_map(|c| {
         let b = c.TryGetBatteryReport().ok()?;
         let full = b.FullChargeCapacityInMilliwattHours().ok()?.Value().ok()?;
         let left = b.RemainingCapacityInMilliwattHours().ok()?.Value().ok()?;
@@ -234,8 +237,12 @@ impl Drop for Hid {
 
 // ---------- Razer ----------
 
-/// A Razer receiver's path → the transaction id it answers to (0: it has no battery to report).
-static RAZER: Mutex<Option<HashMap<String, u8>>> = Mutex::new(None);
+/// A Razer receiver's last reading, and the transaction id it answers to.
+#[derive(Clone, Debug, PartialEq)]
+struct Razer { tid: u8, name: String, level: i32, charging: bool }
+
+/// By the receiver's path.
+static RAZER: Mutex<Option<HashMap<String, Razer>>> = Mutex::new(None);
 
 /// One Razer request (class 0x07: power; 0x80 battery, 0x84 charging): report id 0, then Razer's 90-byte report.
 pub fn razer_request(tid: u8, id: u8) -> [u8; 91] {
@@ -265,7 +272,17 @@ fn razer_ask(h: &Hid, tid: u8, id: u8) -> Option<u8> {
     }
 }
 
-/// Razer receivers (vendor 1532), each asked for its battery and charging; the ones without a battery are remembered.
+/// A new reading (`ask`: transaction id, request), or the last one when the device did not answer: a sleeping mouse
+/// or a busy receiver misses one now and then.
+fn razer_read(last: Option<Razer>, name: impl FnOnce() -> String, mut ask: impl FnMut(u8, u8) -> Option<u8>) -> Option<Razer> {
+    let tids = last.as_ref().map_or(vec![0x1F, 0x3F, 0xFF], |l| vec![l.tid]);
+    match tids.into_iter().find_map(|t| ask(t, 0x80).map(|b| (t, b))) {
+        Some((tid, b)) if b > 0 => Some(Razer { tid, name: name(), level: razer_percent(b), charging: ask(tid, 0x84) == Some(1) }),
+        _ => last, // 0: the device is asleep or off
+    }
+}
+
+/// Razer receivers (vendor 1532), each asked for its battery and charging.
 fn razer(paths: &[String]) -> Vec<(String, String, i32, bool)> {
     let mut found = vec![];
     let mut guard = RAZER.lock().unwrap_or_else(|e| e.into_inner());
@@ -274,17 +291,12 @@ fn razer(paths: &[String]) -> Vec<(String, String, i32, bool)> {
         let p = path.to_lowercase();
         // the control interface: the first (mi_00), or the only one when a device has a single interface
         if !p.contains("vid_1532") || (p.contains("&mi_") && !p.contains("&mi_00")) { continue }
-        let before = known.get(&p).copied();
-        if before == Some(0) { continue }
         // no read/write access: feature reports only, shared with Synapse
         let Some(h) = Hid::open(path, 0, FILE_FLAGS_AND_ATTRIBUTES(0)) else { continue };
-        let tids = before.map_or(vec![0x1F, 0x3F, 0xFF], |t| vec![t]);
-        let answer = tids.iter().find_map(|&t| razer_ask(&h, t, 0x80).map(|b| (t, b)));
-        known.insert(p.clone(), answer.map_or(0, |(t, _)| t));
-        let Some((tid, battery)) = answer else { continue };
-        if battery == 0 { continue } // the device is asleep or off
-        let name = h.product().unwrap_or_else(|| "Razer".into());
-        found.push((format!("razer:{p}"), name, razer_percent(battery), razer_ask(&h, tid, 0x84) == Some(1)));
+        let name = || h.product().unwrap_or_else(|| "Razer".into());
+        let Some(r) = razer_read(known.get(&p).cloned(), name, |t, id| razer_ask(&h, t, id)) else { continue };
+        found.push((format!("razer:{p}"), r.name.clone(), r.level, r.charging));
+        known.insert(p, r);
     }
     found
 }
@@ -435,6 +447,17 @@ mod tests {
         r[1] = 0x01;
         assert_eq!(razer_answer(&r, 0x80), None, "busy, not done");
         assert_eq!((razer_percent(255), razer_percent(128), razer_percent(0)), (100, 50, 0));
+    }
+
+    #[test]
+    fn a_missed_razer_answer_keeps_the_last_reading() {
+        let read = |last, battery: Option<u8>| razer_read(last, || "Viper".into(), |t, id| if t != 0x3F { None } else if id == 0x80 { battery } else { Some(0) });
+        assert_eq!(read(None, None), None, "never answered: not shown");
+        let first = read(None, Some(255)); // after a miss it is still asked
+        assert_eq!(first, Some(Razer { tid: 0x3F, name: "Viper".into(), level: 100, charging: false }));
+        assert_eq!(read(first.clone(), None), first);
+        assert_eq!(read(first.clone(), Some(0)), first, "asleep");
+        assert_eq!(read(first, Some(128)).map(|r| r.level), Some(50));
     }
 
     #[test]

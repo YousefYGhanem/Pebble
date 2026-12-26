@@ -239,7 +239,7 @@ fn grid(ui: &mut Ui, v: &View, title: &str, items: Vec<(String, Mood, Option<&st
     let top = ui.y;
     for (i, (label, mood, outfit)) in items.iter().enumerate() {
         let (x, y) = (ui.x + (i % per) as f32 * cell, top + (i / per) as f32 * (cell + 10.0));
-        ui.rect(x, y, cell - 12.0, cell, 14.0, ui.pal.s1)?;
+        ui.pal.card(ui.c, Frame { x, y, w: cell - 12.0, h: cell }, 18.0, None)?;
         pip_at(ui, v, x + (cell - 12.0) / 2.0, y + 78.0, 64.0, *mood, *outfit, t, still)?;
         let tx = ui.layout(label, &ui.pal.font(0.9), cell - 20.0)?;
         ui.c.text(&tx, x + (cell - 12.0 - tx.width) / 2.0, y + cell - tx.height - 10.0, ui.pal.muted);

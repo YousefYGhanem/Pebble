@@ -6,13 +6,13 @@ use std::sync::LazyLock;
 
 pub(crate) const DEF: Def = Def {
     id: "localhost", name: "Local servers", icon: "web",
-    description: "Your dev servers on this PC (localhost:3000, 5173…): which are up, as a chip and a card you click to open, and a notification when one stops.",
+    description: "Your dev servers on this PC (localhost:3000, 5173…): which are up, as a chip and a card where you open or stop each one, and a notification when one stops.",
     secrets: &[],
     fields: || vec![
         field("ports", "Ports to watch", FieldKind::List, false, json!(["3000", "5173", "8080", "4200", "8000"])),
         field("stopped", "Tell me when one stops", FieldKind::Bool, false, json!(true)),
     ],
-    make: || Box::new(Localhost),
+    make: || Box::<Localhost>::default(),
 };
 
 static PREFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(https?://)?(localhost|127\.0\.0\.1)?:?").unwrap());
@@ -29,7 +29,13 @@ pub(crate) fn ports(list: &[String]) -> Vec<u16> {
     out
 }
 
-pub(crate) struct Localhost;
+/// what answered at the last look, since Pebble started (not kept: after a reboot every server is gone, and you know)
+#[derive(Default)]
+pub(crate) struct Localhost {
+    was: Option<Vec<u16>>,
+    /// the ones you stopped here: no news
+    stopped: Vec<u16>,
+}
 
 impl Connector for Localhost {
     fn every(&self, _: &Cx) -> Option<Duration> { Some(Duration::from_secs(15)) }
@@ -42,14 +48,25 @@ impl Connector for Localhost {
             cx.show("chip", Widget { link: open.clone(), ..widget(Kind::Chip, "", text, "", Tone::Ok) });
         }
         let text = if up.is_empty() { "None running".into() } else { format!("{} running", up.len()) };
-        let items = lines(watch.iter().map(|p| format!("{} localhost:{p}", if up.contains(p) { "●" } else { "○" })));
-        cx.show("card", Widget { items, link: open, ..widget(Kind::Card, "Local servers", text, "web", if up.is_empty() { Tone::Info } else { Tone::Ok }) });
+        let rows = up.iter().map(|p| Row {
+            id: p.to_string(), text: format!("localhost:{p}"), tone: Tone::Ok, link: Some(format!("http://localhost:{p}/")),
+            buttons: vec![Button { id: "stop".into(), label: "Stop".into(), sure: true }], ..Default::default()
+        }).collect();
+        let down: Vec<String> = watch.iter().filter(|p| !up.contains(p)).map(u16::to_string).collect();
+        let items = lines((!down.is_empty()).then(|| format!("Not running: {}", down.join(", "))));
+        cx.show("card", Widget { rows, items, link: open, ..widget(Kind::Card, "Local servers", text, "web", if up.is_empty() { Tone::Info } else { Tone::Ok }) });
         // one that was up and stopped answering
-        let was: Vec<u16> = cx.stored("up").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_u64()).map(|v| v as u16).collect()).unwrap_or_default();
-        if cx.flag("stopped", true) {
-            for p in was.iter().filter(|p| !up.contains(p)) { cx.notify("A local server stopped", &format!("localhost:{p} is not answering any more"), None) }
+        if let Some(was) = &self.was && cx.flag("stopped", true) {
+            for p in was.iter().filter(|p| !up.contains(p) && !self.stopped.contains(p)) { cx.notify("A local server stopped", &format!("localhost:{p} is not answering any more"), None) }
         }
-        cx.set_stored("up", json!(up));
+        self.stopped.retain(|p| !up.contains(p));
+        self.was = Some(up);
+        Ok(())
+    }
+    fn act(&mut self, cx: &mut Cx, row: &str, _button: &str) -> Result<(), String> {
+        let port = row.parse().map_err(|_| "not a port".to_string())?;
+        (cx.net.stop_port)(port)?;
+        self.stopped.push(port);
         Ok(())
     }
 }
@@ -69,12 +86,19 @@ mod tests {
     #[test]
     fn up_ones_as_chip_and_card_and_a_notification_when_one_stops() {
         let mut c = cx("localhost", json!({ "ports": ["3000", "5173"] }), fake(vec![("http://localhost:3000/", 404, ""), ("http://localhost:5173/", 200, "")]).0);
-        Localhost.run(&mut c).unwrap();
+        let mut l = Localhost::default();
+        l.run(&mut c).unwrap();
         let chip = shown(&c, "chip").unwrap();
         assert_eq!((chip.text.as_str(), chip.link.as_deref()), ("● :3000 :5173", Some("http://localhost:3000/")));
-        c.fetch = fake(vec![("http://localhost:5173/", 200, "")]).0;
-        Localhost.run(&mut c).unwrap();
+        let row = &shown(&c, "card").unwrap().rows[0];
+        assert_eq!((row.text.as_str(), row.buttons[0].label.as_str(), row.buttons[0].sure), ("localhost:3000", "Stop", true));
+        c.net.fetch = fake(vec![("http://localhost:5173/", 200, "")]).0;
+        l.run(&mut c).unwrap();
         assert_eq!(notices(&c), [("A local server stopped".to_string(), "localhost:3000 is not answering any more".to_string())]);
-        assert_eq!(shown(&c, "card").unwrap().items[0].text, "○ localhost:3000");
+        assert_eq!(shown(&c, "card").unwrap().items[0].text, "Not running: 3000");
+        // a fresh start (after a reboot) never tells about servers from before it
+        let mut fresh = cx("localhost", json!({ "ports": ["3000"] }), fake(vec![]).0);
+        Localhost::default().run(&mut fresh).unwrap();
+        assert!(notices(&fresh).is_empty());
     }
 }

@@ -9,7 +9,7 @@ use pebble_core::{info, t, warn};
 use pebble_hub::{Event, Hub, Options, WindowInfo};
 use pebble_island::island::{Effect, Peek};
 use pebble_island::modes::Mode;
-use pebble_state::today::{self, Days, UsageWindow, usage_alerts};
+use pebble_state::today::{self, Days, UsageWindow, forecast, usage_alerts};
 use pebble_state::{Agent, Ask, HistoryItem, Session, Usage, history};
 use std::collections::{HashMap, HashSet};
 use std::os::windows::process::CommandExt;
@@ -73,6 +73,11 @@ pub struct Agents {
     install: pebble_agents::Install,
     dsh: Option<pebble_agents::dsh::Follower>,
     alerted: HashMap<String, u32>,
+    /// limits at 90% or more: you hear when they start over
+    resets: Vec<(Agent, UsageWindow, i64)>,
+    /// an agent works (not a script or a web chat); and the PC is held awake for it
+    working: bool,
+    awake: bool,
     checked_bg: HashSet<String>,
     later: Vec<(Instant, Later)>,
     done_batch: Vec<Session>,
@@ -98,7 +103,7 @@ impl Agents {
         let history = std::fs::read_to_string(&history_file).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         let days_file = dir.join("today.json");
         let days = std::fs::read_to_string(&days_file).ok().and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_else(|| { let now = pebble_core::time::now_ms(); Days { today: today::empty_day(now, pebble_core::time::utc_offset_minutes(now)), yesterday: None } });
+            .unwrap_or_else(|| { let now = pebble_core::time::now_ms(); Days::new(now, pebble_core::time::utc_offset_minutes(now)) });
         let exe = std::env::current_exe().unwrap_or_default();
         let app_id = app_id();
         let name = if crate::installed() { "Pebble Native" } else { "Pebble Native (dev)" };
@@ -119,7 +124,7 @@ impl Agents {
         });
         let mut a = Agents {
             hub, history, history_file, days, days_file, rx, install: pebble_agents::Install { port, token, exe }, dsh: None,
-            alerted: HashMap::new(), checked_bg: HashSet::new(), later: vec![], done_batch: vec![], codex_last: String::new(), counts: (0, 0), tip: crate::tray::tip(0, 0, false),
+            alerted: HashMap::new(), resets: vec![], working: false, awake: false, checked_bg: HashSet::new(), later: vec![], done_batch: vec![], codex_last: String::new(), counts: (0, 0), tip: crate::tray::tip(0, 0, false),
         };
         a.apply(settings);
         a
@@ -133,6 +138,9 @@ impl Agents {
         let install = self.install.clone();
         if self.hub.is_some() {
             let _ = std::thread::Builder::new().name("connect".into()).spawn(move || {
+                // one at a time: two at once would both rewrite the same agent config files
+                static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+                let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
                 for (a, want) in pebble_agents::adapters(&install).into_iter().zip(on) {
                     let want = want && (a.available)();
                     let has = (a.installed)();
@@ -211,18 +219,44 @@ fn attach(id: &str) {
     if let Err(e) = r { warn!("agents", "claude attach: {e}"); }
 }
 
+fn window_key(w: UsageWindow) -> &'static str { match w { UsageWindow::FiveHour => "fiveHour", UsageWindow::SevenDay => "sevenDay", UsageWindow::Spend => "spend" } }
+
+/// A limit at 90% or more goes on the list of what to say when it starts over; each window once.
+fn wait_for_reset(list: &mut Vec<(Agent, UsageWindow, i64)>, agent: Agent, u: &Usage, now: i64) {
+    let limits = [(UsageWindow::FiveHour, u.five_hour.map(|w| (w.used, w.resets_at))), (UsageWindow::SevenDay, u.seven_day.map(|w| (w.used, w.resets_at))), (UsageWindow::Spend, u.spend.map(|w| (w.used, w.resets_at)))];
+    for (window, l) in limits {
+        let Some((used, at)) = l else { continue };
+        if used < 90.0 || at <= now { continue }
+        list.retain(|(a, w, _)| (*a, *w) != (agent, window));
+        list.push((agent, window, at));
+    }
+}
+
 impl App {
     /// The island looks at you: not tucked away.
     fn island_seen(&self) -> bool { self.island.mode() != Mode::Tucked }
 
     pub fn push_state(&mut self) {
         let Some(h) = &self.agents.hub else { return };
-        if self.scene.is_some() { return }
         let mut sessions = h.sessions();
+        self.agents.working = sessions.iter().any(|s| s.status == pebble_state::Status::Running && !matches!(s.agent, Agent::Cli | Agent::Web));
+        if self.scene.is_some() { return }
         self.agents.counts = (sessions.iter().filter(|s| s.status == pebble_state::Status::Running).count(), sessions.iter().filter(|s| s.ask.is_some()).count());
         sessions.extend(self.chat.sessions());
         self.island.set_state(sessions, h.usage(), self.agents.history.clone(), pebble_core::time::now_ms());
     }
+
+    /// Settings → Notifications: while an agent works on a plugged-in PC, it doesn't fall asleep (looked at every 400 ms).
+    pub fn apply_awake(&mut self) {
+        let want = self.store.settings.features.keep_awake && self.agents.working && pebble_win::peeks::power().0 != Some(false);
+        if want == self.agents.awake { return }
+        self.agents.awake = want;
+        pebble_win::power::keep_awake(want);
+        info!("agents", "{}", if want { "the PC stays awake: an agent works" } else { "the PC may sleep again" });
+    }
+
+    /// Explorer restarted: the tray icon again, as it was.
+    pub fn tray_again(&mut self) { crate::tray::add(self.win.hwnd, &self.store.settings.general.icon, &self.agents.tip) }
 
     /// The tray's tooltip follows the sessions and the tuck (NIM_MODIFY only when the words change).
     pub fn tray_tip(&mut self) {
@@ -329,6 +363,12 @@ impl App {
                 self.agents.set_days(d);
                 self.push_state();
                 self.usage_alert(agent, prev.as_ref(), &next);
+                wait_for_reset(&mut self.agents.resets, agent, &next, now);
+            }
+            Msg::Hub(Event::Cost(agent, session, usd)) => {
+                let now = pebble_core::time::now_ms();
+                let d = today::add_cost(&self.agents.days, now, pebble_core::time::utc_offset_minutes(now), agent, &session, usd);
+                if d != self.agents.days { self.agents.set_days(d); self.push_day(); }
             }
             Msg::Expand(Some(t)) if t == OPEN_DIAGNOSTICS => self.settings_open(Some(pebble_settings::Tab::Advanced)),
             Msg::Expand(id) => self.island.expand(id.as_deref()),
@@ -373,20 +413,40 @@ impl App {
     fn usage_alert(&mut self, agent: Agent, prev: Option<&Usage>, next: &Usage) {
         if !self.store.settings.features.usage_alerts { return }
         for a in usage_alerts(prev, next) {
-            let window = match a.window { UsageWindow::FiveHour => "fiveHour", UsageWindow::SevenDay => "sevenDay", UsageWindow::Spend => "spend" };
+            let window = window_key(a.window);
             // the status line and Anthropic's own reading can differ by a point: one alert per level and window
             let once = format!("{}:{window}:{}", agent.id(), (a.resets_at as f64 / 600_000.0).round() as i64);
             if self.agents.alerted.get(&once).is_some_and(|l| *l >= a.level) { continue }
             self.agents.alerted.insert(once, a.level);
+            let now = pebble_core::time::now_ms();
             let when = if a.window == UsageWindow::FiveHour { pebble_core::time::clock_time(a.resets_at) } else { pebble_core::time::day_time(a.resets_at) };
+            let limit = match a.window { UsageWindow::FiveHour => next.five_hour, UsageWindow::SevenDay => next.seven_day, UsageWindow::Spend => None };
+            let full = forecast(limit, a.window, now).and_then(|f| f.full_at).map(|at| t("m.usageFull", &[("when", &pebble_island::words::soon_or_day(at, now))]));
             let key = if a.level >= 100 { "m.usageReached" } else { match a.window { UsageWindow::FiveHour => "m.usageSession", UsageWindow::SevenDay => "m.usageWeek", UsageWindow::Spend => "m.usageSpend" } };
             let n = a.level.to_string();
             let title = t(key, &[("agent", agent.name()), ("n", &n), ("window", &t(&format!("m.window.{window}"), &[]))]);
-            let body = if a.resets_at > 0 { t("m.usageResets", &[("when", &when)]) } else { String::new() };
+            let body = full.into_iter().chain((a.resets_at > 0).then(|| t("m.usageResets", &[("when", &when)]))).collect::<Vec<_>>().join(" · ");
             self.toast(&title, &body, None, None);
             self.island.worry();
             self.island.show_peek(Peek { icon: "focus", title, sub: body, value: format!("{n}%"), ring: a.level as f32 / 100.0, warn: a.level >= 90 });
         }
+    }
+
+    /// Each second: a limit that was nearly full has started over. A toast, a peek and a happy Pip.
+    pub fn reset_look(&mut self, now: i64) {
+        let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.agents.resets).into_iter().partition(|(_, _, at)| *at < now);
+        self.agents.resets = rest;
+        if due.is_empty() { return }
+        self.push_state();
+        if self.store.settings.features.usage_alerts {
+            for (agent, window, _) in due {
+                let key = window_key(window);
+                self.toast(&t("m.usageFresh", &[("agent", agent.name()), ("window", &t(&format!("m.window.{key}"), &[]))]), &t("m.usageFreshBody", &[]), None, None);
+                self.island.show_peek(Peek { icon: "agents", title: t("i.peek.usageFresh", &[("agent", agent.name())]), sub: t(&format!("i.usage.{key}"), &[]), value: "0%".into(), ring: 0.0, warn: false });
+                self.island.cheer("done");
+            }
+        }
+        self.changed();
     }
 
     /// Claude Code's background sessions (claude --bg) run with no terminal: which they are comes from
@@ -511,6 +571,19 @@ mod tests {
         let r = super::output_within(cmd("/c ping -n 30 127.0.0.1"), std::time::Duration::from_secs(1));
         assert!(r.is_err());
         assert!(t.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_nearly_full_limit_waits_for_its_reset_once() {
+        use pebble_state::{Agent, Usage, Window, today::UsageWindow};
+        let u = |used, resets_at| Usage { five_hour: Some(Window { used, resets_at }), seven_day: Some(Window { used: 40.0, resets_at: 9_000 }), ..Default::default() };
+        let mut list = vec![];
+        super::wait_for_reset(&mut list, Agent::Claude, &u(80.0, 5_000), 1_000);
+        super::wait_for_reset(&mut list, Agent::Claude, &u(95.0, 900), 1_000); // that reset has passed
+        assert!(list.is_empty());
+        super::wait_for_reset(&mut list, Agent::Claude, &u(92.0, 5_000), 1_000);
+        super::wait_for_reset(&mut list, Agent::Claude, &u(100.0, 5_100), 1_000);
+        assert_eq!(list, [(Agent::Claude, UsageWindow::FiveHour, 5_100)]);
     }
 
     #[test]

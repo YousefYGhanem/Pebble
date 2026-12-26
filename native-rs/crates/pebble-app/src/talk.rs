@@ -3,6 +3,7 @@
 // Workers post `Ev` back through the agents' channel; `push_chat` turns it all into the island's `Chat`.
 use crate::App;
 use crate::agents::{Msg, post};
+use pebble_ai::actions::{Act, Did, Done, State};
 use pebble_ai::chat::Chat as Ai;
 use pebble_ai::voices::{EngineState, Voices};
 use pebble_ai::{Look, Role};
@@ -14,6 +15,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant as Clock};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, SetFocus};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, KillTimer, SetTimer};
 
 pub enum Ev {
     /// the conversation moved on (a chunk, an answer, an error)
@@ -30,6 +34,8 @@ pub enum Ev {
     Translated(String, Result<String, String>),
     /// Fix in Word moved on
     Word(WordEv),
+    /// Pip wants to do something (or, false, asks whether he could): the AI's thread waits for the answer
+    Act(Act, bool, std::sync::mpsc::Sender<Result<Done, String>>),
 }
 
 pub enum WordEv { Read(String), Fixes(Vec<pebble_ai::word::Fix>), Applied { applied: usize, picked: usize }, Failed(String) }
@@ -53,6 +59,9 @@ pub struct Talk {
     fetching: bool,
     /// the newest translation asked for, and its result once back
     translating: Arc<std::sync::Mutex<String>>,
+    /// ends the Translate or Fix in Word question still running (a newer one, or closing the panel)
+    translate_stop: Arc<AtomicBool>,
+    word_stop: Arc<AtomicBool>,
     translated: Option<(String, Result<String, String>)>,
     /// "Copied" shows until then
     copied: Option<Clock>,
@@ -61,6 +70,7 @@ pub struct Talk {
     /// the window Pip was last shown (Fix in Word reads and changes it)
     look_hwnd: isize,
     word: Option<Word>,
+    pub voice: crate::voice::Voice,
 }
 
 impl Talk {
@@ -69,8 +79,20 @@ impl Talk {
             ai: Arc::new(Ai::new(dir)),
             voices: Arc::new(Voices::new(&dir.join("voices"), || {})),
             windows: None, speaking: None, set_box: None, hid: false, typed: String::new(), clip: None, rates: None, fetching: false,
-            translating: Default::default(), translated: None, copied: None, picking: None, look_hwnd: 0, word: None,
+            translating: Default::default(), translate_stop: Default::default(), word_stop: Default::default(), translated: None, copied: None, picking: None, look_hwnd: 0, word: None, voice: Default::default(),
         }
+    }
+}
+
+/// What Pip did in the island's words ("Timer: pasta, 10:00").
+fn did(d: &Did) -> pebble_island::chat::Did {
+    let l = &d.label;
+    let name = if l.name.is_empty() { t("i.timer.name", &[]) } else { l.name.clone() };
+    let time = l.at.map_or_else(|| pebble_island::chat::clock(l.seconds), |at| crate::day::when(at, pebble_core::time::now_ms()));
+    pebble_island::chat::Did {
+        id: d.id, text: t(&format!("i.act.{}", l.key), &[("name", &name), ("n", &l.n.to_string()), ("time", &time)]),
+        waiting: d.state == State::Waiting, done: d.state == State::Done, undo: d.undo,
+        note: if matches!(d.state, State::Waiting | State::Done) { String::new() } else { t(&format!("i.act.state.{}", d.state.key()), &[]) },
     }
 }
 
@@ -95,7 +117,7 @@ impl App {
             name: s.pip.name.clone(),
             provider: pebble_ai::provider(&s.chat.provider).name.to_string(),
             ready: st.ready,
-            messages: st.messages.iter().map(|m| Message { id: m.at as u64, user: m.role == Role::User, text: m.text.clone(), look: m.look.as_ref().map(|l| l.title.clone()) }).collect(),
+            messages: st.messages.iter().map(|m| Message { id: m.at as u64, user: m.role == Role::User, text: m.text.clone(), look: m.look.as_ref().map(|l| l.title.clone()), acts: m.actions.iter().map(did).collect() }).collect(),
             busy: st.busy,
             error: st.error,
             sign_in: st.sign_in,
@@ -122,7 +144,12 @@ impl App {
         if text.eq_ignore_ascii_case("/login") || text.eq_ignore_ascii_case("/log in") { self.chat_do(Do::ChatSignIn); return }
         let (ai, s, name) = (self.talk.ai.clone(), self.store.settings.chat.clone(), self.store.settings.pip.name.clone());
         let _ = std::thread::Builder::new().name("chat".into()).spawn(move || {
-            let answer = ai.send(&s, &name, &text, &|| post(Msg::Talk(Ev::Changed)));
+            let world = |a: &Act, go: bool| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                post(Msg::Talk(Ev::Act(a.clone(), go, tx)));
+                rx.recv().unwrap_or_else(|_| Err("Pebble is closing".into()))
+            };
+            let answer = ai.send(&s, &name, &text, &|| post(Msg::Talk(Ev::Changed)), &world);
             post(Msg::Talk(Ev::Changed));
             if let Some(a) = answer { post(Msg::Talk(Ev::Answered(a))); }
         });
@@ -136,6 +163,8 @@ impl App {
             Do::ChatEnter(text) => if !self.instant_enter(&text) { self.chat_send(&text) },
             Do::ChatAsk(text) => self.chat_send(&text),
             Do::ChatStop => self.talk.ai.stop(),
+            Do::ChatAnswer(id, yes) => self.talk.ai.answer(id, yes),
+            Do::ChatUndo(id) => self.pip_undo(id),
             Do::ChatClear => { self.talk.ai.clear(); self.stop_reading(); }
             Do::ChatWindows => {
                 let me = std::process::id();
@@ -150,14 +179,18 @@ impl App {
             }
             Do::WordCheck => {
                 self.talk.word = Some(Word { busy: true, ..Word::default() });
+                self.talk.word_stop.store(true, Ordering::Relaxed);
+                let stop = Arc::new(AtomicBool::new(false));
+                self.talk.word_stop = stop.clone();
                 let (hwnd, ai, s) = (self.talk.look_hwnd, self.talk.ai.clone(), self.store.settings.chat.clone());
                 let _ = std::thread::Builder::new().name("word".into()).spawn(move || {
-                    let tell = |e| post(Msg::Talk(Ev::Word(e)));
+                    // a check that was ended (closed, or checked again) tells nothing: the panel is someone else's now
+                    let tell = |e| if !stop.load(Ordering::Relaxed) { post(Msg::Talk(Ev::Word(e))) };
                     match pebble_win::word::read(hwnd) {
                         Err(e) => tell(WordEv::Failed(e)),
                         Ok(d) => {
                             tell(WordEv::Read(d.name));
-                            tell(match pebble_ai::word::fixes_for(&ai, &s, &d.text) { Ok(f) => WordEv::Fixes(f), Err(e) => WordEv::Failed(e.to_string()) });
+                            tell(match pebble_ai::word::fixes_for(&ai, &s, &d.text, &stop) { Ok(f) => WordEv::Fixes(f), Err(e) => WordEv::Failed(e.to_string()) });
                         }
                     }
                 });
@@ -173,8 +206,8 @@ impl App {
                     post(Msg::Talk(Ev::Word(e)));
                 });
             },
-            Do::WordClose => self.talk.word = None,
-            Do::ChatDictate => { if let Err(e) = pebble_win::dictate::dictate() { warn!("dictate", "{e}"); } }
+            Do::WordClose => { self.talk.word_stop.store(true, Ordering::Relaxed); self.talk.word = None }
+            Do::ChatDictate => self.dictate(),
             Do::ChatSignIn => {
                 // its own sign-in, in a console window you can see (it opens the browser to log in)
                 let cmd = if self.store.settings.chat.provider == "codex-cli" { "codex login" } else { "claude auth login" };
@@ -188,6 +221,44 @@ impl App {
             _ => {}
         }
         self.push_chat();
+    }
+
+    /// Windows voice typing writes where the keyboard is, and a click on the mic leaves it in your other app: Pip's box takes it first.
+    fn dictate(&mut self) {
+        self.island.chat_focus();
+        self.take_keyboard();
+        std::thread::sleep(Duration::from_millis(150));
+        if let Err(e) = pebble_win::dictate::dictate() { warn!("dictate", "{e}"); return }
+        if !self.store.settings.chat.voice_send { return }
+        self.talk.voice.start(self.island.chat_words().0, Clock::now());
+        unsafe { SetTimer(Some(self.win.hwnd), crate::T_VOICE, 100, None); }
+    }
+
+    /// While voice typing is on: what you said goes to Pip (or to its instant answer) once you stop talking.
+    pub fn voice_tick(&mut self) {
+        if !self.island.open || self.island.page_id != PageId::Chat { self.talk.voice.stop(); }
+        let (text, composing) = self.island.chat_words();
+        let done = self.talk.voice.quiet(&text, composing, Clock::now()) && !self.talk.ai.state(&self.store.settings.chat).busy;
+        if done { self.talk.voice.stop(); }
+        if !self.talk.voice.on() { unsafe { let _ = KillTimer(Some(self.win.hwnd), crate::T_VOICE); } }
+        if !done { return }
+        if !text.trim().is_empty() { self.chat_do(Do::ChatEnter(text)); }
+        self.changed();
+        // voice typing listens to the box you are in: out for a moment, so it does not go on with what Pip reads aloud
+        unsafe { let _ = SetFocus(None); SetTimer(Some(self.win.hwnd), crate::T_VOICE_END, 400, None); }
+    }
+
+    pub fn voice_end(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.win.hwnd), crate::T_VOICE_END);
+            if GetForegroundWindow() == self.win.hwnd { let _ = SetFocus(Some(self.win.hwnd)); }
+        }
+    }
+
+    /// You type or edit by hand: you send it yourself.
+    pub fn voice_key(&mut self, vk: u16, scan: u8) {
+        let down = |k: i32| unsafe { GetKeyState(k) } < 0;
+        if self.talk.voice.on() && crate::voice::by_hand(vk, scan, down(0x11) || down(0x5B) || down(0x5C)) { self.talk.voice.stop(); }
     }
 
     fn stop_reading(&mut self) { self.talk.speaking = None; pebble_win::speech::stop(); }
@@ -246,6 +317,7 @@ impl App {
     pub fn talk_msg(&mut self, ev: Ev) {
         match ev {
             Ev::Changed => {}
+            Ev::Act(a, go, reply) => return self.pip_act(&a, go, reply),
             Ev::Answered(text) => if self.store.settings.chat.read_aloud {
                 let id = self.talk.ai.state(&self.store.settings.chat).messages.last().map_or(0, |m| m.at as u64);
                 self.say(id, &text);
@@ -269,7 +341,8 @@ impl App {
                     WordEv::Read(doc) => w.doc = doc,
                     WordEv::Fixes(f) => {
                         w.busy = false;
-                        w.fixes = f.into_iter().map(|f| WordFix { find: f.find, replace: f.replace, why: f.reason, on: true }).collect();
+                        // only the six the page shows start ticked: a fix you never saw is never put in
+                        w.fixes = f.into_iter().enumerate().map(|(i, f)| WordFix { find: f.find, replace: f.replace, why: f.reason, on: i < 6 }).collect();
                     }
                     WordEv::Applied { applied, picked } => {
                         info!("word", "{applied} of {picked} fixes put in");
@@ -331,22 +404,30 @@ impl App {
                 let _ = std::thread::Builder::new().name("rates".into()).spawn(|| post(Msg::Talk(Ev::Rates(pebble_quick::fetch_rates()))));
             }
             Some(Answer::Translate { text, to }) => {
-                let key = translate_key(&text, &to);
-                if self.talk.translated.as_ref().is_some_and(|(k, _)| *k == key) { return }
-                *self.talk.translating.lock().unwrap_or_else(|e| e.into_inner()) = key.clone();
-                let (ai, s, latest) = (self.talk.ai.clone(), self.store.settings.chat.clone(), self.talk.translating.clone());
-                let lang = pebble_quick::LANG_NAMES.iter().find(|(c, _)| *c == to).map_or(to.as_str(), |(_, n)| n).to_string();
-                let _ = std::thread::Builder::new().name("translate".into()).spawn(move || {
-                    // once you stop typing for a moment; only the newest is asked
-                    std::thread::sleep(Duration::from_millis(500));
-                    if *latest.lock().unwrap_or_else(|e| e.into_inner()) != key { return }
-                    let system = format!("Translate the user's text into {lang}. Reply with the translation only: no quotes, notes or explanations.");
-                    let r = ai.complete(&s, &system, &text).map(|t| t.trim().to_string()).map_err(|e| e.to_string());
-                    post(Msg::Talk(Ev::Translated(key, r)));
-                });
+                // one that was refused is not asked again by itself: Enter does that
+                if self.talk.translated.as_ref().is_some_and(|(k, _)| *k == translate_key(&text, &to)) { return }
+                self.translate(text, to);
             }
             _ => {}
         }
+    }
+
+    fn translate(&mut self, text: String, to: String) {
+        let key = translate_key(&text, &to);
+        *self.talk.translating.lock().unwrap_or_else(|e| e.into_inner()) = key.clone();
+        self.talk.translate_stop.store(true, Ordering::Relaxed);
+        let stop = Arc::new(AtomicBool::new(false));
+        self.talk.translate_stop = stop.clone();
+        let (ai, s, latest) = (self.talk.ai.clone(), self.store.settings.chat.clone(), self.talk.translating.clone());
+        let lang = pebble_quick::LANG_NAMES.iter().find(|(c, _)| *c == to).map_or(to.as_str(), |(_, n)| n).to_string();
+        let _ = std::thread::Builder::new().name("translate".into()).spawn(move || {
+            // once you stop typing for a moment; only the newest is asked
+            std::thread::sleep(Duration::from_millis(500));
+            if *latest.lock().unwrap_or_else(|e| e.into_inner()) != key { return }
+            let system = format!("Translate the user's text into {lang}. Reply with the translation only: no quotes, notes or explanations.");
+            let r = ai.complete(&s, &system, &text, &stop).map(|t| t.trim().to_string()).map_err(|e| e.to_string());
+            post(Msg::Talk(Ev::Translated(key, r)));
+        });
     }
 
     /// What shows above the box for the words typed.
@@ -406,6 +487,7 @@ impl App {
             Answer::Hash { algo, text } => copy(self, &pebble_quick::digest(algo, &text)),
             Answer::Translate { text, to } => match &self.talk.translated {
                 Some((k, Ok(t))) if *k == translate_key(&text, &to) => { let t = t.clone(); copy(self, &t) }
+                Some((k, Err(_))) if *k == translate_key(&text, &to) => { self.talk.translated = None; self.translate(text, to) }
                 _ => {}
             },
             Answer::Rates | Answer::Timers => {}

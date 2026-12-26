@@ -36,10 +36,7 @@ pub enum Ev {
     Diag(Vec<(String, Option<bool>, String)>),
 }
 
-pub(crate) fn documents() -> PathBuf {
-    // shortcut: %USERPROFILE%\Documents; a folder moved elsewhere (OneDrive) needs SHGetKnownFolderPath
-    std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join("Documents")
-}
+pub(crate) fn documents() -> PathBuf { pebble_shell::open::documents() }
 
 fn shell_id(s: pebble_agents::terminals::Shell) -> &'static str {
     match s { pebble_agents::terminals::Shell::Powershell => "powershell", pebble_agents::terminals::Shell::Pwsh => "pwsh", pebble_agents::terminals::Shell::Bash => "bash" }
@@ -204,6 +201,15 @@ impl App {
                     let r = if pebble_agents::terminals::installed(&file) { pebble_agents::terminals::remove(&file) } else { pebble_agents::terminals::install(sh, &exe, min, &file) };
                     self.prefs.error = r.err();
                 }
+            }
+            Act::RemoveEverywhere => {
+                let off: serde_json::Map<String, serde_json::Value> = ["claude", "codex", "gemini", "cursor", "opencode", "aider", "dsh"].iter().map(|a| (a.to_string(), json!({ "enabled": false }))).collect();
+                self.save(&json!({ "agents": off })); // each connected one lets go (Agents::apply)
+                let docs = documents();
+                let failed: Vec<String> = pebble_agents::terminals::shells(&docs).into_iter()
+                    .filter_map(|sh| pebble_agents::terminals::remove(&pebble_agents::terminals::profile_file(sh, &docs)).err()).collect();
+                if !failed.is_empty() { self.prefs.error = Some(failed.join("; ")); }
+                pebble_core::info!("settings", "removed from every agent and shell");
             }
             Act::Connector(id) => {
                 let on = self.connectors.views().iter().any(|v| v.id == id && v.enabled);

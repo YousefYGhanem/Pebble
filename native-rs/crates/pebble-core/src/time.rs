@@ -72,6 +72,9 @@ pub fn long_date(ms: i64) -> String {
     if n > 1 { String::from_utf16_lossy(&buf[..n as usize - 1]) } else { String::new() }
 }
 
+/// "Fri 4": the short weekday and the day.
+pub fn short_date(ms: i64) -> String { format!("{} {}", day_time(ms).split(' ').next().unwrap_or(""), system_time(ms).wDay) }
+
 /// Minutes the local clock is ahead of UTC at ms (daylight saving included).
 pub fn utc_offset_minutes(ms: i64) -> i32 {
     let t = system_time(ms);
@@ -82,6 +85,13 @@ pub fn utc_offset_minutes(ms: i64) -> i32 {
     let local_min = local_days * 1440 + t.wHour as i64 * 60 + t.wMinute as i64;
     let utc_min = utc_days * 1440 + ms.rem_euclid(86_400_000) / 60_000;
     (local_min - utc_min) as i32
+}
+
+/// UTC ms of a local wall time.
+pub fn local_to_utc(y: i64, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> i64 {
+    let wall = (days_from_civil(y, mo, d) * 86_400 + i64::from(h * 3600 + mi * 60 + s)) * 1000;
+    let guess = wall - i64::from(utc_offset_minutes(wall)) * 60_000;
+    wall - i64::from(utc_offset_minutes(guess)) * 60_000
 }
 
 /// Days since 1970-01-01 of a calendar date (the inverse of `civil`).

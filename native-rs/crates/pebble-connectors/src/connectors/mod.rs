@@ -12,7 +12,7 @@ pub(crate) mod weather;
 pub(crate) mod webhook;
 
 pub(crate) use crate::api::{Connector, Cx, lines, widget};
-pub(crate) use crate::{FieldKind, Kind, Tone, Widget};
+pub(crate) use crate::{Button, FieldKind, Kind, Row, Tone, Widget};
 pub(crate) use serde_json::{Value, json};
 pub(crate) use std::time::Duration;
 

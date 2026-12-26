@@ -74,6 +74,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             ui.switch_row(&t("notify.peeks"), Some(&t("notify.peeksHint")), b("features.peeks"), toggle("features.peeks"))?;
             ui.switch_row(&t("notify.batteries"), Some(&t("notify.batteriesHint")), b("features.batteries"), toggle("features.batteries"))?;
             ui.switch_row(&t("notify.usage"), Some(&t("notify.usageHint")), b("features.usageAlerts"), toggle("features.usageAlerts"))?;
+            ui.switch_row(&t("notify.awake"), Some(&t("notify.awakeHint")), b("features.keepAwake"), toggle("features.keepAwake"))?;
             ui.end()?;
 
             // Native only for now (settings.json in Electron): words not in en.json yet
@@ -225,7 +226,8 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             for (n, (id, name, ok, hint)) in outfits.into_iter().enumerate() {
                 let cell = Frame { x: f.x + (n % 4) as f32 * (f.w / 4.0), y: f.y + (n / 4) as f32 * 46.0, w: f.w / 4.0 - 8.0, h: 40.0 };
                 let on = p.outfit == id;
-                ui.rect(cell.x, cell.y, cell.w, cell.h, 8.0, if on { ui.pal.accent } else if ui.hovered(cell) && ok { ui.pal.s3 } else { ui.pal.s2 })?;
+                ui.rect(cell.x, cell.y, cell.w, cell.h, 10.0, if on { ui.pal.accent } else if ui.hovered(cell) && ok { ui.pal.s3 } else { ui.pal.s2 })?;
+                if on { ui.pal.raise(ui.c, cell, 10.0)?; } else { ui.pal.edge(ui.c, cell, 10.0)?; }
                 let (fg, a) = (if on { ui.pal.on_accent } else { ui.pal.text }, if ok { 1.0 } else { 0.45 });
                 let th = ui.text(&name, &ui.pal.font(0.88), cell.x + 10.0, cell.y + if hint.is_some() { 4.0 } else { 11.0 }, cell.w - 16.0, fg.alpha(a))?;
                 if let Some(h) = &hint { ui.text(h, &ui.pal.font(0.76), cell.x + 10.0, cell.y + 5.0 + th, cell.w - 16.0, if on { fg } else { ui.pal.muted })?; }
@@ -270,6 +272,8 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             if !c.model.is_empty() && !list.iter().any(|(id, _)| *id == c.model) { opts.push(choice(c.model.clone(), true, set("chat.model", json!(c.model)))); }
             opts.extend(list.iter().map(|(id, name)| choice(if name == id { id.clone() } else { format!("{name} ({id})") }, *id == c.model, set("chat.model", json!(id)))));
             ui.select_row(&t("chat.model"), Some(&hint), "model", opts)?;
+            ui.switch_row(&tv("chat.actions", &[("pip", &v.settings.pip.name)]), Some(&t("chat.actionsHint")), c.actions, toggle("chat.actions"))?;
+            ui.switch_row(&t("chat.voiceSend"), Some(&t("chat.voiceSendHint")), c.voice_send, toggle("chat.voiceSend"))?;
             ui.switch_row(&t("chat.readAloud"), Some(&t("chat.readAloudHint")), c.read_aloud, toggle("chat.readAloud"))?;
             let engine = v.voice_engine.as_str();
             let hint = if c.voice != "natural" { t("chat.voiceWindowsHint") } else if engine == "downloading" { t("chat.voiceDownloading") }
@@ -474,6 +478,14 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             ui.button(f.x, f.y, &open, On::Local("report:open".into()), true, waiting)?;
             ui.end()?;
 
+            ui.card()?;
+            let sure = ui.st.local.contains("removing");
+            let (label, on) = if sure { ("advanced.removeAllConfirm", On::Act(Act::RemoveEverywhere)) } else { ("advanced.remove", On::Local("removing".into())) };
+            let w = ui.button_size(&t(label))?;
+            let f = ui.row(&t("advanced.removeAll"), Some(&t("advanced.removeAllHint")), None, w, 30.0)?;
+            ui.button(f.x, f.y, &t(label), on, sure, false)?;
+            ui.end()?;
+
             let y = ui.y + 6.0;
             let mut x = ui.x;
             let clearing = ui.st.local.contains("clearing");
@@ -515,8 +527,9 @@ fn fold(ui: &mut Ui, id: &str, label: &str) -> Result<bool> {
 /// A look to choose (Pip's look, the app icon): Pip in those colours with its name under him.
 fn look_cell(ui: &mut Ui, f: Frame, look: &str, label: &str, on: bool, act: Act, v: &View) -> Result<()> {
     let hover = ui.hovered(f);
-    ui.rect(f.x, f.y, f.w, f.h, 10.0, if hover { ui.pal.s3 } else { ui.pal.s2 })?;
-    if on { let p = ui.c.gfx.rrect(f.x, f.y, f.w, f.h, 10.0, 10.0)?; ui.c.stroke(&p, ui.pal.accent, 2.0); }
+    ui.rect(f.x, f.y, f.w, f.h, 12.0, if on { ui.pal.accent.alpha(0.14) } else if hover { ui.pal.s3 } else { ui.pal.s2 })?;
+    if !on { ui.pal.edge(ui.c, f, 12.0)?; }
+    if on { let p = ui.c.gfx.rrect(f.x, f.y, f.w, f.h, 12.0, 12.0)?; ui.c.stroke(&p, ui.pal.accent, 2.0); }
     let p = &v.settings.pip;
     let (body, visor) = pip::colors(look, &p.body, &p.visor, &v.theme.tokens);
     pip::draw(ui.c, &PipLook { x: f.x + f.w / 2.0, y: f.y + 28.0, size: 26.0, mood: Mood::Idle, color: ui.pal.running, body, visor, ..Default::default() })?;
@@ -630,6 +643,9 @@ fn pick(ui: &mut Ui, v: &View, c: &pebble_connectors::View, fl: &pebble_connecto
 
 /// The release notes that come with Pebble Native, newest first (add each release's file here).
 pub const NOTES: &[(&str, &str)] = &[
+    ("0.9.0", include_str!("../../../release-notes/0.9.0.md")),
+    ("0.8.0", include_str!("../../../release-notes/0.8.0.md")),
+    ("0.7.1", include_str!("../../../release-notes/0.7.1.md")),
     ("0.7.0", include_str!("../../../release-notes/0.7.0.md")),
     ("0.6.0", include_str!("../../../release-notes/0.6.0.md")),
     ("0.5.0", include_str!("../../../release-notes/0.5.0.md")),
@@ -654,6 +670,8 @@ fn whats_new(ui: &mut Ui, v: &View) -> Result<()> {
     let mut x = ui.x;
     for (i, (r, _)) in releases.iter().enumerate() {
         let label = if i == 0 { format!("{r} · {}", t("whatsnew.latest")) } else { r.to_string() };
+        // a narrow window: the next button goes on a new line, not past the edge
+        if x > ui.x && x + ui.button_size(&label)? > ui.x + ui.w { x = ui.x; ui.y += 36.0; }
         x += ui.button(x, ui.y, &label, On::Local(format!("release:{r}")), i == chosen, false)? + 6.0;
         if let Some(h) = ui.hits.last_mut() { h.role = pebble_ui::a11y::Role::Tab; h.toggled = Some(i == chosen); }
     }

@@ -45,7 +45,8 @@ impl Local {
 
 /// A JSON file as a value; None when it is missing or broken (a fresh start, never a crash).
 pub(crate) fn read_json(file: &Path) -> Option<serde_json::Value> {
-    serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
+    let text = std::fs::read_to_string(file).ok()?;
+    serde_json::from_str(text.strip_prefix('\u{feff}').unwrap_or(&text)).ok()
 }
 
 /// Saves a value as JSON atomically (a temp file, then a rename), as the other stores do.
@@ -54,10 +55,23 @@ pub(crate) fn write_json(file: &Path, v: &impl Serialize) -> std::io::Result<()>
 }
 
 /// The entries of a JSON array that parse as T (a hand-edited file with one bad entry keeps the rest).
+/// A file that is there but can't be read as a list is kept aside first (notes.broken-<time>.json): the next save
+/// would otherwise write the empty list over every note in it.
 pub(crate) fn read_list<T: serde::de::DeserializeOwned>(file: &Path) -> Vec<T> {
     match read_json(file) {
         Some(serde_json::Value::Array(a)) => a.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect(),
-        _ => vec![],
+        _ => {
+            if file.exists() {
+                let stem = file.file_stem().and_then(|s| s.to_str()).unwrap_or("list");
+                let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                let aside = file.with_file_name(format!("{stem}.broken-{secs}.json"));
+                match std::fs::copy(file, &aside) {
+                    Ok(_) => pebble_core::warn!("extras", "{} could not be read; kept it as {}", file.display(), aside.display()),
+                    Err(e) => pebble_core::warn!("extras", "{} could not be read, nor kept aside: {e}", file.display()),
+                }
+            }
+            vec![]
+        }
     }
 }
 

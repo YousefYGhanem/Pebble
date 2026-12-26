@@ -26,6 +26,42 @@ pub fn path(gfx: &Gfx, b: Box, notch: bool) -> Result<Path> {
     p.finish()
 }
 
+/// The same outline as points, closed, starting at the top on the left (a light runs along it).
+pub fn trace(b: Box, notch: bool) -> Vec<(f32, f32)> {
+    use std::f32::consts::FRAC_PI_2;
+    const N: usize = 24; // to a corner: under 0.02 px off a 30 px one
+    let Box { x, y, w, h, .. } = b;
+    let r = b.r.min(if notch { b.h } else { b.h / 2.0 }).min(b.w / 2.0).max(0.0);
+    let mut p = vec![];
+    // a quarter circle round (cx, cy) from the angle `from`, clockwise on the screen (against it: dir -1)
+    let corner = |p: &mut Vec<(f32, f32)>, cx: f32, cy: f32, from: f32, dir: f32| p.extend((0..=N).map(|i| {
+        let (sin, cos) = (from + dir * FRAC_PI_2 * i as f32 / N as f32).sin_cos();
+        (cx + r * cos, cy + r * sin)
+    }));
+    if notch {
+        let ear = (b.h / 3.0).min(b.w / 8.0).clamp(0.0, 10.0);
+        let curve = |p: &mut Vec<(f32, f32)>, a: (f32, f32), c: (f32, f32), e: (f32, f32)| p.extend((0..=N).map(|i| {
+            let t = i as f32 / N as f32;
+            let at = |a: f32, c: f32, e: f32| (1.0 - t).powi(2) * a + 2.0 * t * (1.0 - t) * c + t * t * e;
+            (at(a.0, c.0, e.0), at(a.1, c.1, e.1))
+        }));
+        curve(&mut p, (x - ear, y), (x, y), (x, y + ear));
+        corner(&mut p, x + r, y + h - r, 2.0 * FRAC_PI_2, -1.0);
+        corner(&mut p, x + w - r, y + h - r, FRAC_PI_2, -1.0);
+        curve(&mut p, (x + w, y + ear), (x + w, y), (x + w + ear, y));
+    } else {
+        corner(&mut p, x + w - r, y + r, -FRAC_PI_2, 1.0);
+        corner(&mut p, x + w - r, y + h - r, 0.0, 1.0);
+        corner(&mut p, x + r, y + h - r, FRAC_PI_2, 1.0);
+        corner(&mut p, x + r, y + r, 2.0 * FRAC_PI_2, 1.0);
+        p.insert(0, (x + r, y));
+    }
+    p.push(p[0]);
+    p
+}
+
+pub fn inset(b: Box, d: f32) -> Box { Box { x: b.x + d, y: b.y + d, w: b.w - 2.0 * d, h: b.h - 2.0 * d, r: (b.r - d).max(0.0) } }
+
 pub struct Look { pub notch: bool, pub fill: Color, pub alpha: f32, pub shadow: bool, pub edge: Option<Color> }
 
 /// The island: its fill (with a soft shadow when floating), and on top a thin rim and a faint sheen, so it reads as
@@ -47,4 +83,22 @@ pub fn draw(c: &mut Canvas, b: Box, o: &Look) -> Result<()> {
         // the rim: twice as wide, clipped to the inside, so it is a crisp 1 px line within the shape
         c.stroke_vertical(&shape, b.y, edge.alpha(0.22), b.y + b.h, edge.alpha(0.08), 2.0)
     })?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_traced_outline_is_the_drawn_one() {
+        let gfx = Gfx::new().unwrap();
+        for (w, h, r) in [(340.0, 36.0, 18.0), (680.0, 379.0, 30.0)] {
+            for notch in [false, true] {
+                let b = Box { x: 0.0, y: 0.0, w, h, r };
+                let real = path(&gfx, b, notch).unwrap().length().unwrap();
+                let ours: f32 = trace(b, notch).windows(2).map(|p| (p[1].0 - p[0].0).hypot(p[1].1 - p[0].1)).sum();
+                assert!((real - ours).abs() < 0.7, "{w}×{h} notch {notch}: {real} and {ours}");
+            }
+        }
+    }
 }

@@ -2,6 +2,9 @@
 // radios, the shelf, the clipboard list, notes, to-dos, focus, timers, water and stand-up, prayer, screen time), and
 // what those pages ask for. Windows' blocking calls run on one worker thread (and the sound's level on another);
 // their results come back through the agents' channel as Msg::Day.
+mod pip;
+pub(crate) use pip::when;
+
 use crate::App;
 use crate::agents::{Msg, post};
 use pebble_core::time::{clock_time, now_ms, utc_offset_minutes};
@@ -73,6 +76,8 @@ pub struct Today {
     clips: History,
     thumbs: HashMap<u64, Image>,
     shelf: Vec<PathBuf>,
+    /// the shelf as shelf.json last held it (written only when it changes)
+    shelf_saved: Vec<PathBuf>,
     snip: Option<pebble_shell::snip::Snip>,
     notes: Notes,
     todos: Todos,
@@ -162,10 +167,15 @@ impl Today {
                 std::thread::sleep(Duration::from_millis(250));
             }
         });
+        Today::with(dir, tx)
+    }
+
+    /// The day read from its files; `jobs` go to the worker.
+    fn with(dir: &Path, jobs: Sender<Job>) -> Today {
         let (now, l) = (now_ms(), local());
         Today {
-            dir: dir.to_path_buf(), jobs: tx, np: None, track: String::new(), cover: None, lyrics: Default::default(), sound: Sound::default(),
-            apps: vec![], clips: History::default(), thumbs: HashMap::new(), shelf: vec![], snip: None,
+            dir: dir.to_path_buf(), jobs, np: None, track: String::new(), cover: None, lyrics: Default::default(), sound: Sound::default(),
+            apps: vec![], clips: History::default(), thumbs: HashMap::new(), shelf: load_shelf(dir), shelf_saved: load_shelf(dir), snip: None,
             notes: Notes::load(dir), todos: Todos::load(dir), focus: focus::Focus::default(), timers: Timers::default(),
             screen: Screen::load(dir, now, l), well: wellness::fresh(now, l), undo: None, remind: None, guard: Default::default(), prayer: None, minute: 0, fg: String::new(),
         }
@@ -191,6 +201,11 @@ impl App {
     pub fn push_day(&mut self) {
         if self.scene.is_some() { return }
         crate::phone::set_shelf(&self.today.shelf);
+        if self.today.shelf != self.today.shelf_saved {
+            self.today.shelf_saved = self.today.shelf.clone();
+            let list: Vec<serde_json::Value> = self.today.shelf.iter().map(|p| serde_json::json!({ "path": p.display().to_string() })).collect();
+            if let Err(e) = pebble_core::store::write_json_atomic(&self.today.dir.join("shelf.json"), &serde_json::Value::Array(list)) { warn!("shelf", "not saved: {e}"); }
+        }
         let s = &self.store.settings;
         let (now, l) = (now_ms(), local());
         let td = &self.today;
@@ -208,7 +223,7 @@ impl App {
             was_break: o.was_break, round_s: i64::from(o.round_seconds), today: o.today, long_break_due: o.break_seconds == Some(focus::LONG_BREAK_SECONDS),
         });
         let clips = td.clips.items().iter().map(|it| match &it.content {
-            Content::Text(text) => d::Clip { id: it.id, text: Some(if clip::looks_secret(text) { clip::mask(text) } else { text.clone() }), thumb: None, size: String::new(), pinned: it.pinned, at: it.at },
+            Content::Text(text) => d::Clip { id: it.id, text: Some(if clip::looks_secret(text) { clip::mask(text) } else { text.chars().take(300).collect() } /* the list shows its start */), thumb: None, size: String::new(), pinned: it.pinned, at: it.at },
             Content::Picture(p) => d::Clip { id: it.id, text: None, thumb: td.thumbs.get(&it.id).cloned(), size: format!("{} × {}", p.width, p.height), pinned: it.pinned, at: it.at },
         }).collect();
         let day = Day {
@@ -221,15 +236,16 @@ impl App {
             shelf: td.shelf.iter().map(|p| d::ShelfFile { path: p.display().to_string(), name: name_of(p), size: std::fs::metadata(p).map_or(0, |m| m.len()), icon: None }).collect(),
             clipboard_on: s.clipboard.enabled, clips,
             notes: td.notes.list.iter().map(|n| d::Note { id: n.id.clone(), text: n.text.clone(), at: n.at }).collect(),
-            tasks: td.todos.list.iter().map(|x| d::Task { id: x.id.clone(), text: x.text.clone(), due: x.due, daily: x.daily.unwrap_or(false), done: x.done }).collect(),
+            tasks: td.todos.list.iter().map(|x| d::Task { id: x.id.clone(), text: x.text.clone(), due: x.due, daily: x.daily.unwrap_or(false), done: x.done, done_at: x.done_at }).collect(),
             focus, focus_done, focus_sound: s.music.focus_sound.clone(),
             timers: td.timers.running().iter().map(|x| d::Timer { id: id64(&x.id), name: x.name.clone(), ends_at: x.ends_at }).collect(),
             prayer: td.prayer.clone(),
-            screen: td.screen.top(5).into_iter().map(|a| (a.name, a.seconds.max(0) as u64)).collect(),
+            screen: if s.screen_time.enabled { td.screen.top(5).into_iter().map(|a| (a.name, a.seconds.max(0) as u64)).collect() } else { vec![] },
             glasses: td.well.glasses,
             update: crate::updates::ready(),
             drop: self.phone_view(),
             agents_day: self.agents_day(),
+            week: pebble_state::today::week_of(&self.agents.days, now, utc_offset_minutes(now)),
             undo: td.undo.as_ref().map(|u| u.1.clone()),
             reminder: td.remind.as_ref().map(|(r, sub, _)| match r {
                 Remind::Task(_) => d::Reminder { icon: "task", title: t("m.todoDue", &[]), sub: sub.clone(), yes: t("i.todo.done", &[]), no: t("i.todo.snooze", &[]) },
@@ -264,6 +280,9 @@ impl App {
         }
         self.push_day();
     }
+
+    /// Lyrics (or Music) switched on during a song: this one's too, not only the next one's.
+    pub(crate) fn lyrics_now(&self) { if self.today.lyrics.1.is_empty() { self.fetch_lyrics(self.today.track.clone()); } }
 
     fn fetch_lyrics(&self, key: String) {
         let s = &self.store.settings.music;
@@ -302,9 +321,10 @@ impl App {
         let td = &mut self.today;
         match what {
             d @ (Do::ChatTyped(_) | Do::ChatEnter(_) | Do::ChatAsk(_) | Do::ChatStop | Do::ChatClear | Do::ChatWindows | Do::ChatLook(_)
-                | Do::ChatDictate | Do::ChatSignIn | Do::ChatSay(_) | Do::ChatSetBox(_)
+                | Do::ChatDictate | Do::ChatSignIn | Do::ChatSay(_) | Do::ChatSetBox(_) | Do::ChatAnswer(..) | Do::ChatUndo(_)
                 | Do::WordCheck | Do::WordTick(_) | Do::WordApply | Do::WordClose) => return self.chat_do(d),
-            d @ Do::WidgetOpen(..) => return self.pc_do(d),
+            d @ (Do::WidgetOpen(..) | Do::RowOpen(..) | Do::WidgetAct { .. }) => return self.pc_do(d),
+            Do::Awake(on) => return self.save(&serde_json::json!({ "features": { "keepAwake": on } })),
             Do::MediaToggle => {
                 // the button flips at once; the player's own report follows within ~150 ms
                 if let Some(n) = td.np.as_mut() { n.status = if n.status == media::Status::Playing { media::Status::Paused } else { media::Status::Playing }; }
@@ -367,10 +387,16 @@ impl App {
             Do::ClipPin(id) => td.clips.toggle_pin(id),
             Do::ClipRemove(id) => if let Some(it) = td.clips.remove(id) { self.offer_undo(Undone::Clips(vec![it]), "i.undo.clip"); },
             Do::ClipClear => { let all = td.clips.clear(); if !all.is_empty() { self.offer_undo(Undone::Clips(all), "i.undo.clipboard"); } }
-            Do::NoteNew => if let Some(id) = td.notes.create(now) { self.save_notes(); self.island.show_note(id); },
+            Do::NoteNew => match td.notes.create(now) {
+                Some(id) => { self.save_notes(); self.island.show_note(id); }
+                None => self.toast(&t("i.page.notes", &[]), &t("i.full", &[("n", &pebble_extras::notes::MAX.to_string())]), None, None),
+            },
             Do::NoteDelete(id) => if td.notes.delete(&id) { self.save_notes(); self.offer_undo(Undone::Note, "i.undo.note"); },
             Do::NoteSave(id, text) => if td.notes.edit(&id, &text, now) { self.save_notes(); },
-            Do::TaskAdd { text, due, daily } => if td.todos.add(&text, due, daily, now).is_some() { self.save_todos(); },
+            Do::TaskAdd { text, due, daily } => match td.todos.add(&text, due, daily, now) {
+                Some(_) => self.save_todos(),
+                None => self.toast(&t("i.todo.title", &[]), &t("i.full", &[("n", &pebble_extras::todos::MAX.to_string())]), None, None),
+            },
             Do::TaskToggle(id) => if td.todos.toggle(&id, now) { self.save_todos(); },
             Do::TaskRemove(id) => if td.todos.delete(&id) { self.save_todos(); self.offer_undo(Undone::Todo, "i.undo.todo"); },
             Do::FocusStart { seconds, on_break } => { td.focus.start(seconds.clamp(1, i64::from(focus::MAX_SECONDS)) as u32, on_break, now); self.focus_sound(); }
@@ -386,7 +412,7 @@ impl App {
             Do::Remind(yes) => if let Some((r, _, _)) = td.remind.take() {
                 let w = self.store.settings.wellness.clone();
                 match r {
-                    Remind::Task(id) => { if yes { td.todos.toggle(&id, now); } else { td.todos.snooze(&id, pebble_extras::todos::SNOOZE_MINUTES, now); } self.save_todos(); }
+                    Remind::Task(id) => { if yes { td.todos.finish(&id, now); } else { td.todos.snooze(&id, pebble_extras::todos::SNOOZE_MINUTES, now); } self.save_todos(); }
                     Remind::Water => td.well = wellness::answer(&td.well, wellness::Kind::Water, yes, now, &w),
                     Remind::Stand => td.well = wellness::answer(&td.well, wellness::Kind::Stand, yes, now, &w),
                 }
@@ -457,7 +483,8 @@ impl App {
     pub fn dropped(&mut self, what: usize) {
         self.island.set_dropping(matches!(what, pebble_shell::drop::ENTER | pebble_shell::drop::OVER) && !self.island.open);
         if what == pebble_shell::drop::DROP {
-            for f in pebble_shell::drop::take_dropped() {
+            // files only: a folder dropped on the island can't be sent to the phone or shown on the shelf
+            for f in pebble_shell::drop::take_dropped().into_iter().filter(|f| f.is_file()) {
                 if !self.today.shelf.contains(&f) { self.today.shelf.insert(0, f); }
             }
             self.today.shelf.truncate(30);
@@ -502,6 +529,7 @@ impl App {
             changed = true;
         }
         self.guard_look();
+        self.reset_look(now);
         let minute = now / 60_000;
         if minute != self.today.minute {
             self.today.minute = minute;
@@ -523,10 +551,12 @@ impl App {
             Some(wellness::Kind::Stand) => { self.chime(); self.today.remind = Some((Remind::Stand, t("i.well.stand", &[]), Instant::now())); }
             None => {}
         }
-        // screen time: the app in front, counted while you're there
-        let fg = foreground_app();
-        if fg != self.today.fg { self.today.fg = fg.clone(); self.today.screen.foreground(&fg, now, idle, l); }
-        if self.today.screen.tick(now, idle, l) && (now / 60_000) % 5 == 0 { self.today.save(); }
+        // screen time: the app in front, counted while you're there (Settings → Screen time off: nothing is counted)
+        if s.screen_time.enabled {
+            let fg = foreground_app();
+            if fg != self.today.fg { self.today.fg = fg.clone(); self.today.screen.foreground(&fg, now, idle, l); }
+            if self.today.screen.tick(now, idle, l) && (now / 60_000) % 5 == 0 { self.today.save(); }
+        }
         // prayer: the next one; when its time comes, a peek, a chime and (if asked) a toast and music paused
         let p = &s.prayer;
         let next = match (p.enabled, p.lat, p.lng) {
@@ -559,6 +589,13 @@ fn foreground_app() -> String {
     pebble_win::process::name_of(pid).unwrap_or_default()
 }
 
+/// The shelf kept across restarts (as Electron's shelf.json): the files that are still there.
+fn load_shelf(dir: &Path) -> Vec<PathBuf> {
+    let Ok(text) = std::fs::read_to_string(dir.join("shelf.json")) else { return vec![] };
+    let list: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap_or_default();
+    list.iter().filter_map(|v| v["path"].as_str()).map(PathBuf::from).filter(|p| p.is_file()).take(30).collect()
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -567,3 +604,4 @@ mod tests {
         assert_ne!(super::id64("a"), super::id64("b"));
     }
 }
+

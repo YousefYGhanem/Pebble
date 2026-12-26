@@ -174,5 +174,7 @@ pub(crate) fn units(s: &str) -> Option<Answer> {
         n * a.1 / b.1
     };
     let label = |u: &str| if temp(u) { if u == "k" { "K".to_string() } else { format!("°{}", u.to_uppercase()) } } else { u.to_string() };
-    Some(Answer::Text { kind: Kind::Unit, text: format!("{} {}", fmt(v, 6), label(to)), sub: format!("{} {}", fmt(n, 10), label(from)) })
+    // six figures of a tiny result, not six decimals (1 mm in miles is not 0.000001)
+    let digits = if v != 0.0 && v.abs() < 0.1 { (5 - v.abs().log10().floor() as i64).clamp(6, 20) as usize } else { 6 };
+    Some(Answer::Text { kind: Kind::Unit, text: format!("{} {}", fmt(v, digits), label(to)), sub: format!("{} {}", fmt(n, 10), label(from)) })
 }

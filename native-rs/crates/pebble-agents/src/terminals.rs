@@ -86,6 +86,15 @@ pub fn snippet(shell: Shell, exe: &Path, min_seconds: u32) -> String {
 
 pub fn install(shell: Shell, exe: &Path, min_seconds: u32, file: &Path) -> Result<(), String> { set_block(file, Some(&snippet(shell, exe, min_seconds)), NOTE) }
 pub fn remove(file: &Path) -> Result<(), String> { if read_block(file).is_some() { set_block(file, None, NOTE) } else { Ok(()) } }
+/// A block written for another exe path (Pebble Native installed to another folder) or other settings is written again as
+/// it is now; true when it was. A profile without the block is left alone.
+pub fn refresh(shell: Shell, exe: &Path, min_seconds: u32, file: &Path) -> Result<bool, String> {
+    let Some(block) = read_block(file) else { return Ok(false) };
+    let want = snippet(shell, exe, min_seconds);
+    let lines: Vec<&str> = block.lines().collect();
+    if lines.len() > 2 && lines[1..lines.len() - 1].join("\n") == want { return Ok(false) }
+    install(shell, exe, min_seconds, file).map(|()| true)
+}
 pub fn installed(file: &Path) -> bool { read_block(file).is_some() }
 
 #[cfg(test)]
@@ -115,6 +124,22 @@ mod tests {
         assert!(!installed(&file));
         assert!(snippet(Shell::Powershell, Path::new(EXE), 10).is_ascii());
         assert!(snippet(Shell::Bash, Path::new(EXE), 10).contains("\"/c/Pebble/PebbleNative.exe\" cli notify"));
+    }
+
+    #[test]
+    fn refresh_rewrites_only_a_block_that_differs() {
+        let d = tempfile::tempdir().unwrap();
+        for sh in [Shell::Powershell, Shell::Bash] {
+            let file = d.path().join(format!("{sh:?}"));
+            assert_eq!(refresh(sh, Path::new(EXE), 10, &file), Ok(false));
+            assert!(!file.exists(), "no block: left alone");
+            std::fs::write(&file, "mine\r\n").unwrap();
+            install(sh, Path::new(EXE), 10, &file).unwrap();
+            assert_eq!(refresh(sh, Path::new(EXE), 10, &file), Ok(false));
+            assert_eq!(refresh(sh, Path::new(r"D:\New\PebbleNative.exe"), 10, &file), Ok(true));
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text.starts_with("mine") && text.contains("New") && !text.contains(r"C:\Pebble") && !text.contains("/c/Pebble"));
+        }
     }
 
     #[test]

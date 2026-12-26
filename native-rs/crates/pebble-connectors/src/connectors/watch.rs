@@ -100,7 +100,7 @@ mod tests {
         Watch.run(&mut c).unwrap();
         assert_eq!(shown(&c, "value").unwrap().text, "BTC 100");
         assert!(notices(&c).is_empty());
-        c.fetch = fake(vec![("https://x.io/p", 200, r#"{"price":"101"}"#)]).0;
+        c.net.fetch = fake(vec![("https://x.io/p", 200, r#"{"price":"101"}"#)]).0;
         Watch.run(&mut c).unwrap();
         assert_eq!(notices(&c), [("BTC changed".to_string(), "100 → 101".to_string())]);
         assert_eq!(shown(&c, "card").unwrap().items[0].text, "was 100");

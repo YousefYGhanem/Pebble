@@ -191,6 +191,8 @@ pub struct Features {
     pub peeks: bool,
     pub batteries: bool,
     pub usage_alerts: bool,
+    /// the PC doesn't go to sleep while an agent works (plugged in only)
+    pub keep_awake: bool,
     pub notify: Notify,
     pub rest: Rest,
     pub done_seconds: f64,
@@ -229,6 +231,8 @@ pub struct Quick {
 pub struct Chat {
     pub provider: String,
     pub model: String,
+    pub actions: bool,
+    pub voice_send: bool,
     pub read_aloud: bool,
     pub voice: String,
 }
@@ -266,11 +270,11 @@ pub fn defaults_json() -> Value {
         "agents": { "claude": { "enabled": true, "answerPermissions": true, "planUsage": false }, "codex": { "enabled": true }, "gemini": { "enabled": true },
             "cursor": { "enabled": true }, "opencode": { "enabled": true }, "aider": { "enabled": true }, "dsh": { "enabled": true } },
         "terminals": { "minSeconds": 10 },
-        "features": { "sound": true, "toasts": true, "peeks": true, "batteries": true, "usageAlerts": true,
+        "features": { "sound": true, "toasts": true, "peeks": true, "batteries": true, "usageAlerts": true, "keepAwake": false,
             "notify": { "asks": true, "done": true, "connectors": true, "extras": true }, "rest": { "away": true, "games": true, "battery": true }, "doneSeconds": 8 },
         "strip": { "items": ["time", "cpu", "gpu", "gpuTemp", "ram"] },
         "quick": { "translateTo": "auto", "tools": true, "copyToAi": true },
-        "chat": { "provider": "free", "model": "", "readAloud": false, "voice": "windows" },
+        "chat": { "provider": "free", "model": "", "actions": true, "voiceSend": true, "readAloud": false, "voice": "windows" },
         "chatApps": { "desktop": [] },
         "server": { "port": DEFAULT_PORT }
     })

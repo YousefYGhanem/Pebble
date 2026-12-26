@@ -1,4 +1,4 @@
-// Pebble Native (experimental): Pebble rebuilt in native Rust. One process: the island window, the tray, and (from M1)
+// Pebble Native (beta): Pebble rebuilt in native Rust. One process: the island window, the tray, and (from M1)
 // the agent hub, hooks, CLI and MCP server.
 //
 //   PebbleNative.exe                 start (or tell the running one to open its island)
@@ -31,6 +31,7 @@ mod phone;
 mod settings;
 mod updates;
 mod talk;
+mod voice;
 mod tray;
 
 use pebble_core::store::{self, Store};
@@ -61,6 +62,10 @@ const T_LATER: usize = 4;
 const T_DAY: usize = 5;
 /// peeks, game mode and the rest level, every 400 ms
 const T_PC: usize = 6;
+/// voice typing: have you stopped talking? (talk.rs)
+const T_VOICE: usize = 7;
+/// the box gets the keyboard back after what you said was sent
+const T_VOICE_END: usize = 8;
 /// the goodbye finished: the window goes
 const WM_GONE: u32 = WM_APP + 7;
 /// a second launch asks the running one to open its island
@@ -95,6 +100,12 @@ struct App {
     t0: Instant,
     last: f32,
     anim: bool,
+    /// something changed since the island was last drawn
+    dirty: bool,
+    /// when `kept` was drawn without Pip and the wave (None: it holds something else)
+    still: Option<f32>,
+    /// the island as last drawn, without the light that runs round it
+    kept: Vec<u8>,
     seed: u32,
     agents: Agents,
     /// the app that had the keyboard before a field in the island took it
@@ -112,6 +123,9 @@ struct App {
     chat: pebble_chatapps::Bridge,
     /// test mode: the scene playing (the real sessions and day wait)
     scene: Option<String>,
+    /// the settings and theme last applied: a reload that finds them the same (our own save, seen again by the
+    /// file watcher) does nothing; shortcuts are registered again only when General changed
+    applied: (pebble_core::settings::Settings, pebble_core::theme::Theme),
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -121,7 +135,40 @@ impl App {
 
     fn present(&mut self) {
         let (island, scale, gfx) = (&mut self.island, self.scale, &self.gfx);
-        if let Err(e) = self.win.surface.draw(gfx, scale, |c| island.render(c)) { warn!("island", "a frame failed: {e}"); }
+        let rows = island.reach().map_or(u32::MAX, |y| (y * scale).ceil() as u32);
+        if let Err(e) = self.win.surface.reach(rows) { warn!("island", "the rows to draw: {e}"); }
+        let apart = island.apart(island.now());
+        if let Err(e) = self.win.surface.draw(gfx, scale, |c| if apart { island.render_still(c) } else { island.render(c) }) { warn!("island", "a frame failed: {e}"); }
+        self.dirty = false;
+        self.still = apart.then(|| self.island.now());
+        if apart {
+            self.win.surface.keep(self.win.surface.rows(), &mut self.kept);
+            return self.present_apart()
+        }
+        if self.island.lapping() {
+            self.win.surface.keep(((self.island.bottom() + 2.0) * scale).ceil() as u32, &mut self.kept);
+            return self.present_lap()
+        }
+        if self.win.present() { log_first_frame(); }
+    }
+
+    /// Only Pip or the sound wave moved: they go on top of the island as last drawn without them.
+    fn present_apart(&mut self) {
+        let (island, scale, gfx) = (&mut self.island, self.scale, &self.gfx);
+        self.win.surface.restore(&self.kept);
+        let done = match island.draw_moving_onto(gfx, &mut self.win.surface, scale) {
+            Ok(false) => self.win.surface.overlay(gfx, scale, &self.kept, |c| island.draw_moving(c)),
+            r => r.map(|_| ()),
+        };
+        if let Err(e) = done { warn!("island", "a frame failed: {e}"); }
+        self.island.draw_lap(&mut self.win.surface, self.scale); // (none unless someone works)
+        if self.win.present() { log_first_frame(); }
+    }
+
+    /// The light that runs round the edge moved, nothing else: it goes on top of the island as last drawn.
+    fn present_lap(&mut self) {
+        self.win.surface.restore(&self.kept);
+        self.island.draw_lap(&mut self.win.surface, self.scale);
         if self.win.present() { log_first_frame(); }
     }
 
@@ -172,6 +219,8 @@ impl App {
     fn bind_shortcuts(&mut self) {
         let g = &self.store.settings.general;
         let mut taken = vec![];
+        // all let go first, so two can swap their keys
+        for id in [hotkeys::TOGGLE, hotkeys::TUCK, hotkeys::ALLOW, hotkeys::DENY, hotkeys::MIC, hotkeys::BUDDY, hotkeys::VOICE, hotkeys::QUICK, hotkeys::STRIP] { hotkeys::bind(self.win.hwnd, id, ""); }
         for (name, (id, keys)) in ["toggleShortcut", "tuckShortcut", "allowShortcut", "denyShortcut", "micShortcut", "buddyShortcut", "voiceShortcut", "quickShortcut", "stripShortcut"].iter().zip( [(hotkeys::TOGGLE, &g.toggle_shortcut), (hotkeys::TUCK, &g.tuck_shortcut), (hotkeys::ALLOW, &g.allow_shortcut), (hotkeys::DENY, &g.deny_shortcut), (hotkeys::MIC, &g.mic_shortcut), (hotkeys::BUDDY, &g.buddy_shortcut), (hotkeys::VOICE, &g.voice_shortcut), (hotkeys::QUICK, &g.quick_shortcut), (hotkeys::STRIP, &g.strip_shortcut)]) {
             if !hotkeys::bind(self.win.hwnd, id, keys) {
                 warn!("shortcuts", "{keys} is taken by another app (or not a shortcut Windows can register)");
@@ -183,6 +232,7 @@ impl App {
 
     /// Frames at 60 Hz while something moves; none otherwise.
     fn kick(&mut self) {
+        self.dirty = true;
         if !self.anim {
             self.anim = true;
             self.last = self.now();
@@ -211,12 +261,19 @@ impl App {
     fn reload(&mut self) {
         self.store.load();
         high_contrast(&mut self.store);
+        let now = (self.store.settings.clone(), self.store.theme.clone());
+        if now == self.applied { return self.settings_push() }
+        let shortcuts = now.0.general != self.applied.0.general;
+        let lyrics = |s: &pebble_core::settings::Settings| s.music.enabled && s.music.lyrics;
+        let lyrics = lyrics(&now.0) && !lyrics(&self.applied.0);
+        self.applied = now;
         self.island.set_theme(self.store.settings.clone(), self.store.theme.clone());
         self.place();
         updates::set_on(self.store.settings.general.updates);
         self.agents.apply(&self.store.settings);
         self.chat.follow_desktop(&self.store.settings.chat_apps.desktop);
-        self.bind_shortcuts();
+        if shortcuts { self.bind_shortcuts(); }
+        if lyrics { self.lyrics_now(); }
         self.connectors_context();
         self.push_day();
         self.settings_push();
@@ -258,6 +315,7 @@ impl App {
         self.phone_stop();
         self.chat.stop_listening();
         pebble_diag::crash::clean_exit(&store::data_dir());
+        self.scene = None; // (the goodbye scene comes back, quitting does not)
         self.island.bye();
         self.changed();
     }
@@ -294,6 +352,8 @@ fn attach_console() {
 /// Uninstalling: Pebble Native out of every agent's config and of the shells' start-up files.
 fn uninstall_hooks() {
     for e in pebble_agents::remove_all() { eprintln!("{e}"); }
+    // and no Run value left pointing at an exe that is about to be deleted
+    if let Err(e) = pebble_win::startup::set(false) { eprintln!("start with Windows: {e}"); }
     let docs = settings::documents();
     for sh in pebble_agents::terminals::shells(&docs) {
         if let Err(e) = pebble_agents::terminals::remove(&pebble_agents::terminals::profile_file(sh, &docs)) { eprintln!("{sh:?}: {e}"); }
@@ -320,6 +380,9 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         _ => {}
     }
     if msg == frames::WM_FRAME { frames::taken(); }
+    // the tray menu runs its own message loop: it opens after the app is let go, or what arrives meanwhile
+    // (clipboard copies, hotkeys, settings reloads) would find the app busy and be dropped
+    let mut menu = None;
     let handled = APP.with(|cell| {
         let Ok(mut slot) = cell.try_borrow_mut() else { return false };
         let Some(app) = slot.as_mut() else { return false };
@@ -329,20 +392,35 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 let dt = (now - app.last).min(0.05);
                 app.last = now;
                 app.island.day.level = day::level();
+                let (moved, apart) = (app.island.animating(now), app.island.apart(now));
                 app.island.step(dt, now, pebble_core::time::now_ms());
                 app.effects();
-                app.present();
-                frames::slow(!app.island.moving(now));
-                if !app.island.animating(now) {
+                let lapping = app.island.lapping();
+                // the words of a song light up as they are sung: those ten times a second
+                let still = app.still.is_some_and(|at| !app.island.words() || now - at < 0.1);
+                if !app.dirty && apart && still && app.island.apart(now) { app.present_apart(); }
+                else if app.dirty || moved || app.still.is_some() || app.island.animating(now) || !lapping { app.present(); } // (still: what is kept has no Pip)
+                else { app.present_lap(); }
+                frames::slow(!app.island.moving(now) && !lapping);
+                // hidden (full-screen game) or nothing moving: no frames until something kicks them again
+                if !(app.island.animating(now) || lapping) || !unsafe { IsWindowVisible(app.win.hwnd) }.as_bool() {
                     app.anim = false;
                     frames::stop();
                     app.a11y.update(&app.island.a11y(), app.island.a11y_focus(), app.scale); // where things came to rest
                 }
             }
-            WM_TIMER if wp.0 == T_TICK => { app.island.step(0.0, now, pebble_core::time::now_ms()); app.present(); }
+            WM_TIMER if wp.0 == T_TICK => {
+                app.island.step(0.0, now, pebble_core::time::now_ms());
+                app.present();
+                // a finished task's bigger line goes back by itself: that is a move, then the timer has nothing to tell
+                if app.island.animating(now) { app.kick(); }
+                if !app.island.ticking() { unsafe { let _ = KillTimer(Some(app.win.hwnd), T_TICK); } }
+            }
             WM_TIMER if wp.0 == T_LATER => { app.run_later(); app.changed(); }
             WM_TIMER if wp.0 == T_DAY => app.day_tick(),
             WM_TIMER if wp.0 == T_PC => app.pc_tick(),
+            WM_TIMER if wp.0 == T_VOICE => app.voice_tick(),
+            WM_TIMER if wp.0 == T_VOICE_END => app.voice_end(),
             pebble_shell::clipwatch::WM_CLIPBOARDUPDATE => { app.clip_changed(); app.changed(); }
             day::WM_DROP => { app.dropped(wp.0); app.changed(); }
             WM_TIMER if wp.0 == T_BLINK => {
@@ -370,7 +448,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                     app.island.open_page(pebble_island::day::PageId::Chat);
                     app.island.chat_focus();
                     app.take_keyboard();
-                    if wp.0 as i32 == hotkeys::VOICE { std::thread::sleep(std::time::Duration::from_millis(150)); app.chat_do(pebble_island::day::Do::ChatDictate); }
+                    if wp.0 as i32 == hotkeys::VOICE { app.chat_do(pebble_island::day::Do::ChatDictate); }
                     app.changed();
                 }
                 _ => {}
@@ -407,9 +485,19 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             // clicked elsewhere: the field lets go of the keyboard
             WM_ACTIVATE if (wp.0 & 0xffff) as u32 == WA_INACTIVE => { app.prev_fg = None; app.island.field_cancel(); app.changed(); }
             WM_SETTINGS => app.reload(),
+            m if m == tray::taskbar_created() => app.tray_again(),
             WM_SETTINGCHANGE if wp.0 == SPI_SETHIGHCONTRAST.0 as usize => app.retheme(),
-            WM_SETTINGCHANGE => { app.island.refresh_system_motion(); app.retheme(); }
+            // the taskbar moved, resized or hides itself now: the island goes back to the top of the work area
+            WM_SETTINGCHANGE if wp.0 == SPI_SETWORKAREA.0 as usize => { app.place(); app.kick(); }
+            WM_SETTINGCHANGE => {
+                app.island.refresh_system_motion();
+                // light or dark mode changed ("auto" theme follows it); other changes don't touch the theme
+                let what = if lp.0 == 0 { String::new() } else { unsafe { windows::core::PCWSTR(lp.0 as *const u16).to_string() }.unwrap_or_default() };
+                if what == "ImmersiveColorSet" { app.retheme() } else { app.kick() }
+            }
             WM_POWERBROADCAST if wp.0 == PBT_APMRESUMEAUTOMATIC as usize => app.resumed(),
+            // Windows is shutting down or signing out: the process may end without the message loop finishing
+            WM_ENDSESSION if wp.0 != 0 => { app.island.flush_note(); app.changed(); app.today.save(); app.agents.close(); }
             WM_UPDATE => {
                 if let (1, Some(v)) = (wp.0, updates::ready()) {
                     tray::notice(hwnd, "Pebble Native", &pebble_core::t("m.tray.update", &[("version", &v)]));
@@ -421,7 +509,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
             tray::WM_TRAY => match (lp.0 & 0xffff) as u32 {
                 WM_LBUTTONUP => app.toggle(),
-                WM_CONTEXTMENU | WM_RBUTTONUP => tray::menu(hwnd, updates::ready().as_deref(), app.island.tucked, app.store.settings.features.toasts, app.store.settings.features.sound),
+                WM_CONTEXTMENU | WM_RBUTTONUP => menu = Some((updates::ready(), app.island.tucked, app.store.settings.features.toasts, app.store.settings.features.sound)),
                 _ => {}
             },
             WM_COMMAND => match wp.0 & 0xffff {
@@ -449,6 +537,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
             // the keyboard, while a field in the island has it (typing, emoji, IMEs), else Tab / Enter / Esc
             _ => {
+                if msg == WM_KEYDOWN { app.voice_key(wp.0 as u16, (lp.0 >> 16) as u8); }
                 let (gfx, scale) = (&app.gfx, app.scale);
                 match app.island.focused_field().map(|f| f.message(gfx, hwnd, msg, wp, lp, scale)) {
                     Some(Outcome::Submit(_)) => app.island.field_submit(),
@@ -464,6 +553,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         }
         true
     });
+    if let Some((update, tucked, toasts, sound)) = menu { tray::menu(hwnd, update.as_deref(), tucked, toasts, sound); }
     if handled { LRESULT(0) } else { unsafe { DefWindowProcW(hwnd, msg, wp, lp) } }
 }
 
@@ -473,14 +563,17 @@ fn shots(dir: &std::path::Path) -> Result<()> {
     use pebble_state::Session;
     let _ = std::fs::create_dir_all(dir);
     let gfx = Gfx::new()?;
-    let settings = pebble_core::settings::Settings::default();
+    let mut settings = pebble_core::settings::Settings::default();
+    settings.pip.outfit = "none".into(); // the same shots whatever the date (no seasonal hat on the website all year)
     let w = view::window_width(&settings);
     let now = 1_796_385_600_000; // 2026-12-04 12:00 UTC
     let (running, permission, question, usage, day) = (scenes::running(now), scenes::permission(now), scenes::question(now), scenes::usage(now), scenes::day(now));
     use pebble_island::day::{self as d, PageId};
     let pages = [("home", PageId::Home), ("widgets", PageId::Widgets), ("music", PageId::Music), ("files", PageId::Files), ("clipboard", PageId::Clipboard), ("notes", PageId::Notes), ("focus", PageId::Focus)];
-    let views: [(&str, Vec<Session>, bool, &str); 7] = [
+    let views: [(&str, Vec<Session>, bool, &str); 9] = [
         ("resting", vec![], false, ""),
+        ("peek", vec![], false, "peek"),
+        ("done", vec![Session { status: pebble_state::Status::Done, detail: "Finished".into(), at: now - 2_000, ..running.clone() }], false, ""),
         ("medium", vec![running.clone()], false, ""),
         ("ask", vec![permission.clone(), running.clone()], false, ""),
         ("open", vec![running.clone()], true, ""),
@@ -496,11 +589,13 @@ fn shots(dir: &std::path::Path) -> Result<()> {
             island.open = *open;
             if *open { island.open_page(PageId::Agents); } // the open views show the agent's page (Home is the default now)
             if *tab == "usage" { island.page.toggle_usage(); }
+            if *tab == "peek" { island.set_day(d::Day { media: None, focus: None, ..day.clone() }); }
             island.step(0.0, 10.0, now);
+            if *tab == "peek" { island.settle(); island.mouse_move(Some((w / 2.0, 12.0))); }
             // the content's height is measured while drawing: settle, draw, settle again
-            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; }
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0); }
             island.settle();
-            surface.draw(&gfx, 2.0, |c| island.render(c))?;
+            surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0);
             surface.save_png(&dir.join(format!("{id}-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
         for (name, page) in pages {
@@ -509,18 +604,32 @@ fn shots(dir: &std::path::Path) -> Result<()> {
             island.set_day(day.clone());
             island.open_page(page);
             island.step(0.0, 10.0, now);
-            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; }
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0); }
             island.settle();
-            surface.draw(&gfx, 2.0, |c| island.render(c))?;
+            surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0);
+            surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
+        }
+        // the bars half way and full, a day pointed at, a button that asks "Sure?"
+        for (name, scene, after, press) in [("usage-fills", "page-usage", 0.25, ""), ("usage", "page-usage", 2.0, ""), ("week-rises", "page-week", 0.15, ""), ("week", "page-week", 2.0, ""), ("week-day", "page-week", 2.0, "day"), ("actions", "page-actions", 2.0, ""), ("actions-sure", "page-actions", 2.0, "sure")] {
+            use pebble_island::ui::Action;
+            let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
+            scenes::play(&mut island, scene, now);
+            island.step(0.0, 10.0, now);
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0); }
+            island.step(0.0, 10.0 + after, now);
+            island.settle();
+            let at = island.hits.iter().find(|h| match press { "day" => h.action == Action::View(d::View::WeekDay(2)), "sure" => matches!(h.action, Action::Do(d::Do::WidgetAct { .. })), _ => false }).map(|h| (h.frame.x + h.frame.w / 2.0, h.frame.y + h.frame.h / 2.0));
+            if let Some((x, y)) = at { island.mouse_move(Some((x, y))); if press == "sure" { island.click(&gfx, x, y, false, false); island.step(0.0, 11.0 + after, now); island.settle(); } }
+            surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0);
             surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
         // Pip's page: empty, a conversation (Markdown, a window seen, reading aloud), an instant answer, no key
-        use pebble_island::chat::{Chat, Instant as Quick, Message};
+        use pebble_island::chat::{Chat, Did, Instant as Quick, Message};
         let talk = Chat {
             name: "Pip".into(), provider: "Free AI".into(), ready: true, speaking: Some(2),
             look: Some(("main.rs - pebble - Visual Studio Code".into(), "Code.exe".into())),
             messages: vec![
-                Message { id: 1, user: true, text: "Why does this test fail?".into(), look: Some("main.rs - pebble - Visual Studio Code".into()) },
+                Message { id: 1, user: true, text: "Why does this test fail?".into(), look: Some("main.rs - pebble - Visual Studio Code".into()), acts: vec![] },
                 Message { id: 2, user: false, text: "## The cause
 The test expects **3 rounds**, but `ROUNDS` is 4:
 1. the counter starts at *zero*
@@ -529,13 +638,20 @@ The test expects **3 rounds**, but `ROUNDS` is 4:
 ```
 assert_eq!(round, ROUNDS - 1);
 ```
-Change the test, not the timer.".into(), look: None },
+Change the test, not the timer.".into(), look: None, acts: vec![] },
             ],
             ..Default::default()
         };
         let chats = [
             ("chat", Chat { messages: vec![], look: None, ..talk.clone() }),
             ("chat-talk", talk.clone()),
+            ("chat-thinks", Chat { look: None, speaking: None, busy: true, messages: vec![Message { id: 1, user: true, text: "What should I do before my 10 o’clock review?".into(), look: None, acts: vec![] }], ..talk.clone() }),
+            ("chat-acts", Chat { look: None, speaking: None, messages: vec![
+                Message { id: 1, user: true, text: "Pasta timer for 10 minutes, remind me to call Sam at six, and stop the tea timer".into(), look: None, acts: vec![] },
+                Message { id: 2, user: false, text: "The timer runs and the reminder is set.".into(), look: None, acts: vec![
+                    Did { id: 1, text: "Timer: pasta, 10:00".into(), done: true, undo: true, ..Did::default() },
+                    Did { id: 2, text: "Reminder: Call Sam, 18:00".into(), note: "undone".into(), ..Did::default() },
+                    Did { id: 3, text: "Stop the timer: tea".into(), waiting: true, ..Did::default() }] }], busy: true, ..talk.clone() }),
             ("chat-instant", Chat { messages: vec![], look: None, instant: Some(Quick::Answer { text: "12".into(), sub: "15% of 80".into(), swatch: None, copied: false }), set_box: Some((1, "15% of 80".into())), ..talk.clone() }),
             ("chat-word", Chat { look: Some(("Essay.docx - Word".into(), "WINWORD.EXE".into())), word: Some(pebble_island::chat::Word { doc: "Essay.docx".into(), fixes: vec![
                 pebble_island::chat::WordFix { find: "Teh cat".into(), replace: "The cat".into(), why: "spelling".into(), on: true },
@@ -549,9 +665,10 @@ Change the test, not the timer.".into(), look: None },
             island.set_chat(chat);
             island.open_page(PageId::Chat);
             island.step(0.0, 10.0, now);
-            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; }
+            for _ in 0..2 { island.settle(); surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0); }
+            island.step(0.0, 11.0, now); // the words have landed
             island.settle();
-            surface.draw(&gfx, 2.0, |c| island.render(c))?;
+            surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0);
             surface.save_png(&dir.join(format!("{id}-page-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
         let lines = [
@@ -571,7 +688,7 @@ Change the test, not the timer.".into(), look: None },
         island.tuck();
         island.step(0.0, 10.0, now);
         island.settle();
-        surface.draw(&gfx, 2.0, |c| island.render(c))?;
+        surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0);
         surface.save_png(&dir.join(format!("{id}-resting-chips.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         // Pip in a crown and a lavender look, on a hot resting island (embers)
         let mut dressed = settings.clone();
@@ -582,7 +699,7 @@ Change the test, not the timer.".into(), look: None },
         island.set_day(d::Day { cpu: 92, media: None, focus: None, ..day.clone() });
         island.step(0.0, 10.0, now);
         island.settle();
-        surface.draw(&gfx, 2.0, |c| island.render(c))?;
+        surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0);
         surface.save_png(&dir.join(format!("{id}-resting-pip.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         for (name, dd) in lines {
             let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
@@ -590,7 +707,7 @@ Change the test, not the timer.".into(), look: None },
             island.set_day(dd);
             island.step(0.0, 10.0, now);
             island.settle();
-            surface.draw(&gfx, 2.0, |c| island.render(c))?;
+            surface.draw(&gfx, 2.0, |c| island.render(c))?; island.draw_lap(&mut surface, 2.0);
             surface.save_png(&dir.join(format!("{id}-{name}.png"))).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
         }
     }
@@ -672,17 +789,34 @@ fn main() -> Result<()> {
     let (pos, scale, w, h) = screens::placement(&store.settings, view::window_width(&store.settings), view::WINDOW_HEIGHT);
     let win = Layered::new(&gfx, instance::CLASS, w!("Pebble Native"), pos, w, h)?;
     let hwnd = win.hwnd;
+    instance::mark(hwnd);
     let hwnd_bits = hwnd.0 as usize; // HWND isn't Send; the watcher only posts to it
     // the tray waits on Explorer (about 240 ms measured): it comes up beside the first frame, not before it
     let tray_icon = store.settings.general.icon.clone();
     let _ = std::thread::Builder::new().name("tray".into()).spawn(move || {
         let hwnd = HWND(hwnd_bits as *mut _);
+        tray::taskbar_created();
         tray::add(hwnd, &tray_icon, &tray::tip(0, 0, false));
         if instance::electron_pebble_runs() {
             tray::notice(hwnd, "Pebble is running too", "Pebble Native and Pebble both sit at the top of the screen. Quit one of them from its tray icon.");
         }
     });
     updates::start(hwnd, WM_UPDATE, installed(), store.settings.general.updates, VERSION);
+    // only the installed copy: a build from the source tree would point your terminals at itself
+    if installed() {
+        let min = store.settings.terminals.min_seconds.clamp(1, 3600) as u32;
+        let _ = std::thread::Builder::new().name("terminals".into()).spawn(move || {
+            use pebble_agents::terminals as tm;
+            let (docs, exe) = (settings::documents(), std::env::current_exe().unwrap_or_default());
+            for sh in tm::shells(&docs) {
+                match tm::refresh(sh, &exe, min, &tm::profile_file(sh, &docs)) {
+                    Ok(true) => info!("terminals", "{sh:?}: written again for this copy"),
+                    Ok(false) => {}
+                    Err(e) => warn!("terminals", "{sh:?}: {e}"),
+                }
+            }
+        });
+    }
     store.watch(move || unsafe { let _ = PostMessageW(Some(HWND(hwnd_bits as *mut _)), WM_SETTINGS, WPARAM(0), LPARAM(0)); });
 
     let island = Island::new(store.settings.clone(), store.theme.clone(), w as f32 / scale);
@@ -694,10 +828,12 @@ fn main() -> Result<()> {
     APP.with(|cell| {
         let today = day::Today::start(&dir);
         let chat = chatapps::start(&dir, &store.settings.chat_apps.desktop);
-        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default(), phone: phone::Phone::default(), chat, scene: None };
+        let applied = (store.settings.clone(), store.theme.clone());
+        let mut app = App { gfx, win, island, store, a11y, scale, t0: Instant::now(), last: 0.0, anim: false, dirty: true, still: None, kept: vec![], seed, agents, prev_fg: None, tracking: false, today, calm: None, talk: talk::Talk::new(&dir), pc: pc::Pc::new(), connectors: connectors::start(&dir), pip: pip::Pip::start(&dir), prefs: settings::Prefs::default(), phone: phone::Phone::default(), chat, scene: None, applied };
         app.prefs.port = app.agents.install().port as i64;
         // Start with Windows follows what is saved (the installer or another copy may have changed the Run key)
-        if pebble_win::startup::is_on() != app.store.settings.general.start_with_windows && let Err(e) = pebble_win::startup::set(app.store.settings.general.start_with_windows) {
+        // (only when the value is this exe's or missing: a copy with another data folder never rewrites another's)
+        if pebble_win::startup::is_on() != app.store.settings.general.start_with_windows && pebble_win::startup::ours_or_none() && let Err(e) = pebble_win::startup::set(app.store.settings.general.start_with_windows) {
             warn!("startup", "{e}");
         }
         app.connectors_context();

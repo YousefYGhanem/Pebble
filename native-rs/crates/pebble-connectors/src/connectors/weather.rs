@@ -54,17 +54,25 @@ impl Weather {
     }
 }
 
+/// The place's page on MSN Weather: base64 JSON is how that site takes a name and coordinates.
+fn forecast_link(p: &Place, unit: &str) -> String {
+    use base64::Engine;
+    let place = json!({ "l": p.name, "x": p.lon.to_string(), "y": p.lat.to_string() }).to_string();
+    let loc = base64::engine::general_purpose::STANDARD.encode(place);
+    format!("https://www.msn.com/en-us/weather/forecast/in-{}?loc={}&weadegreetype={}", enc(&p.name), enc(&loc), if unit == "fahrenheit" { "F" } else { "C" })
+}
+
 impl Connector for Weather {
     fn every(&self, _: &Cx) -> Option<Duration> { Some(Duration::from_secs(900)) }
     fn run(&mut self, cx: &mut Cx) -> Result<(), String> {
         let place = self.place(cx)?;
         let unit = if cx.str("unit") == "fahrenheit" { "fahrenheit" } else { "celsius" };
-        let w = cx.json(&format!("https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}&current=temperature_2m,weather_code&minutely_15=precipitation&forecast_hours=2&temperature_unit={unit}&timezone=auto", place.lat, place.lon), &[])?;
+        let w = cx.json(&format!("https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}&current=temperature_2m,weather_code&minutely_15=precipitation&forecast_minutely_15=4&temperature_unit={unit}&timezone=auto", place.lat, place.lon), &[])?;
         let (t, code, rain) = read_forecast(&w).ok_or("Open-Meteo sent no temperature")?;
         let ic = icon(code);
         cx.show("now", Widget { value: Some(format!("{t}°")), ..widget(Kind::Chip, "", format!("{ic} {t}°"), ic, Tone::Plain) });
         let line = if rain { "Rain in the next hour" } else { "Dry for the next hour" };
-        cx.show("card", Widget { items: lines([line.to_string()]), link: Some(format!("https://open-meteo.com/en/docs#latitude={}&longitude={}", place.lat, place.lon)), ..widget(Kind::Card, &place.name, format!("{t}°"), ic, Tone::Plain) });
+        cx.show("card", Widget { items: lines([line.to_string()]), link: Some(forecast_link(&place, unit)), ..widget(Kind::Card, &place.name, format!("{t}°"), ic, Tone::Plain) });
         if cx.flag("rainAlert", true) && rain && cx.stored("warned") != Some(&json!(true)) {
             cx.notify("Rain is coming", &format!("Rain in {} within the hour.", place.name), None);
         }
@@ -80,7 +88,7 @@ mod tests {
 
     const GEO: &str = r#"{"results":[{"name":"Amsterdam","latitude":52.37,"longitude":4.89}]}"#;
     fn forecast(rain: f64) -> String { format!(r#"{{"current":{{"temperature_2m":7.5,"weather_code":61}},"minutely_15":{{"precipitation":[0,{rain},0,0,1]}}}}"#) }
-    const FORECAST_URL: &str = "https://api.open-meteo.com/v1/forecast?latitude=52.37&longitude=4.89&current=temperature_2m,weather_code&minutely_15=precipitation&forecast_hours=2&temperature_unit=celsius&timezone=auto";
+    const FORECAST_URL: &str = "https://api.open-meteo.com/v1/forecast?latitude=52.37&longitude=4.89&current=temperature_2m,weather_code&minutely_15=precipitation&forecast_minutely_15=4&temperature_unit=celsius&timezone=auto";
 
     #[test]
     #[ignore = "network"]
@@ -97,6 +105,14 @@ mod tests {
         assert_eq!(read_forecast(&serde_json::from_str(&forecast(0.3)).unwrap()), Some((8, 61, true)));
         assert_eq!(read_forecast(&serde_json::from_str(&forecast(0.1)).unwrap()), Some((8, 61, false)));
         assert_eq!((icon(0), icon(2), icon(95)), ("☀️", "⛅", "⛈️"));
+    }
+
+    #[test]
+    fn the_card_opens_a_forecast_site_at_your_city_in_your_unit() {
+        // the same link as Pebble's plugins/weather makes; opened by hand on 22 Dec 2026
+        let p = Place { name: "Zürich".into(), lat: 47.36667, lon: 8.55 };
+        assert_eq!(forecast_link(&p, "celsius"), "https://www.msn.com/en-us/weather/forecast/in-Z%C3%BCrich?loc=eyJsIjoiWsO8cmljaCIsIngiOiI4LjU1IiwieSI6IjQ3LjM2NjY3In0%3D&weadegreetype=C");
+        assert!(forecast_link(&p, "fahrenheit").ends_with("=F"));
     }
 
     #[test]

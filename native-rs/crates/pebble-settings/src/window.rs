@@ -40,6 +40,8 @@ struct Inner {
     focus: Option<u64>,
     /// the keyboard was used since the last click: focus rings show (like CSS :focus-visible)
     keys: bool,
+    /// the button is held on the field being edited: moving extends the selection
+    selecting: bool,
     mouse: Option<(f32, f32)>,
     scroll: f32,
     content_h: f32,
@@ -86,6 +88,7 @@ fn register() {
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(proc), hInstance: instance.into(), lpszClassName: CLASS,
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            style: CS_DBLCLKS,
             // the exe's icon (resource 1)
             hIcon: LoadIconW(Some(instance.into()), windows::core::PCWSTR(1 as _)).unwrap_or_default(),
             ..Default::default()
@@ -125,15 +128,15 @@ impl Window {
             }
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Rc::into_raw(rc.clone()) as isize);
             // Pip and the demo move: a faster tick
-            SetTimer(Some(hwnd), T_TICK, if kind == Kind::Settings { 500 } else { 15 }, None); // 15: every 15.6 ms system tick (40 fired every third, ~21 fps)
+            SetTimer(Some(hwnd), T_TICK, if kind == Kind::Settings { 530 } else { 15 }, None); // 15: every 15.6 ms system tick (40 fired every third, ~21 fps)
             let _ = ShowWindow(hwnd, SW_SHOW);
             let _ = SetForegroundWindow(hwnd);
         }
         Ok(Window(rc))
     }
 
-    pub fn alive(&self) -> bool { let h = self.0.borrow().hwnd; unsafe { IsWindow(Some(h)).as_bool() } }
-    pub fn hwnd(&self) -> HWND { self.0.borrow().hwnd }
+    /// Busy (the colour dialog's modal loop runs inside this window's click, with its state borrowed) counts as alive.
+    pub fn alive(&self) -> bool { self.0.try_borrow().map_or(true, |i| unsafe { IsWindow(Some(i.hwnd)).as_bool() }) }
 
     /// What is saved now (after each change); shows it.
     pub fn set_view(&self, view: View) {
@@ -154,7 +157,7 @@ impl Window {
         i.redraw();
     }
 
-    pub fn close(&self) { let h = self.0.borrow().hwnd; unsafe { let _ = DestroyWindow(h); } }
+    pub fn close(&self) { if let Ok(h) = self.0.try_borrow().map(|i| i.hwnd) { unsafe { let _ = DestroyWindow(h); } } }
 
     /// The welcome tour's demo: you did this on the real island ("open", "close", "tuck", "back"); it gets a tick.
     pub fn island_did(&self, what: &str) {
@@ -170,7 +173,7 @@ pub fn shot_tour(view: View, kind: Kind, step: usize, w: f32, h: f32, scale: f32
     if step == 3 { i.tried = vec!["open".into(), "close".into()]; }
     let mut s = Surface::new(&i.gfx, (w * scale) as u32, (h * scale) as u32)?;
     let gfx = i.gfx.clone();
-    s.draw(&gfx, scale, |c| i.paint(c, w, h))?;
+    i.draw(&gfx, &mut s, scale, w, h)?;
     s.save_png(file).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))
 }
 
@@ -187,14 +190,14 @@ pub fn shot(view: View, tab: Tab, w: f32, h: f32, scale: f32, search: &str, open
     }
     let mut s = Surface::new(&i.gfx, (w * scale) as u32, (h * scale) as u32)?;
     let gfx = i.gfx.clone();
-    s.draw(&gfx, scale, |c| i.paint(c, w, h))?;
+    i.draw(&gfx, &mut s, scale, w, h)?;
     s.save_png(file).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))
 }
 
 impl Inner {
     fn new(kind: Kind, view: View, tab: Tab, on_act: Box<dyn Fn(Act)>) -> Result<Inner> {
         Ok(Inner {
-            hwnd: HWND::default(), gfx: Rc::new(Gfx::new()?), surface: None, scale: 1.0, view, tab, st: State::default(), hits: vec![], focus: None, keys: false,
+            hwnd: HWND::default(), gfx: Rc::new(Gfx::new()?), surface: None, scale: 1.0, view, tab, st: State::default(), hits: vec![], focus: None, keys: false, selecting: false,
             mouse: None, scroll: 0.0, content_h: 0.0, go: None, found: None, clearing: None, models_asked: None, t0: Instant::now(),
             on_act, a11y: None, tree: vec![], kind, step: 0, tried: vec![], paused: false, born: Instant::now(), still: false,
         })
@@ -242,10 +245,21 @@ impl Inner {
             // a value that didn't change isn't saved again
             if let Act::Set(_) = &a && self.st.seen.get(id).is_some_and(|s| *s == text) { return }
             self.act(a);
+        } else {
+            // emptied or not a value: the box shows the saved value again (as Esc does), not a blank kept as if saved
+            self.st.seen.remove(id);
         }
     }
 
     // ---------- drawing ----------
+
+    /// The window onto s; once more when a card's height changed, as its pane is drawn before its rows.
+    fn draw(&mut self, gfx: &Gfx, s: &mut Surface, scale: f32, w: f32, h: f32) -> Result<()> {
+        self.st.again = false;
+        s.draw(gfx, scale, |c| self.paint(c, w, h))?;
+        if std::mem::take(&mut self.st.again) { s.draw(gfx, scale, |c| self.paint(c, w, h))?; }
+        Ok(())
+    }
 
     fn paint(&mut self, c: &mut Canvas, w: f32, h: f32) -> Result<()> {
         if self.kind != Kind::Settings { return self.paint_tour(c, w, h) }
@@ -275,16 +289,17 @@ impl Inner {
             ui.text(&version, &pal.font(0.85), ui.x + 10.0, ui.y + bh + 1.0, 200.0, pal.muted)?;
             ui.y += bh + 26.0;
             let f = Frame { x: ui.x, y: ui.y, w: ui.w, h: 30.0 };
-            ui.field(f, SEARCH, &t("search.placeholder"), &query, &t("search.placeholder"), |_| None)?;
+            ui.search(f, SEARCH, &t("search.placeholder"), &query)?;
             ui.st.seen.insert(SEARCH.into(), query.clone()); // what you type is the value
             ui.y += 42.0;
             for t_ in Tab::ALL {
                 let active = t_ == tab && !searching;
                 let f = Frame { x: ui.x, y: ui.y, w: ui.w, h: 32.0 };
-                if active { ui.rect(f.x, f.y, f.w, f.h, 8.0, pal.s2)?; } else if ui.hovered(f) { ui.rect(f.x, f.y, f.w, f.h, 8.0, pal.s1)?; }
+                if active { pal.card(ui.c, f, 10.0, Some(pal.s1))?; } else if ui.hovered(f) { ui.rect(f.x, f.y, f.w, f.h, 10.0, pal.s1)?; }
+                pebble_island::icons::draw(ui.c, t_.icon(), f.x + 10.0, f.y + 8.5, 15.0, if active { pal.accent_text } else { pal.muted })?;
                 let label = t(&format!("tab.{}", t_.key()));
                 let font = if active { pal.font(0.97).semibold() } else { pal.font(0.97) };
-                ui.text(&label, &font, f.x + 12.0, f.y + 7.0, f.w - 16.0, if active { pal.text } else { pal.muted })?;
+                ui.text(&label, &font, f.x + 35.0, f.y + 7.0, f.w - 39.0, if active { pal.text } else { pal.muted })?;
                 ui.hit(f, On::Tab(t_), &label, Role::Tab)?;
                 if let Some(h) = ui.hits.last_mut() { h.toggled = Some(active); }
                 ui.y += 34.0;
@@ -373,7 +388,7 @@ impl Inner {
             let scale = self.scale;
             if let Some(mut s) = self.surface.take() {
                 let gfx = self.gfx.clone();
-                let r = s.draw(&gfx, scale, |c| self.paint(c, pw as f32 / scale, ph as f32 / scale));
+                let r = self.draw(&gfx, &mut s, scale, pw as f32 / scale, ph as f32 / scale);
                 if let Err(e) = r { pebble_core::warn!("settings", "paint: {e}"); }
                 let _ = BitBlt(hdc, 0, 0, pw as i32, ph as i32, Some(s.dc), 0, 0, SRCCOPY);
                 self.surface = Some(s);
@@ -430,18 +445,23 @@ impl Inner {
         if !matches!(h.on, On::Field(_)) { self.leave_field(); }
         if !matches!(h.on, On::Select(_)) && !matches!(&h.on, On::Act(_)) { self.st.select = None; }
         if !matches!(h.on, On::Record(_)) { self.st.recording = None; }
+        // "Click again to remove" holds only until you click something else
+        if h.on != On::Local("removing".into()) { self.st.local.remove("removing"); }
         self.focus = Some(h.id());
         match h.on.clone() {
             On::Act(a) => self.act(a),
             On::Tab(t) => self.goto(t),
             On::Go(t, label) => { self.goto(t); self.go = Some(label); }
             On::Field(id) => {
-                if self.st.editing.as_deref() != Some(&id) { self.leave_field(); }
+                let again = self.st.editing.as_deref() == Some(&id);
+                if !again { self.leave_field(); }
                 self.st.editing = Some(id.clone());
-                if let (Some(f), Some((x, y))) = (self.st.fields.get_mut(&id), at) { f.click_at(&self.gfx, x, y, false); }
+                // Shift+click extends the selection in the field already being edited
+                let shift = again && unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
+                if let (Some(f), Some((x, y))) = (self.st.fields.get_mut(&id), at) { f.click_at(&self.gfx, x, y, shift); self.selecting = true; }
                 self.t0 = Instant::now();
             }
-            On::Select(id) => self.st.select = if self.st.select.as_deref() == Some(&id) { None } else { Some(id) },
+            On::Select(id) => { self.st.select = if self.st.select.as_deref() == Some(&id) { None } else { Some(id) }; self.st.list_scroll = None; }
             On::Record(name) => self.st.recording = if self.st.recording.as_deref() == Some(&name) { None } else { Some(name) },
             On::Slider(id) => {
                 let v = at.and_then(|(x, _)| self.slider_value(&id, x, h.frame));
@@ -601,6 +621,20 @@ impl Inner {
                         return true;
                     }
             }
+            VK_UP | VK_DOWN if self.st.select.is_some() => {
+                // the open list: the next or previous choice, scrolling a row at its edge
+                let items: Vec<u64> = self.hits.iter().filter(|h| h.role == Role::ListItem).map(Hit::id).collect();
+                let at = self.focus.and_then(|f| items.iter().position(|&i| i == f));
+                let down = vk == VK_DOWN.0;
+                match at {
+                    None => self.focus = if down { items.first() } else { items.last() }.copied(),
+                    Some(i) if down && i + 1 < items.len() => self.focus = Some(items[i + 1]),
+                    Some(i) if !down && i > 0 => self.focus = Some(items[i - 1]),
+                    _ => self.st.list_scroll = self.st.list_scroll.map(|s| s + if down { 30.0 } else { -30.0 }),
+                }
+                self.redraw();
+                return true;
+            }
             VK_NEXT => { let (_, h) = self.client(); self.scroll_by(h * 0.8); return true }
             VK_PRIOR => { let (_, h) = self.client(); self.scroll_by(-h * 0.8); return true }
             VK_HOME => { self.scroll_by(-1e6); return true }
@@ -616,7 +650,11 @@ impl Inner {
             self.st.local.remove("clearing");
             self.act(Act::ClearHistory);
         }
-        if self.kind != Kind::Settings && !self.still { return self.redraw() }
+        // the tour and gallery move all the time, but not while paused or minimised (nothing to see: no frames)
+        if self.kind != Kind::Settings && !self.still {
+            if self.paused || unsafe { IsIconic(self.hwnd) }.as_bool() { return }
+            return self.redraw();
+        }
         if self.st.editing.is_some() || self.found.as_ref().is_some_and(|f| f.1.elapsed().as_secs_f32() < 2.0) || self.clearing.is_some() { self.redraw(); }
     }
 }
@@ -670,22 +708,37 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
                 let f = i.hits.iter().find(|h| h.on == On::Slider(id.clone())).map(|h| h.frame);
                 if let Some(v) = f.and_then(|f| i.slider_value(&id, p.0, f)) { i.st.dragging = Some((id, v)); }
             }
+            if i.selecting && (wp.0 & 1) != 0 && let Some(id) = i.st.editing.clone() {
+                let gfx = i.gfx.clone();
+                if let Some(f) = i.st.fields.get_mut(&id) { f.click_at(&gfx, p.0, p.1, true); }
+                i.t0 = Instant::now();
+            }
             unsafe { let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 }); }
             i.redraw();
             LRESULT(0)
         }
         WM_MOUSELEAVE => { i.mouse = None; i.redraw(); LRESULT(0) }
-        WM_LBUTTONDOWN => {
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             i.keys = false;
+            i.selecting = false;
             unsafe { let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(hwnd)); }
             let (x, y) = at(lp, i.scale);
             match i.hit_at(x, y) {
-                Some(h) => i.press(&h, Some((x, y))),
+                Some(h) => {
+                    i.press(&h, Some((x, y)));
+                    if i.selecting { unsafe { SetCapture(hwnd); } }
+                    if msg == WM_LBUTTONDBLCLK && let Some(f) = i.st.editing.clone().and_then(|id| i.st.fields.get_mut(&id)) {
+                        f.edit.select_word();
+                        i.selecting = false;
+                        i.redraw();
+                    }
+                }
                 None => { i.leave_field(); i.st.select = None; i.st.recording = None; i.focus = None; i.redraw(); }
             }
             LRESULT(0)
         }
         WM_LBUTTONUP => {
+            if std::mem::take(&mut i.selecting) { unsafe { let _ = ReleaseCapture(); } }
             if let Some((id, v)) = i.st.dragging.take() {
                 unsafe { let _ = ReleaseCapture(); }
                 if let Some(a) = i.st.sliders.get(&id).map(|s| (s.commit)(v)) { i.act(a); }
@@ -693,14 +746,21 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             }
             LRESULT(0)
         }
-        WM_MOUSEWHEEL => { let d = (wp.0 >> 16) as i16 as f32 / 120.0; i.scroll_by(-d * 56.0); LRESULT(0) }
+        WM_MOUSEWHEEL => {
+            let d = (wp.0 >> 16) as i16 as f32 / 120.0;
+            // an open list of choices scrolls itself (drawing clamps it); the page scrolls otherwise
+            if i.st.select.is_some() { i.st.list_scroll = Some(i.st.list_scroll.unwrap_or(0.0) - d * 60.0); i.redraw(); } else { i.scroll_by(-d * 56.0); }
+            LRESULT(0)
+        }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             i.keys = true;
+            i.t0 = Instant::now(); // the caret stays lit while you type
             if i.key(wp.0 as u16, msg, wp, lp) { LRESULT(0) } else { drop(i); unsafe { DefWindowProcW(hwnd, msg, wp, lp) } }
         }
         WM_CHAR | WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION | WM_IME_ENDCOMPOSITION => {
             if i.st.recording.is_some() { return LRESULT(0) }
             if let Some(id) = i.st.editing.clone() {
+                i.t0 = Instant::now();
                 let (scale, gfx) = (i.scale, i.gfx.clone());
                 let out = match i.st.fields.get_mut(&id) { Some(f) => f.message(&gfx, hwnd, msg, wp, lp, scale), None => pebble_ui::field::Outcome::Ignored };
                 if out != pebble_ui::field::Outcome::Ignored { if id == SEARCH { i.scroll = 0.0; } i.redraw(); return LRESULT(0) }

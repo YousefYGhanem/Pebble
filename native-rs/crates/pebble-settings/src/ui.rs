@@ -39,7 +39,17 @@ impl Hit {
     pub fn id(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        format!("{:?}{}", self.on, self.label).hash(&mut h);
+        // a settings change hashes by its path, not its new value: a switch's id stays the same when it flips, so
+        // keyboard and Narrator focus stay on it
+        match &self.on {
+            On::Act(Act::Set(v)) => {
+                let mut path = String::from("set:");
+                let mut v = v;
+                while let Some((k, inner)) = v.as_object().filter(|o| o.len() == 1).and_then(|o| o.iter().next()) { path.push_str(k); path.push('.'); v = inner; }
+                format!("{path}{}", self.label).hash(&mut h);
+            }
+            on => format!("{on:?}{}", self.label).hash(&mut h),
+        }
         h.finish() | 1
     }
 }
@@ -59,12 +69,17 @@ pub struct State {
     pub colors: HashMap<String, (Color, Box<dyn Fn(String) -> Act>)>,
     /// the list of choices that is open: its id
     pub select: Option<String>,
+    /// how far the open list is scrolled (None: just opened, the chosen one is put in view)
+    pub list_scroll: Option<f32>,
     pub recording: Option<String>,
     /// the field with the keyboard
     pub editing: Option<String>,
     pub local: HashSet<String>,
     /// fields whose saved value changed while you weren't typing in them are refilled
     pub seen: HashMap<String, String>,
+    /// how high each card was, from the top; again: one changed, so this frame drew it wrong
+    pub cards: Vec<f32>,
+    pub again: bool,
 }
 
 /// A list of choices drawn over everything else, under its control.
@@ -90,16 +105,19 @@ pub struct Ui<'a, 'b> {
     pub found: Option<(String, f32)>,
     /// the top of the open card
     card: Option<f32>,
+    /// how many cards were closed
+    cards: usize,
     /// the card has a row already (rows after the first get a divider)
     card_rows: usize,
 }
 
 pub const PAD: f32 = 16.0;
-const CAP: f32 = 8.0;
+const CAP: f32 = 5.0;
+const CARD_R: f32 = 18.0;
 
 impl<'a, 'b> Ui<'a, 'b> {
     pub fn new(c: &'a mut Canvas<'b>, pal: &'a Pal, hits: &'a mut Vec<Hit>, st: &'a mut State, x: f32, w: f32, y: f32) -> Self {
-        Ui { c, pal, hits, st, mouse: None, focus: None, caret_on: true, x, w, y, overlay: None, rows: vec![], found: None, card: None, card_rows: 0 }
+        Ui { c, pal, hits, st, mouse: None, focus: None, caret_on: true, x, w, y, overlay: None, rows: vec![], found: None, card: None, cards: 0, card_rows: 0 }
     }
 
     pub fn layout(&self, s: &str, font: &Font, max_w: f32) -> Result<Text> { self.c.gfx.text(s, font, max_w) }
@@ -113,6 +131,11 @@ impl<'a, 'b> Ui<'a, 'b> {
         let t = self.layout(s, font, max_w)?;
         self.c.text(&t, x, y, color);
         Ok(t.height)
+    }
+    /// A place you type or choose in: a little darker than its card, with its edge.
+    fn inset(&mut self, f: Frame, r: f32, lit: bool) -> Result<()> {
+        self.rect(f.x, f.y, f.w, f.h, r, self.pal.text.alpha(if lit { 0.12 } else { 0.07 }))?;
+        self.pal.edge(self.c, f, r)
     }
     pub fn hovered(&self, f: Frame) -> bool { self.mouse.is_some_and(|(x, y)| x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h) }
 
@@ -162,18 +185,22 @@ impl<'a, 'b> Ui<'a, 'b> {
 
     /// A rounded card: rows go in it until `end`.
     pub fn card(&mut self) -> Result<()> {
-        let p = self.c.gfx.rrect(self.x, self.y, self.w, CAP, CAP, 0.0)?;
-        self.c.fill(&p, self.pal.s1);
-        self.y += CAP;
+        // how high it is comes from the last frame (the window draws a second one when that changed)
+        let f = Frame { x: self.x, y: self.y, w: self.w, h: self.st.cards.get(self.cards).copied().unwrap_or(0.0) };
+        if f.h > 0.0 { self.pal.card(self.c, f, CARD_R, None)?; }
         self.card = Some(self.y);
+        self.y += CAP;
         self.card_rows = 0;
         Ok(())
     }
     pub fn end(&mut self) -> Result<()> {
-        if self.card.take().is_some() {
-            let p = self.c.gfx.rrect(self.x, self.y, self.w, CAP, 0.0, CAP)?;
-            self.c.fill(&p, self.pal.s1);
-            self.y += CAP + 6.0;
+        if let Some(top) = self.card.take() {
+            self.y += CAP;
+            let h = self.y - top;
+            if self.st.cards.len() <= self.cards { self.st.cards.resize(self.cards + 1, 0.0); }
+            if (self.st.cards[self.cards] - h).abs() > 0.1 { self.st.cards[self.cards] = h; self.st.again = true; }
+            self.cards += 1;
+            self.y += 8.0;
         }
         Ok(())
     }
@@ -187,7 +214,7 @@ impl<'a, 'b> Ui<'a, 'b> {
         let wt = match warn { Some(h) => Some(self.layout(h, &self.pal.font(0.86).wrapped(), lw)?), None => None };
         let text_h = lt.height + ht.as_ref().map_or(0.0, |t| t.height + 2.0) + wt.as_ref().map_or(0.0, |t| t.height + 2.0);
         let h = text_h.max(ch) + 2.0 * 10.0;
-        self.row_bg(h)?;
+        self.row_line()?;
         let found = self.found.as_ref().is_some_and(|(l, _)| l == label);
         if found { let a = self.found.as_ref().map_or(0.0, |f| f.1); self.rect(self.x + 4.0, self.y + 2.0, self.w - 8.0, h - 4.0, 8.0, self.pal.accent.alpha(0.26 * a))?; }
         let mut ty = self.y + (h - text_h) / 2.0;
@@ -201,11 +228,10 @@ impl<'a, 'b> Ui<'a, 'b> {
         Ok(f)
     }
 
-    /// A row's background in the open card (or none outside one), with a divider from the row before.
-    fn row_bg(&mut self, h: f32) -> Result<()> {
+    /// In the open card: a divider from the row before.
+    fn row_line(&mut self) -> Result<()> {
         if self.card.is_some() {
-            self.rect(self.x, self.y, self.w, h, 0.0, self.pal.s1)?;
-            if self.card_rows > 0 { self.rect(self.x + PAD, self.y, self.w - 2.0 * PAD, 1.0, 0.0, self.pal.stroke)?; }
+            if self.card_rows > 0 { self.rect(self.x + PAD, self.y, self.w - 2.0 * PAD, 0.8, 0.0, self.pal.stroke)?; }
             self.card_rows += 1;
         }
         Ok(())
@@ -219,7 +245,7 @@ impl<'a, 'b> Ui<'a, 'b> {
         let ht = match hint { Some(h) if !h.is_empty() => Some(self.layout(h, &self.pal.font(0.86).wrapped(), lw)?), _ => None };
         let head = lh + ht.as_ref().map_or(0.0, |t| t.height + 2.0);
         let h = 10.0 + head + 8.0 + inner_h + 12.0;
-        self.row_bg(h)?;
+        self.row_line()?;
         if !label.is_empty() { self.c.text(&lt, self.x + PAD, self.y + 10.0, self.pal.text); }
         if let Some(t) = ht { self.c.text(&t, self.x + PAD, self.y + 12.0 + lh, self.pal.muted); }
         self.rows.push((label.to_string(), self.y, h));
@@ -236,9 +262,13 @@ impl<'a, 'b> Ui<'a, 'b> {
         let (w, h) = (40.0, 22.0);
         let (x, y) = (f.x + f.w - w, f.y + (f.h - h) / 2.0);
         let a = if disabled { 0.4 } else { 1.0 };
-        self.rect(x, y, w, h, h / 2.0, if on { self.pal.accent.alpha(a) } else { self.pal.s3.alpha(a) })?;
-        let knob = if on { self.pal.on_accent } else { self.pal.text.mix(self.pal.bg, 0.2) };
-        self.c.circle(if on { x + w - h / 2.0 } else { x + h / 2.0 }, y + h / 2.0, h / 2.0 - 3.0, knob.alpha(a));
+        self.rect(x, y, w, h, h / 2.0, if on { self.pal.accent.alpha(a) } else { self.pal.text.alpha(0.2 * a) })?;
+        self.pal.edge(self.c, Frame { x, y, w, h }, h / 2.0)?;
+        // the knob is white, or the theme's own colour on its accent (black on yellow)
+        let knob = if on { self.pal.on_accent } else { Color::rgb(255, 255, 255).mix(self.pal.bg, 0.08) };
+        let (kx, ky) = (if on { x + w - h / 2.0 } else { x + h / 2.0 }, y + h / 2.0);
+        self.c.circle(kx, ky + 1.0, 8.4, Color::rgb(0, 0, 0).alpha(0.22 * a));
+        self.c.circle(kx, ky, 8.0, knob.alpha(a));
         let on_click = if disabled { On::Local(String::new()) } else { click };
         self.hit(Frame { x, y, w, h }, on_click, label, Role::Switch)?;
         let hit = self.last();
@@ -256,13 +286,13 @@ impl<'a, 'b> Ui<'a, 'b> {
     }
     pub fn seg(&mut self, f: Frame, items: Vec<(String, bool, Act)>) -> Result<()> {
         let font = self.pal.font(0.9);
-        self.rect(f.x, f.y, f.w, 28.0, 8.0, self.pal.s2)?;
+        self.pal.well(self.c, Frame { h: 28.0, ..f }, 10.0)?;
         let mut cx = f.x + 2.0;
         for (label, on, act) in items {
             let t = self.layout(&label, &font, 220.0)?;
             let b = Frame { x: cx, y: f.y + 2.0, w: t.width + 22.0, h: 24.0 };
-            if on { self.rect(b.x, b.y, b.w, b.h, 6.0, self.pal.accent)?; }
-            else if self.hovered(b) { self.rect(b.x, b.y, b.w, b.h, 6.0, self.pal.s3)?; }
+            if on { self.rect(b.x, b.y, b.w, b.h, 8.0, self.pal.accent)?; self.pal.raise(self.c, b, 8.0)?; }
+            else if self.hovered(b) { self.rect(b.x, b.y, b.w, b.h, 8.0, self.pal.s2)?; }
             self.c.text(&t, cx + 11.0, b.y + (24.0 - t.height) / 2.0, if on { self.pal.on_accent } else { self.pal.text });
             self.hit(b, On::Act(act), &label, Role::Button)?;
             self.last().toggled = Some(on);
@@ -279,7 +309,8 @@ impl<'a, 'b> Ui<'a, 'b> {
         let hover = self.hovered(f) && !disabled;
         let (bg, fg) = if primary { (self.pal.accent, self.pal.on_accent) } else { (if hover { self.pal.s3.mix(self.pal.text, 0.08) } else { self.pal.s3 }, self.pal.text) };
         let a = if disabled { 0.45 } else { 1.0 };
-        self.rect(f.x, f.y, f.w, f.h, 8.0, bg.alpha(a))?;
+        self.rect(f.x, f.y, f.w, f.h, 10.0, bg.alpha(a))?;
+        if disabled { } else if primary { self.pal.raise(self.c, f, 10.0)?; } else { self.pal.edge(self.c, f, 10.0)?; }
         self.c.text(&t, x + 14.0, y + (30.0 - t.height) / 2.0, fg.alpha(a));
         self.hit(f, if disabled { On::Local(String::new()) } else { on }, label, Role::Button)?;
         self.last().disabled = disabled;
@@ -301,7 +332,7 @@ impl<'a, 'b> Ui<'a, 'b> {
     pub fn select(&mut self, f: Frame, id: &str, label: &str, current: &str, options: Vec<(String, bool, Act)>) -> Result<()> {
         let open = self.st.select.as_deref() == Some(id);
         let hover = self.hovered(f);
-        self.rect(f.x, f.y, f.w, f.h, 8.0, if hover || open { self.pal.s3 } else { self.pal.s2 })?;
+        self.inset(f, 10.0, hover || open)?;
         let t = self.layout(current, &self.pal.font(0.93), f.w - 34.0)?;
         let clip = self.c.gfx.rrect(f.x, f.y, f.w - 24.0, f.h, 0.0, 0.0)?;
         self.c.layer(&clip, 1.0, |c| c.text(&t, f.x + 12.0, f.y + (f.h - t.height) / 2.0, self.pal.text))?;
@@ -322,19 +353,24 @@ impl<'a, 'b> Ui<'a, 'b> {
         let w = o.options.iter().map(|(l, _, _)| self.layout(l, &font, 500.0).map(|t| t.width + 36.0)).collect::<Result<Vec<_>>>()?.into_iter().fold(o.at.w, f32::max);
         let x = (o.at.x + o.at.w - w).max(self.x);
         let y = if o.at.y + o.at.h + 4.0 + h > bottom { (o.at.y - 4.0 - h).max(4.0) } else { o.at.y + o.at.h + 4.0 };
-        self.rect(x - 1.0, y - 1.0, w + 2.0, h + 2.0, 10.0, self.pal.stroke)?;
-        self.rect(x, y, w, h, 9.0, self.pal.bg.mix(self.pal.text, 0.06))?;
+        let list = Frame { x, y, w, h };
+        self.pal.lift(self.c, list, 12.0)?;
+        self.rect(x, y, w, h, 12.0, self.pal.bg.mix(self.pal.text, 0.06))?;
+        self.pal.edge(self.c, list, 12.0)?;
         // the chosen one in view when the list is long
         let chosen = o.options.iter().position(|(_, on, _)| *on).unwrap_or(0) as f32;
-        let skip = ((chosen + 1.0) * row - (h - 8.0)).max(0.0);
+        let most = (o.options.len() as f32 * row - (h - 8.0)).max(0.0);
+        let skip = self.st.list_scroll.unwrap_or((chosen + 1.0) * row - (h - 8.0)).clamp(0.0, most);
+        self.st.list_scroll = Some(skip); // the wheel and the arrow keys scroll on from here
         let clip = self.c.gfx.rrect(x, y + 4.0, w, h - 8.0, 0.0, 0.0)?;
         let mut hits = vec![];
         self.c.layer(&clip, 1.0, |c| -> Result<()> {
             for (i, (label, on, act)) in o.options.iter().enumerate() {
                 let r = Frame { x: x + 4.0, y: y + 4.0 + i as f32 * row - skip, w: w - 8.0, h: row };
-                if r.y + r.h < y || r.y > y + h { continue }
+                // only rows that show inside the box can be clicked or focused
+                if r.y + r.h / 2.0 < y + 4.0 || r.y + r.h / 2.0 > y + h - 4.0 { continue }
                 let hover = self.mouse.is_some_and(|(mx, my)| mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h);
-                if hover || *on { let p = c.gfx.rrect(r.x, r.y, r.w, r.h, 6.0, 6.0)?; c.fill(&p, if hover { self.pal.s3 } else { self.pal.s2 }); }
+                if hover || *on { let p = c.gfx.rrect(r.x, r.y, r.w, r.h, 8.0, 8.0)?; c.fill(&p, if hover { self.pal.s3 } else { self.pal.s2 }); }
                 let t = c.gfx.text(label, &font, r.w - 24.0)?;
                 c.text(&t, r.x + 10.0, r.y + (row - t.height) / 2.0, if *on { self.pal.accent_text } else { self.pal.text });
                 hits.push(Hit { frame: r, on: act.clone(), label: label.clone(), role: Role::ListItem, toggled: Some(*on), value: None, disabled: false });
@@ -347,14 +383,24 @@ impl<'a, 'b> Ui<'a, 'b> {
 
     /// A text field (one line). `value`: what is saved; `commit` turns the text into what saves it.
     pub fn field(&mut self, f: Frame, id: &str, label: &str, value: &str, placeholder: &str, commit: impl Fn(&str) -> Option<Act> + 'static) -> Result<()> {
-        self.field_of(f, id, label, value, placeholder, false, commit)
+        self.field_of(f, id, label, value, placeholder, false, 0.0, commit)
+    }
+    /// The search field, with its sign.
+    pub fn search(&mut self, f: Frame, id: &str, label: &str, value: &str) -> Result<()> {
+        self.field_of(f, id, label, value, label, false, 20.0, |_| None)?;
+        pebble_island::icons::draw(self.c, "search", f.x + 10.0, f.y + (f.h - 13.0) / 2.0, 13.0, self.pal.muted)
     }
     pub fn area(&mut self, f: Frame, id: &str, label: &str, value: &str, commit: impl Fn(&str) -> Option<Act> + 'static) -> Result<()> {
-        self.field_of(f, id, label, value, "", true, commit)
+        self.field_of(f, id, label, value, "", true, 0.0, commit)
     }
-    fn field_of(&mut self, f: Frame, id: &str, label: &str, value: &str, placeholder: &str, area: bool, commit: impl Fn(&str) -> Option<Act> + 'static) -> Result<()> {
+    /// lead: room before the words
+    #[allow(clippy::too_many_arguments)]
+    fn field_of(&mut self, f: Frame, id: &str, label: &str, value: &str, placeholder: &str, area: bool, lead: f32, commit: impl Fn(&str) -> Option<Act> + 'static) -> Result<()> {
         let font = self.pal.font(0.93);
         let editing = self.st.editing.as_deref() == Some(id);
+        let r = if area { 12.0 } else { 10.0 };
+        self.inset(f, r, false)?;
+        if editing { self.pal.focus_ring(self.c, f, r)?; }
         let field = self.st.fields.entry(id.to_string()).or_insert_with(|| {
             let mut fl = if area { Field::area(font.clone(), placeholder, f.x, f.y, f.w, f.h) } else { Field::new(font.clone(), placeholder, f.x, f.y, f.w, f.h) };
             fl.edit = pebble_ui::edit::Edit::new(value);
@@ -369,8 +415,9 @@ impl<'a, 'b> Ui<'a, 'b> {
         }
         self.st.seen.insert(id.to_string(), value.to_string());
         field.placeholder = placeholder.to_string();
-        (field.x, field.y, field.w, field.h) = (f.x, f.y, f.w, f.h);
+        (field.x, field.y, field.w, field.h) = (f.x + lead, f.y, f.w - lead, f.h);
         field.focused = editing;
+        field.bare = true; // it sits on Settings' own plate
         field.draw(self.c, self.pal.s2, self.pal.text, self.pal.muted, self.pal.accent, self.caret_on)?;
         self.st.commits.insert(id.to_string(), Box::new(commit));
         self.hit(f, On::Field(id.into()), label, if area { Role::MultilineTextInput } else { Role::TextInput })?;
@@ -378,15 +425,33 @@ impl<'a, 'b> Ui<'a, 'b> {
         Ok(())
     }
 
-    /// The keys of a shortcut, or "Press keys..." while recording it.
+    /// The keys of a shortcut, each on its cap, or "Press keys..." while recording it.
     pub fn keys(&mut self, f: Frame, name: &str, label: &str, shown: &str) -> Result<()> {
         let rec = self.st.recording.as_deref() == Some(name);
-        let hover = self.hovered(f);
-        self.rect(f.x, f.y, f.w, f.h, 8.0, if rec { self.pal.accent.alpha(0.25) } else if hover { self.pal.s3 } else { self.pal.s2 })?;
-        if rec { let p = self.c.gfx.rrect(f.x, f.y, f.w, f.h, 8.0, 8.0)?; self.c.stroke(&p, self.pal.accent, 1.5); }
+        let font = self.pal.font(0.86).semibold();
+        let caps: Vec<Text> = if rec { vec![] } else { shown.split('+').filter(|k| !k.is_empty()).map(|k| self.layout(k, &font, f.w)).collect::<Result<_>>()? };
+        let width = |t: &Text| (t.width + 14.0).max(28.0);
+        let all = caps.iter().map(width).sum::<f32>() + 4.0 * caps.len().saturating_sub(1) as f32;
         let s = if rec { crate::t("general.pressKeys") } else { shown.to_string() };
-        let t = self.layout(&s, &self.pal.font(0.9), f.w - 16.0)?;
-        self.c.text(&t, f.x + (f.w - t.width) / 2.0, f.y + (f.h - t.height) / 2.0, if rec { self.pal.accent_text } else { self.pal.text });
+        if rec || caps.len() < 2 && shown == crate::t("general.none") || all > f.w {
+            // no keys yet, or more than fit
+            self.inset(f, 10.0, self.hovered(f))?;
+            if rec { self.pal.focus_ring(self.c, f, 10.0)?; }
+            let t = self.layout(&s, &self.pal.font(0.9), f.w - 16.0)?;
+            self.c.text(&t, f.x + (f.w - t.width) / 2.0, f.y + (f.h - t.height) / 2.0, if rec { self.pal.accent_text } else { self.pal.text });
+        } else {
+            let over = self.hovered(f).then_some(self.pal.s2).or(Some(self.pal.s1));
+            let mut x = f.x + f.w - all;
+            for t in &caps {
+                let k = Frame { x, y: f.y + 1.0, w: width(t), h: 26.0 };
+                // the cap's foot, a hard line below it
+                self.rect(k.x, k.y + 1.5, k.w, k.h, 7.0, self.pal.stroke)?;
+                self.rect(k.x, k.y, k.w, k.h, 7.0, self.pal.bg)?;
+                self.pal.sheet(self.c, k, 7.0, over)?;
+                self.c.text(t, k.x + (k.w - t.width) / 2.0, k.y + (k.h - t.height) / 2.0, self.pal.text);
+                x += k.w + 4.0;
+            }
+        }
         self.hit(f, On::Record(name.into()), label, Role::Button)?;
         self.last().value = Some(s);
         Ok(())
@@ -398,7 +463,9 @@ impl<'a, 'b> Ui<'a, 'b> {
         let k = ((v - min) / (max - min)).clamp(0.0, 1.0);
         let cy = f.y + f.h / 2.0;
         self.rect(f.x, cy - 2.0, f.w, 4.0, 2.0, self.pal.s3)?;
+        self.pal.edge(self.c, Frame { x: f.x, y: cy - 2.0, w: f.w, h: 4.0 }, 2.0)?;
         self.rect(f.x, cy - 2.0, f.w * k, 4.0, 2.0, self.pal.accent)?;
+        self.c.circle(f.x + f.w * k, cy + 1.0, 8.4, Color::rgb(0, 0, 0).alpha(0.22));
         self.c.circle(f.x + f.w * k, cy, 8.0, self.pal.text);
         self.st.sliders.insert(id.to_string(), SliderSpec { min, max, step, commit: Box::new(commit) });
         self.hit(f, On::Slider(id.into()), label, Role::Slider)?;
@@ -408,8 +475,8 @@ impl<'a, 'b> Ui<'a, 'b> {
 
     /// A colour swatch; a click opens Windows' colour picker.
     pub fn swatch(&mut self, f: Frame, id: &str, label: &str, color: Color, commit: impl Fn(String) -> Act + 'static) -> Result<()> {
-        self.rect(f.x - 1.0, f.y - 1.0, f.w + 2.0, f.h + 2.0, 8.0, self.pal.stroke)?;
-        self.rect(f.x, f.y, f.w, f.h, 7.0, color)?;
+        self.rect(f.x, f.y, f.w, f.h, 8.0, color)?;
+        self.pal.edge(self.c, f, 8.0)?;
         self.st.colors.insert(id.to_string(), (color, Box::new(commit)));
         self.hit(f, On::Color(id.into()), label, Role::ColorWell)?;
         Ok(())

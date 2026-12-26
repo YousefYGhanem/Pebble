@@ -91,7 +91,7 @@ pub struct Clip {
 pub struct Note { pub id: String, pub text: String, pub at: i64 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Task { pub id: String, pub text: String, pub due: Option<i64>, pub daily: bool, pub done: bool }
+pub struct Task { pub id: String, pub text: String, pub due: Option<i64>, pub daily: bool, pub done: bool, pub done_at: Option<i64> }
 
 /// A focus round or break that runs.
 #[derive(Clone, Debug, PartialEq)]
@@ -161,6 +161,8 @@ pub struct Day {
     pub drop: Option<PhoneDrop>,
     /// what your agents did: (today's? else yesterday's, the day)
     pub agents_day: Option<(bool, pebble_state::today::Day)>,
+    /// the last seven days with your agents, oldest first: (its noon, the day)
+    pub week: Vec<(i64, pebble_state::today::Day)>,
 }
 
 /// The phone drop on the Files page: a QR code your phone's camera opens.
@@ -183,6 +185,11 @@ impl Day {
     pub fn next_task(&self) -> Option<&Task> { self.tasks.iter().filter(|t| !t.done && t.due.is_some()).min_by_key(|t| t.due) }
     /// The lyric line sung at `pos` (a quarter second early reads better), if any.
     pub fn lyric_at(&self, pos: i64) -> Option<usize> { self.lyrics.iter().rposition(|(t, _)| *t <= pos + 250) }
+    /// Line i's words that are not sung yet at `pos`, fainter (see `words::sung`).
+    pub fn sung(&self, i: usize, pos: i64) -> Vec<(u32, u32, f32)> {
+        let (at, text) = &self.lyrics[i];
+        crate::words::sung(text.trim(), self.lyrics.get(i + 1).map_or(5_000, |n| n.0 - at), pos + 250 - at)
+    }
     /// Music plays and Pebble shows it.
     pub fn playing(&self) -> bool { self.music_on && self.media.as_ref().is_some_and(|m| m.playing) }
 }
@@ -226,6 +233,8 @@ pub enum Do {
     /// list the windows to look at; look at one (0: none, cancel)
     ChatWindows, ChatLook(isize),
     ChatDictate, ChatSignIn,
+    /// your answer to what Pip asks to do; take back something he did
+    ChatAnswer(u64, bool), ChatUndo(u64),
     /// read an answer aloud, or stop reading it
     ChatSay(u64),
     /// put words in the box (a starter, a suggestion); the island does it itself
@@ -234,11 +243,30 @@ pub enum Do {
     WordCheck, WordTick(usize), WordApply, WordClose,
     /// open a widget's link: (connector, widget id)
     WidgetOpen(String, String),
+    /// open a card row's link: (connector, widget id, row)
+    RowOpen(String, String, String),
+    /// a card row's button; sure: the island asks for a second press first
+    WidgetAct { connector: String, id: String, row: String, button: String, sure: bool },
+    /// keep the PC awake while an agent works
+    Awake(bool),
 }
 
 /// A choice that only changes what a page shows.
 #[derive(Clone, Debug, PartialEq)]
-pub enum View { Lyrics(bool), Mixer, ClipKind(u8), Todo(bool), Note(String), Minutes(i64), Daily, TipOk }
+pub enum View { Lyrics(bool), Mixer, ClipKind(u8), Todo(bool), Note(String), Minutes(i64), Daily, TipOk, WeekBy(By), WeekDay(usize) }
+
+/// What the week's bars count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum By { #[default] Tasks, Time, Cost }
+
+/// Where the page row's pill goes, where it came from (x, width) and since when (island seconds).
+#[derive(Clone, Copy, Debug)]
+pub struct Pill { pub to: (f32, f32), pub from: (f32, f32), pub at: f32 }
+
+/// The sound wave: x, y, bars, height, colour.
+pub type Wave = (f32, f32, usize, f32, pebble_ui::Color);
+
+pub type Lit = (Option<usize>, Vec<(u32, u32, f32)>);
 
 /// The pages' own state (what each shows), kept by the island between frames.
 #[derive(Clone, Debug, Default)]
@@ -263,6 +291,52 @@ pub struct Views {
     pub chat_set: u64,
     /// a once-only tip showing now: "ask", "tuck" or "drop"
     pub tip: Option<&'static str>,
+    /// something on a page moves until then (island seconds)
+    pub moves_until: f32,
+    /// the page row's pill slides
+    pub pill: Option<Pill>,
+    /// where the sound wave goes this frame (`draw_moving` draws it)
+    pub wave: std::cell::Cell<Option<Wave>>,
+    /// the words on the small island as last drawn: the line, those not sung yet (see `Day::sung`)
+    pub lit: Option<Lit>,
+    /// the lyrics column follows the song: the line it shows, how far off it began, since when
+    pub sung: Option<(usize, f32, f32)>,
+    /// the cover leans to the mouse: how much now (−1 to 1 each way), and when that was
+    pub lean: (f32, f32, f32),
+    /// Pip's answer you watch arrive: its id and when each of its words landed
+    pub land: Option<(u64, Vec<f32>)>,
+    /// what is on screen (page, history, usage) and since when: its bars fill and its rows arrive then
+    pub shown: Option<(PageId, bool, bool)>,
+    pub shown_at: f32,
+    /// what the week's bars count; before, and since when it changed
+    pub week_by: By,
+    pub week_was: (By, f32),
+    /// a card row's button that waits for a second press, and since when
+    pub sure: Option<(Do, f32)>,
+    /// rows that just left the cards, buttons that just worked
+    pub left: crate::widgets::Left,
+    /// the small globe that turns while Pip thinks: its middle (`draw_moving` draws it)
+    pub globe: std::cell::Cell<Option<(f32, f32)>>,
+    /// the rings that turn on buttons at work (`draw_moving` draws them too)
+    pub spins: std::cell::RefCell<Vec<crate::widgets::Spin>>,
+}
+
+/// How long a button asks "Sure?" (seconds); a second press sooner than SURE_FROM is a double click, not a yes.
+pub const SURE: f32 = 3.0;
+pub const SURE_FROM: f32 = 0.35;
+
+impl Views {
+    /// Seconds since this page (or tab) came on screen; long ago without motion.
+    pub fn age(&self, t: f32, reduced: bool) -> f32 { if reduced { 99.0 } else { t - self.shown_at } }
+
+    /// A press on a card row's button: does it act now? One that needs a second press only starts asking.
+    pub fn confirm(&mut self, d: &Do, t: f32) -> bool {
+        if !matches!(d, Do::WidgetAct { sure: true, .. }) { return true }
+        match &self.sure {
+            Some((asked, at)) if asked == d => { if t - at < SURE_FROM { return false } self.sure = None; true }
+            _ => { self.sure = Some((d.clone(), t)); false }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -282,11 +356,23 @@ mod tests {
     }
 
     #[test]
+    fn merging_takes_a_second_press_that_is_not_a_double_click() {
+        let act = |row: &str, sure| Do::WidgetAct { connector: "github".into(), id: "card".into(), row: row.into(), button: "merge".into(), sure };
+        let mut v = Views::default();
+        assert!(v.confirm(&act("a", false), 1.0), "this one doesn't ask");
+        assert!(!v.confirm(&act("a", true), 1.0));
+        assert!(!v.confirm(&act("a", true), 1.1), "a double click");
+        assert!(!v.confirm(&act("b", true), 2.0), "another row asks for itself");
+        assert!(v.confirm(&act("b", true), 3.0));
+        assert!(v.sure.is_none());
+    }
+
+    #[test]
     fn lyrics_and_tasks() {
         let d = Day { lyrics: vec![(0, "a".into()), (5_000, "b".into())], tasks: vec![
-            Task { id: "1".into(), text: "x".into(), due: Some(9), daily: false, done: false },
-            Task { id: "2".into(), text: "y".into(), due: Some(5), daily: false, done: true },
-            Task { id: "3".into(), text: "z".into(), due: None, daily: false, done: false },
+            Task { id: "1".into(), text: "x".into(), due: Some(9), daily: false, done: false, done_at: None },
+            Task { id: "2".into(), text: "y".into(), due: Some(5), daily: false, done: true, done_at: None },
+            Task { id: "3".into(), text: "z".into(), due: None, daily: false, done: false, done_at: None },
         ], ..Day::default() };
         assert_eq!(d.lyric_at(4_800), Some(1), "a quarter second early");
         assert_eq!(d.lyric_at(1_000), Some(0));

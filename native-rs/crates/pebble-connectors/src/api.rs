@@ -1,7 +1,7 @@
 // What a connector can do (app/main/connectors/runner.ts's `pebble` API): read its settings and secrets, fetch,
 // show and remove widgets, notify, keep a small store, and ask to run again sooner. A run only collects what it wants
 // shown (`out`); the host applies it, so a connector can be tested without a host or the network.
-use crate::{Context, Item, Kind, Notice, Tone, Widget};
+use crate::{Context, Item, Kind, Net, Notice, Row, Tone, Widget};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
@@ -11,6 +11,10 @@ pub struct Resp { pub status: u16, pub text: String }
 
 /// GET url with headers. The app's is ureq; tests pass a fake.
 pub type Fetch = Arc<dyn Fn(&str, &[(&str, &str)]) -> Result<Resp, String> + Send + Sync>;
+/// Changes something: (POST or PUT, url, headers, a JSON body).
+pub type Change = Arc<dyn Fn(&str, &str, &[(&str, &str)], &str) -> Result<Resp, String> + Send + Sync>;
+/// Ends the server that listens on a port of this PC.
+pub type StopPort = Arc<dyn Fn(u16) -> Result<(), String> + Send + Sync>;
 /// Open windows as (program, title), topmost first.
 pub type Windows = Arc<dyn Fn() -> Vec<(String, String)> + Send + Sync>;
 
@@ -19,6 +23,8 @@ pub(crate) trait Connector: Send {
     fn every(&self, cx: &Cx) -> Option<Duration>;
     fn run(&mut self, cx: &mut Cx) -> Result<(), String>;
     fn webhook(&mut self, _cx: &mut Cx, _body: &Value) {}
+    /// A row's button was pressed. Then it runs again, so the card is right.
+    fn act(&mut self, _cx: &mut Cx, _row: &str, _button: &str) -> Result<(), String> { Err("this one has no buttons".into()) }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -33,7 +39,7 @@ pub(crate) struct Cx {
     pub store_dirty: bool,
     pub context: Context,
     pub now: i64,
-    pub fetch: Fetch,
+    pub net: Net,
     pub windows: Windows,
     pub out: Vec<Out>,
     /// run again in this many ms (sooner than the schedule)
@@ -59,7 +65,18 @@ fn agent() -> &'static ureq::Agent {
 pub fn http(url: &str, headers: &[(&str, &str)]) -> Result<Resp, String> {
     let mut req = agent().get(url);
     for (k, v) in headers { req = req.header(*k, *v); }
-    let mut res = req.call().map_err(|e| e.to_string())?;
+    answer(req.call())
+}
+
+/// The real change (POST or PUT).
+pub fn send(method: &str, url: &str, headers: &[(&str, &str)], body: &str) -> Result<Resp, String> {
+    let mut req = if method == "PUT" { agent().put(url) } else { agent().post(url) }.header("Content-Type", "application/json");
+    for (k, v) in headers { req = req.header(*k, *v); }
+    answer(req.send(body))
+}
+
+fn answer(res: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Resp, String> {
+    let mut res = res.map_err(|e| e.to_string())?;
     let status = res.status().as_u16();
     let text = res.body_mut().with_config().limit(MAX_BODY).read_to_string().map_err(|e| e.to_string())?;
     Ok(Resp { status, text })
@@ -147,7 +164,13 @@ impl Cx {
         let ua = format!("Pebble-connector/{}", self.id);
         let mut all = vec![("User-Agent", ua.as_str())];
         all.extend_from_slice(headers);
-        (self.fetch)(url, &all)
+        (self.net.fetch)(url, &all)
+    }
+    pub fn send(&self, method: &str, url: &str, headers: &[(&str, &str)], body: &Value) -> Result<Resp, String> {
+        let ua = format!("Pebble-connector/{}", self.id);
+        let mut all = vec![("User-Agent", ua.as_str())];
+        all.extend_from_slice(headers);
+        (self.net.send)(method, url, &all, &body.to_string())
     }
     pub fn text(&self, url: &str, headers: &[(&str, &str)]) -> Result<String, String> {
         let r = self.get(url, headers)?;
@@ -164,6 +187,8 @@ impl Cx {
             connector: self.id.into(), id: id.into(),
             title: cut(&w.title, 80), text: cut(&w.text, 200), icon: cut(&w.icon, 20),
             items: w.items.into_iter().take(6).map(|i| Item { text: cut(&i.text, 200), link: web_link(i.link) }).collect(),
+            rows: w.rows.into_iter().take(8).map(|r| Row { text: cut(&r.text, 120), sub: cut(&r.sub, 120), link: web_link(r.link), ..r }).collect(),
+            events: w.events.into_iter().take(12).map(|(title, at)| (cut(&title, 80), at)).collect(),
             progress: w.progress.map(|p| p.clamp(0.0, 100.0)),
             started_ms: w.started_ms.filter(|s| *s > 0),
             link: web_link(w.link),
@@ -196,13 +221,7 @@ pub(crate) fn lines(v: impl IntoIterator<Item = String>) -> Vec<Item> { v.into_i
 
 // ---------- local time (calendar and countdown dates are this PC's wall time) ----------
 
-/// UTC ms of a local wall time.
-pub(crate) fn local_to_utc(y: i64, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> i64 {
-    use pebble_core::time::{days_from_civil, utc_offset_minutes};
-    let wall = (days_from_civil(y, mo, d) * 86_400 + i64::from(h * 3600 + mi * 60 + s)) * 1000;
-    let guess = wall - i64::from(utc_offset_minutes(wall)) * 60_000;
-    wall - i64::from(utc_offset_minutes(guess)) * 60_000
-}
+pub(crate) use pebble_core::time::local_to_utc;
 
 /// (local day number since 1970, ms into that local day)
 pub(crate) fn local_day(ms: i64) -> (i64, i64) {
@@ -229,10 +248,15 @@ pub(crate) mod test {
         (f, asked)
     }
 
+    /// Reads with this; changes nothing, ends every server it is asked to.
+    pub fn net(fetch: Fetch) -> Net {
+        Net { fetch, send: Arc::new(|_, _, _, _| Err("connection refused".into())), stop_port: Arc::new(|_| Ok(())) }
+    }
+
     pub fn cx(id: &'static str, settings: Value, fetch: Fetch) -> Cx {
         Cx {
             id, name: id, settings: settings.as_object().cloned().unwrap_or_default(), secrets: BTreeMap::new(), store: Map::new(), store_dirty: false,
-            context: Context::default(), now: 1_796_385_600_000, fetch, windows: Arc::new(Vec::new), out: vec![], wake: None,
+            context: Context::default(), now: 1_796_385_600_000, net: net(fetch), windows: Arc::new(Vec::new), out: vec![], wake: None,
         }
     }
 
