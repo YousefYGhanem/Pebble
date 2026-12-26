@@ -173,7 +173,7 @@ pub fn shot_tour(view: View, kind: Kind, step: usize, w: f32, h: f32, scale: f32
     if step == 3 { i.tried = vec!["open".into(), "close".into()]; }
     let mut s = Surface::new(&i.gfx, (w * scale) as u32, (h * scale) as u32)?;
     let gfx = i.gfx.clone();
-    s.draw(&gfx, scale, |c| i.paint(c, w, h))?;
+    i.draw(&gfx, &mut s, scale, w, h)?;
     s.save_png(file).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))
 }
 
@@ -190,7 +190,7 @@ pub fn shot(view: View, tab: Tab, w: f32, h: f32, scale: f32, search: &str, open
     }
     let mut s = Surface::new(&i.gfx, (w * scale) as u32, (h * scale) as u32)?;
     let gfx = i.gfx.clone();
-    s.draw(&gfx, scale, |c| i.paint(c, w, h))?;
+    i.draw(&gfx, &mut s, scale, w, h)?;
     s.save_png(file).map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))
 }
 
@@ -253,6 +253,14 @@ impl Inner {
 
     // ---------- drawing ----------
 
+    /// The window onto s; once more when a card's height changed, as its pane is drawn before its rows.
+    fn draw(&mut self, gfx: &Gfx, s: &mut Surface, scale: f32, w: f32, h: f32) -> Result<()> {
+        self.st.again = false;
+        s.draw(gfx, scale, |c| self.paint(c, w, h))?;
+        if std::mem::take(&mut self.st.again) { s.draw(gfx, scale, |c| self.paint(c, w, h))?; }
+        Ok(())
+    }
+
     fn paint(&mut self, c: &mut Canvas, w: f32, h: f32) -> Result<()> {
         if self.kind != Kind::Settings { return self.paint_tour(c, w, h) }
         let pal = self.pal();
@@ -281,16 +289,17 @@ impl Inner {
             ui.text(&version, &pal.font(0.85), ui.x + 10.0, ui.y + bh + 1.0, 200.0, pal.muted)?;
             ui.y += bh + 26.0;
             let f = Frame { x: ui.x, y: ui.y, w: ui.w, h: 30.0 };
-            ui.field(f, SEARCH, &t("search.placeholder"), &query, &t("search.placeholder"), |_| None)?;
+            ui.search(f, SEARCH, &t("search.placeholder"), &query)?;
             ui.st.seen.insert(SEARCH.into(), query.clone()); // what you type is the value
             ui.y += 42.0;
             for t_ in Tab::ALL {
                 let active = t_ == tab && !searching;
                 let f = Frame { x: ui.x, y: ui.y, w: ui.w, h: 32.0 };
-                if active { ui.rect(f.x, f.y, f.w, f.h, 8.0, pal.s2)?; } else if ui.hovered(f) { ui.rect(f.x, f.y, f.w, f.h, 8.0, pal.s1)?; }
+                if active { pal.card(ui.c, f, 10.0, Some(pal.s1))?; } else if ui.hovered(f) { ui.rect(f.x, f.y, f.w, f.h, 10.0, pal.s1)?; }
+                pebble_island::icons::draw(ui.c, t_.icon(), f.x + 10.0, f.y + 8.5, 15.0, if active { pal.accent_text } else { pal.muted })?;
                 let label = t(&format!("tab.{}", t_.key()));
                 let font = if active { pal.font(0.97).semibold() } else { pal.font(0.97) };
-                ui.text(&label, &font, f.x + 12.0, f.y + 7.0, f.w - 16.0, if active { pal.text } else { pal.muted })?;
+                ui.text(&label, &font, f.x + 35.0, f.y + 7.0, f.w - 39.0, if active { pal.text } else { pal.muted })?;
                 ui.hit(f, On::Tab(t_), &label, Role::Tab)?;
                 if let Some(h) = ui.hits.last_mut() { h.toggled = Some(active); }
                 ui.y += 34.0;
@@ -379,7 +388,7 @@ impl Inner {
             let scale = self.scale;
             if let Some(mut s) = self.surface.take() {
                 let gfx = self.gfx.clone();
-                let r = s.draw(&gfx, scale, |c| self.paint(c, pw as f32 / scale, ph as f32 / scale));
+                let r = self.draw(&gfx, &mut s, scale, pw as f32 / scale, ph as f32 / scale);
                 if let Err(e) = r { pebble_core::warn!("settings", "paint: {e}"); }
                 let _ = BitBlt(hdc, 0, 0, pw as i32, ph as i32, Some(s.dc), 0, 0, SRCCOPY);
                 self.surface = Some(s);

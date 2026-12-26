@@ -14,6 +14,7 @@ pub mod particles;
 pub mod pip;
 pub mod shape;
 pub mod skins;
+pub mod surface;
 pub mod svg;
 pub mod ui;
 pub mod widgets;

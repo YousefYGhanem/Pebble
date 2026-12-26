@@ -313,6 +313,12 @@ pub struct Views {
     pub week_was: (By, f32),
     /// a card row's button that waits for a second press, and since when
     pub sure: Option<(Do, f32)>,
+    /// rows that just left the cards, buttons that just worked
+    pub left: crate::widgets::Left,
+    /// the small globe that turns while Pip thinks: its middle (`draw_moving` draws it)
+    pub globe: std::cell::Cell<Option<(f32, f32)>>,
+    /// the rings that turn on buttons at work (`draw_moving` draws them too)
+    pub spins: std::cell::RefCell<Vec<crate::widgets::Spin>>,
 }
 
 /// How long a button asks "Sure?" (seconds); a second press sooner than SURE_FROM is a double click, not a yes.

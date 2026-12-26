@@ -70,6 +70,8 @@ pub struct Chat {
 }
 
 impl Chat {
+    /// He was asked and has not begun to answer.
+    pub fn thinking(&self) -> bool { self.busy && !self.messages.is_empty() && !self.waiting() && self.messages.last().is_none_or(|m| m.user || m.text.is_empty()) }
     /// Pip asks before he does something: the island stays open for it.
     pub fn waiting(&self) -> bool { self.messages.last().is_some_and(|m| m.acts.iter().any(|d| d.waiting)) }
 }
@@ -142,6 +144,34 @@ pub fn suggestion(process: &str) -> &'static str {
 /// The conversation's height, and while he thinks: Pip himself comes to the place kept for him under it.
 const LOG_H: f32 = 190.0;
 const THINK_H: (f32, f32) = (118.0, 62.0);
+/// the line that says so, with the globe
+const THINKS_H: f32 = 24.0;
+
+/// The dots of the globe (22 px) that turns while Pip thinks (Orb.svelte): from its middle, radius, opacity. Fifteen
+/// pictures a second.
+pub(crate) fn globe(t: f32) -> impl Iterator<Item = (f32, f32, f32, f32)> {
+    const N: usize = 64;
+    let turn = (t * 15.0).floor() / 15.0 / 0.7 + 0.6;
+    (0..N).map(move |i| {
+        let y = 1.0 - (i as f32 + 0.5) * 2.0 / N as f32;
+        let (r, a) = ((1.0 - y * y).sqrt(), (i as f32 * 2.39996 + turn) % std::f32::consts::TAU);
+        let near = (a.sin() * r + 1.0) / 2.0;
+        (a.cos() * r * 9.0, y * 9.0, 0.35 + near * 0.75, 0.18 + 0.82 * near)
+    })
+}
+
+/// The globe right onto the pixels, without Direct2D (see `Surface::tint`).
+pub(crate) fn globe_onto(s: &mut pebble_ui::Surface, scale: f32, (x, y): (f32, f32), color: Color, t: f32) {
+    let width = s.width as usize;
+    for (dx, dy, r, a) in globe(t) {
+        let (cx, cy, r) = ((x + dx) * scale, (y + dy) * scale, r * scale);
+        let px = |v: f32| (v - r - 0.5).max(0.0) as usize..=(v + r + 0.5).max(0.0) as usize;
+        s.tint(color, px(cy).flat_map(|py| px(cx).map(move |px| (px, py))).filter(|p| p.0 < width).map(|(px, py)| {
+            let off = (px as f32 + 0.5 - cx).hypot(py as f32 + 0.5 - cy);
+            (py * width + px, (r - off + 0.5).clamp(0.0, 1.0) * a * color.a)
+        }));
+    }
+}
 
 pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> Result<f32> {
     let pal = ui.pal;
@@ -181,8 +211,8 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
     }
 
     // the conversation, newest at the bottom, scrolled with the wheel
-    let thinking = chat.busy && !chat.messages.is_empty() && !chat.waiting() && chat.messages.last().is_none_or(|m| m.user || m.text.is_empty());
-    let log = Frame { x, y: cy, w, h: if thinking { THINK_H.0 } else { LOG_H } };
+    let thinking = chat.thinking();
+    let log = Frame { x, y: cy, w, h: if thinking { THINK_H.0 - THINKS_H } else { LOG_H } };
     if chat.messages.is_empty() {
         let th = ui.layout(&t("i.chat.empty", &[("name", name)]), &pal.font(0.92).wrapped(), w * 0.8)?;
         ui.c.text(&th, x + (w - th.width) / 2.0, cy + 14.0, pal.muted);
@@ -199,10 +229,10 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
         cx.views.chat_scroll = cx.views.chat_scroll.min(cx.views.chat_scroll_max);
         // from the bottom up: scroll 0 shows the newest words
         let mut by = log.y + log.h.max(total) - total - (cx.views.chat_scroll_max - cx.views.chat_scroll);
-        let (pal, mouse, focus) = (ui.pal, ui.mouse, ui.focus);
+        let (pal, mouse, focus, glide) = (ui.pal, ui.mouse, ui.focus, ui.glide);
         let hits = &mut *ui.hits;
         ui.c.layer(&clip, 1.0, |c| -> Result<()> {
-            let mut inner = Ui { c, pal, hits, mouse, focus, pressed: None };
+            let mut inner = Ui { c, pal, hits, mouse, focus, pressed: None, glide };
             for (m, b) in shown.iter().zip(&bubbles) {
                 if by + b.h >= log.y && by <= log.y + log.h { draw_bubble(&mut inner, chat, m, b, x, by, w, log, if cx.views.land.as_ref().is_some_and(|l| l.0 == m.id) { &landed } else { &[] })?; }
                 by += b.h + 8.0;
@@ -212,6 +242,9 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
     }
     cy += log.h + 6.0;
     if thinking {
+        cx.views.globe.set(Some((x + 17.0, cy + 8.0)));
+        ui.text(&t("i.chat.thinking", &[("name", name)]), &pal.font(1.0), x + 37.0, cy - 1.0, w - 40.0, pal.muted)?;
+        cy += THINKS_H;
         cx.stage = Some(cy + THINK_H.1 / 2.0);
         let frame = Frame { x, y: cy, w, h: THINK_H.1 };
         ui.hits.push(crate::ui::Hit { frame, action: Action::Do(Do::ChatStop), label: t("i.chat.thinking", &[("name", name)]), role: Role::Status, toggled: None, value: None });
@@ -246,14 +279,26 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
         cy += 26.0;
     }
     if let Some(i) = &chat.instant { cy += instant(ui, chat, i, x, cy, w, cx.now)? + 6.0; }
-    // the box: Look, Speak, the words, Send or Stop
+    // the box is one piece: Look, Speak, the words, Send or Stop
     let b = 34.0;
-    ui.icon_button("eye", &t("i.chat.look", &[]), x, cy, b, Style::Ghost, Action::Do(Do::ChatWindows))?;
-    ui.icon_button("mic", &t("i.chat.speak", &[]), x + b + 4.0, cy, b, Style::Ghost, Action::Do(Do::ChatDictate))?;
-    let fx = x + 2.0 * b + 12.0;
+    let whole = Frame { x, y: cy, w, h: b + 8.0 };
+    pal.card(ui.c, whole, 21.0, None)?;
+    ui.icon_button("eye", &t("i.chat.look", &[]), x + 4.0, cy + 4.0, b, Style::Ghost, Action::Do(Do::ChatWindows))?;
+    ui.icon_button("mic", &t("i.chat.speak", &[]), x + b + 6.0, cy + 4.0, b, Style::Ghost, Action::Do(Do::ChatDictate))?;
+    let fx = x + 2.0 * b + 8.0;
     text_field(ui, cx.fields, FieldId::Chat, &t("i.chat.message", &[("name", name)]), fx, cy, w - fx + x - b - 8.0, b + 8.0, true)?;
-    let send = if chat.busy { ("stop", t("i.common.stop", &[]), Do::ChatStop, Style::Normal) } else { ("send", t("i.chat.send", &[]), Do::ChatEnter(String::new()), Style::Likely) };
-    ui.icon_button(send.0, &send.1, x + w - b, cy + 4.0, b, send.3, Action::Do(send.2))?;
+    if let Some(f) = cx.fields.get_mut(&FieldId::Chat) {
+        f.bare = true;
+        if f.focused { pal.focus_ring(ui.c, whole, 21.0)?; }
+    }
+    // Send and Stop take each other's place
+    let send = Frame { x: x + w - b - 4.0, y: cy + 4.0, w: b, h: b };
+    let (label, act) = if chat.busy { (t("i.common.stop", &[]), Do::ChatStop) } else { (t("i.chat.send", &[]), Do::ChatEnter(String::new())) };
+    let hover = ui.hovered(send);
+    ui.c.circle(send.x + b / 2.0, send.y + b / 2.0, b / 2.0, if hover { pal.accent.mix(Color::rgb(255, 255, 255), 0.12) } else { pal.accent });
+    pal.raise(ui.c, send, b / 2.0)?;
+    ui.swap_icon("send", chat.busy, ("stop", "send"), send.x + 8.5, send.y + 8.5, 17.0, pal.on_accent)?;
+    ui.hit(send, Action::Do(act), &label, Role::Button)?;
     Ok(cy + b + 14.0 - y)
 }
 
@@ -280,7 +325,7 @@ fn starters(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<()> {
         for (bw, i) in row {
             let (icon, label, d) = &items[*i];
             let f = Frame { x: bx, y: ry, w: *bw, h: 26.0 };
-            ui.rect(bx, ry, *bw, 26.0, 13.0, if ui.hovered(f) { pal.s3 } else { pal.s1 })?;
+            pal.sheet(ui.c, f, 13.0, ui.hovered(f).then_some(pal.s2))?;
             let mut tx = bx + 12.0;
             if let Some(name) = icon { icons::draw(ui.c, name, tx, ry + 7.0, 12.0, pal.text)?; tx += 18.0; }
             ui.text(label, &font, tx, ry + 5.0, 300.0, pal.text)?;
@@ -343,7 +388,8 @@ fn act_h(d: &Did, text: &pebble_ui::gfx::Text) -> f32 { if d.waiting { text.heig
 fn act(ui: &mut Ui, d: &Did, text: &pebble_ui::gfx::Text, x: f32, y: f32, w: f32, log: Frame) -> Result<()> {
     let pal = ui.pal;
     let h = act_h(d, text);
-    ui.rect(x, y, w, h, 12.0, if d.waiting { pal.s2 } else { pal.s1 })?;
+    let plate = Frame { x, y, w, h };
+    if d.waiting { pal.card(ui.c, plate, 12.0, Some(pal.s1))?; } else { pal.sheet(ui.c, plate, 12.0, None)?; }
     // a button half out of the page's view takes no clicks
     let whole = |by: f32, bh: f32| by >= log.y && by + bh <= log.y + log.h;
     if d.waiting {
@@ -381,7 +427,8 @@ fn draw_bubble(ui: &mut Ui, chat: &Chat, m: &Message, b: &Bubble, x: f32, y: f32
             p.close();
             p.finish()
         })?;
-        ui.c.fill(&shape, pal.accent.alpha(0.34));
+        ui.c.fill_vertical(&shape, y, pal.accent.alpha(0.46), y + b.h, pal.accent.alpha(0.32))?;
+        ui.c.stroke_vertical(&shape, y, pal.text.alpha(0.24), y + 14.0, pal.stroke, 0.8)?;
     }
     let fg = pal.text;
     let mut ty = y + edge;
@@ -439,7 +486,7 @@ fn instant(ui: &mut Ui, chat: &Chat, i: &Instant, x: f32, y: f32, w: f32, now_ms
     let pal = ui.pal;
     let _ = (chat, now_ms);
     let note = |ui: &mut Ui, s: &str| -> Result<f32> {
-        ui.rect(x, y, w, 36.0, 14.0, pal.s1)?;
+        pal.card(ui.c, Frame { x, y, w, h: 36.0 }, 14.0, None)?;
         ui.text(s, &pal.font(0.88), x + 14.0, y + 9.0, w - 28.0, pal.muted)?;
         Ok(36.0)
     };
@@ -448,7 +495,7 @@ fn instant(ui: &mut Ui, chat: &Chat, i: &Instant, x: f32, y: f32, w: f32, now_ms
         Instant::Pick(Some(n)) => note(ui, &t("i.quick.pickIn", &[("n", &n.to_string())])),
         Instant::Pick(None) => {
             let f = Frame { x, y, w, h: 38.0 };
-            ui.rect(x, y, w, 38.0, 14.0, if ui.hovered(f) { pal.s2 } else { pal.s1 })?;
+            ui.card(f, 14.0, ui.hovered(f))?;
             icons::draw(ui.c, "eye", x + 14.0, y + 11.0, 16.0, pal.text)?;
             let label = t("i.quick.pick", &[]);
             ui.text(&label, &pal.font(0.95).semibold(), x + 38.0, y + 9.0, w - 50.0, pal.text)?;
@@ -458,7 +505,7 @@ fn instant(ui: &mut Ui, chat: &Chat, i: &Instant, x: f32, y: f32, w: f32, now_ms
         Instant::Timers(list) if list.is_empty() => note(ui, &t("i.quick.noTimers", &[])),
         Instant::Timers(list) => {
             let h = 8.0 + list.len().min(4) as f32 * 30.0;
-            ui.rect(x, y, w, h, 14.0, pal.s1)?;
+            pal.card(ui.c, Frame { x, y, w, h }, 14.0, None)?;
             for (k, (id, name, left)) in list.iter().take(4).enumerate() {
                 let ry = y + 4.0 + k as f32 * 30.0;
                 icons::draw(ui.c, "focus", x + 14.0, ry + 8.0, 14.0, pal.text)?;
@@ -481,7 +528,7 @@ fn instant(ui: &mut Ui, chat: &Chat, i: &Instant, x: f32, y: f32, w: f32, now_ms
             let st = if sub.is_empty() { None } else { Some(ui.layout(sub, &pal.font(0.8).lines(2), w - 28.0)?) };
             let h = 16.0 + at.height + st.as_ref().map_or(0.0, |s| s.height + 2.0);
             let f = Frame { x, y, w, h };
-            ui.rect(x, y, w, h, 14.0, if ui.hovered(f) { pal.s2 } else { pal.s1 })?;
+            ui.card(f, 14.0, ui.hovered(f))?;
             if let Some(c) = swatch { ui.rect(x + 14.0, y + 8.0 + (at.height - 24.0).max(0.0) / 2.0, 24.0, 24.0, 7.0, *c)?; }
             ui.c.text(&at, x + 14.0 + sx, y + 8.0, if *copied { pal.accent_text } else { pal.text });
             ui.c.text(&ht, x + w - 14.0 - ht.width, y + 8.0 + (at.height - ht.height) / 2.0, pal.muted);
@@ -510,6 +557,13 @@ mod tests {
         assert_eq!(suggestion("WindowsTerminal.exe"), "error");
         assert_eq!(suggestion("EXCEL.EXE"), "sheet");
         assert_eq!(suggestion("spotify"), "any");
+    }
+
+    #[test]
+    fn the_globe_turns_fifteen_times_a_second_inside_its_place() {
+        assert_eq!(globe(1.0).collect::<Vec<_>>(), globe(1.05).collect::<Vec<_>>());
+        assert_ne!(globe(1.0).collect::<Vec<_>>(), globe(1.1).collect::<Vec<_>>());
+        assert!(globe(7.3).all(|(x, y, r, a)| x.hypot(y) + r < 11.0 && a <= 1.0));
     }
 
     #[test]

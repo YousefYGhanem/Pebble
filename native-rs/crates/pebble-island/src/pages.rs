@@ -4,6 +4,7 @@
 use crate::agents::{field, text_field};
 use crate::day::{Day, Do, PageId, Pill, Power, View, Views};
 use crate::icons;
+use crate::surface::{FAST, SLOW};
 use crate::ui::{Action, FieldId, SliderId, Style, Ui};
 use crate::words;
 use pebble_core::t;
@@ -94,7 +95,7 @@ pub fn nav(ui: &mut Ui, views: &mut Views, now: f32, reduced: bool, x: f32, y: f
             views.moves_until = views.moves_until.max(now + 0.4);
         }
         let (px, pw) = views.pill.map_or(to, place);
-        ui.rect(x + px, y, pw, 30.0, 15.0, pal.s3)?;
+        pal.card(ui.c, Frame { x: x + px, y, w: pw, h: 30.0 }, 15.0, Some(pal.s2))?;
     }
     for (p, (px, bw)) in pages.iter().zip(places) {
         let f = Frame { x: x + px, y, w: bw, h: 30.0 };
@@ -130,7 +131,7 @@ pub fn draw(ui: &mut Ui, cx: &mut Ctx, page: PageId, x: f32, y: f32, w: f32, ses
         PageId::Widgets => {
             let top = y + 4.0;
             let first = list_begin(ui, x0, top, inner, HOME_H);
-            let m = crate::widgets::Motion { age: cx.views.age(cx.t, cx.reduced), t: cx.t, reduced: cx.reduced, sure: cx.views.sure.as_ref() };
+            let m = crate::widgets::Motion { age: cx.views.age(cx.t, cx.reduced), t: cx.t, reduced: cx.reduced, sure: cx.views.sure.as_ref(), left: &cx.views.left, spins: &cx.views.spins, seen: (top, top + HOME_H) };
             let drawn = crate::widgets::page(ui, &cx.day.widgets, &cx.day.trouble, &m, x0, y + 8.0 - cx.page.scroll, inner).map(|h| y + 8.0 - cx.page.scroll + h);
             4.0 + list_end(ui, cx.page, drawn, x0, top, inner, HOME_H, first)?
         }
@@ -142,7 +143,7 @@ pub fn draw(ui: &mut Ui, cx: &mut Ctx, page: PageId, x: f32, y: f32, w: f32, ses
         let by = y + h + 4.0;
         let label = t("i.tip.ok", &[]);
         let bw = ui.layout(&label, &pal.font(0.93).semibold(), 200.0)?.width + 30.0;
-        ui.rect(x0, by, inner, 34.0, 17.0, pal.s2)?;
+        ui.card(Frame { x: x0, y: by, w: inner, h: 34.0 }, 17.0, true)?;
         ui.text(&t(&format!("i.tip.{tip}"), &[]), &pal.font(0.86), x0 + 14.0, by + 9.0, inner - bw - 28.0, pal.text)?;
         ui.button(&label, None, x0 + inner - bw - 4.0, by + 2.0, bw, Style::Normal, Action::View(View::TipOk))?;
         h += 42.0;
@@ -151,7 +152,7 @@ pub fn draw(ui: &mut Ui, cx: &mut Ctx, page: PageId, x: f32, y: f32, w: f32, ses
         // an undo offer: what just happened, and Undo
         let pal = ui.pal;
         let by = y + h + 4.0;
-        ui.rect(x0, by, inner, 34.0, 17.0, pal.s2)?;
+        ui.card(Frame { x: x0, y: by, w: inner, h: 34.0 }, 17.0, true)?;
         ui.text(msg, &pal.font(0.9), x0 + 14.0, by + 8.0, inner - 120.0, pal.text)?;
         let label = t("i.common.undo", &[]);
         let bw = ui.layout(&label, &pal.font(0.93).semibold(), 200.0)?.width + 30.0;
@@ -163,7 +164,9 @@ pub fn draw(ui: &mut Ui, cx: &mut Ctx, page: PageId, x: f32, y: f32, w: f32, ses
 
 fn empty(ui: &mut Ui, icon: &str, text: &str, x: f32, y: f32, w: f32) -> Result<f32> {
     let pal = ui.pal;
-    icons::draw(ui.c, icon, x + w / 2.0 - 14.0, y + 18.0, 28.0, pal.muted)?;
+    // its sign on a small pane of glass
+    ui.card(Frame { x: x + w / 2.0 - 18.0, y: y + 14.0, w: 36.0, h: 36.0 }, 12.0, false)?;
+    icons::draw(ui.c, icon, x + w / 2.0 - 9.0, y + 23.0, 18.0, pal.accent_text)?;
     let th = ui.layout(text, &pal.font(0.95).lines(3), w * 0.7)?;
     ui.c.text(&th, x + (w - th.width) / 2.0, y + 58.0, pal.muted);
     Ok(58.0 + th.height + 18.0)
@@ -176,6 +179,7 @@ pub(crate) fn span(s: u64) -> String {
 // ---------- Home (HomePage.svelte) ----------
 
 const TILE: (f32, f32) = (108.0, 102.0);
+const TILE_R: f32 = 18.0;
 /// everything at once is taller than the island: then it scrolls
 const HOME_H: f32 = 376.0;
 
@@ -186,6 +190,22 @@ fn tile(ui: &mut Ui, x: f32, y: f32, action: Option<Action>, label: &str) -> Res
     let y = if ui.hovered(f) { y - 2.0 } else { y };
     ui.hit(f, action, label, Role::Button)?;
     Ok(y)
+}
+
+/// A tile's picture is there: its edge over it, its shadow under it (art: a picture, light on its edge in any theme).
+fn tile_edge(ui: &mut Ui, x: f32, y: f32, art: bool) -> Result<()> {
+    let f = Frame { x, y, w: TILE.0, h: TILE.1 };
+    if !art { return ui.pal.edge(ui.c, f, TILE_R) }
+    let p = ui.c.gfx.rrect(x + 0.4, y + 0.4, f.w - 0.8, f.h - 0.8, TILE_R - 0.4, TILE_R - 0.4)?;
+    let white = Color::rgb(255, 255, 255);
+    ui.c.stroke_vertical(&p, y, white.alpha(0.36), y + 14.0, white.alpha(0.16), 0.8)
+}
+
+/// A tile filled with a colour that fades toward its foot.
+fn tile_fill(ui: &mut Ui, x: f32, y: f32, top: Color, foot: Color) -> Result<()> {
+    ui.pal.lift(ui.c, Frame { x, y, w: TILE.0, h: TILE.1 }, TILE_R)?;
+    let p = ui.c.gfx.rrect(x, y, TILE.0, TILE.1, TILE_R, TILE_R)?;
+    ui.c.fill_vertical(&p, y, top, y + TILE.1, foot)
 }
 
 /// A tile's two lines at its foot.
@@ -280,9 +300,9 @@ fn home_all(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Sessi
         let (temp, sky) = wd.text.split_once(" · ").unwrap_or((&wd.text, ""));
         let line = wd.lines.first().map(String::as_str).filter(|l| !l.is_empty()).unwrap_or(if sky.is_empty() { wd.title.as_deref().unwrap_or("") } else { sky });
         let ty = tile(ui, tx, tiles_y, wd.link.is_some().then(|| Action::Do(Do::WidgetOpen(wd.connector.clone(), wd.id.clone()))), &format!("{temp}, {line} · {}", t("i.common.open", &[])))?;
-        let p = ui.c.gfx.rrect(tx, ty, TILE.0, TILE.1, 20.0, 20.0)?;
-        ui.c.fill_vertical(&p, ty, Color::rgb(93, 125, 168), ty + TILE.1, Color::rgb(44, 66, 96))?;
+        tile_fill(ui, tx, ty, Color::rgb(93, 125, 168), Color::rgb(44, 66, 96))?;
         weather_art(ui, wd.icon.as_deref().unwrap_or(""), tx, ty)?;
+        tile_edge(ui, tx, ty, true)?;
         tile_text(ui, tx, ty, (temp, 1.7), line, Color::rgb(255, 255, 255))?;
         tx += TILE.0 + 8.0;
     }
@@ -293,12 +313,14 @@ fn home_all(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Sessi
     let ty = tile(ui, tx, tiles_y, Some(Action::Page(PageId::Music)), &label)?;
     let cover = d.cover.as_ref().filter(|_| media.is_some());
     if let Some(img) = cover {
-        ui.c.image(img, tx, ty, TILE.0, TILE.1, 20.0, 1.0)?;
-        let p = ui.c.gfx.rrect(tx, ty, TILE.0, TILE.1, 20.0, 20.0)?;
+        pal.lift(ui.c, Frame { x: tx, y: ty, w: TILE.0, h: TILE.1 }, TILE_R)?;
+        ui.c.image(img, tx, ty, TILE.0, TILE.1, TILE_R, 1.0)?;
+        let p = ui.c.gfx.rrect(tx, ty, TILE.0, TILE.1, TILE_R, TILE_R)?;
         let (dark, from) = (Color::rgb(15, 10, 20), ty + TILE.1 * 0.3);
         ui.c.fill_vertical(&p, from, dark.alpha(0.0), from + TILE.1 * 0.7 * 0.72, dark.alpha(0.92))?;
+        tile_edge(ui, tx, ty, true)?;
     } else {
-        ui.rect(tx, ty, TILE.0, TILE.1, 20.0, pal.s2)?;
+        ui.card(Frame { x: tx, y: ty, w: TILE.0, h: TILE.1 }, TILE_R, true)?;
         glyph(ui, "music", tx, ty)?;
     }
     let fg = if cover.is_some() { Color::rgb(255, 255, 255) } else { pal.text };
@@ -308,7 +330,7 @@ fn home_all(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Sessi
     }
     if let Some(m) = media {
         // its own play and pause button, next to the tile (the keyboard reaches it too)
-        round(ui, if m.playing { "pause" } else { "play" }, &t(if m.playing { "i.common.pause" } else { "i.common.play" }, &[]), tx + TILE.0 - 38.0, tiles_y + 8.0, 30.0, Action::Do(Do::MediaToggle))?;
+        round(ui, m.playing, &t(if m.playing { "i.common.pause" } else { "i.common.play" }, &[]), tx + TILE.0 - 38.0, tiles_y + 8.0, 30.0, Action::Do(Do::MediaToggle))?;
     }
     tx += TILE.0 + 8.0;
 
@@ -320,7 +342,8 @@ fn home_all(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Sessi
     };
     let ty = tile(ui, tx, tiles_y, Some(Action::Page(PageId::Agents)), &format!("{b}, {line}"))?;
     let running = pal.status(Status::Running);
-    ui.rect(tx, ty, TILE.0, TILE.1, 20.0, running.alpha(0.2))?;
+    tile_fill(ui, tx, ty, running.alpha(0.32), running.alpha(0.1))?;
+    tile_edge(ui, tx, ty, false)?;
     // the plan's usage: these five hours outside, the week inside
     let agent = busy.first().copied().or(sessions.first()).map_or(pebble_state::Agent::Claude, |s| s.agent);
     let k = 56.0 / 60.0;
@@ -328,7 +351,7 @@ fn home_all(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Sessi
     match cx.usage.iter().find(|(a, u)| *a == agent && (u.five_hour.is_some() || u.seven_day.is_some())) {
         Some((_, u)) => { let u = pebble_state::today::usage_now(u, cx.now); for (r, win, color) in [(24.0, u.five_hour, running), (16.0, u.seven_day, pal.text.mix(running, 0.55))] {
             ui.c.stroke(&ring(ui, rx, ry, r * k, 1.0)?, pal.s3, 5.5 * k);
-            let used = win.map_or(0.0, |w| w.used as f32 / 100.0);
+            let used = ui.glide.to(&format!("ring {r}"), win.map_or(0.0, |w| w.used as f32 / 100.0), SLOW);
             if used > 0.0 { ui.c.stroke_round(&ring(ui, rx, ry, r * k, used)?, color, 5.5 * k)?; }
         } },
         None => glyph(ui, "agents", tx, ty)?,
@@ -341,7 +364,8 @@ fn home_all(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Sessi
         None => (t("i.page.focus", &[]), t("i.home.startTimer", &[])),
     };
     let ty = tile(ui, tx, tiles_y, Some(Action::Page(PageId::Focus)), &format!("{b}, {line}"))?;
-    ui.rect(tx, ty, TILE.0, TILE.1, 20.0, pal.accent.alpha(0.22))?;
+    tile_fill(ui, tx, ty, pal.accent.alpha(0.36), pal.accent.alpha(0.12))?;
+    tile_edge(ui, tx, ty, false)?;
     if let Some(f) = &d.focus {
         let (rx, r) = (tx + 37.0, 22.0 * k);
         let unit = std::f32::consts::TAU * r / 60.0;
@@ -361,18 +385,18 @@ fn home_all(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Sessi
     for wd in others {
         let label = format!("{}: {}", wd.title.as_deref().unwrap_or(&wd.connector), wd.text);
         let act = wd.link.is_some().then(|| Action::Do(Do::WidgetOpen(wd.connector.clone(), wd.id.clone())));
-        chip(ui, &mut flow, wd.icon.as_deref().unwrap_or("grid"), &wd.text, "", &label, crate::widgets::tone_color(ui, wd.tone).unwrap_or(pal.text), Some(pal.s1), act)?;
+        chip(ui, &mut flow, wd.icon.as_deref().unwrap_or("grid"), &wd.text, "", &label, crate::widgets::tone_color(ui, wd.tone).unwrap_or(pal.muted), None, act)?;
     }
     let shelf = if d.shelf.is_empty() { t("i.page.files", &[]) } else { t("i.home.onShelf", &[("n", &d.shelf.len().to_string())]) };
-    chip(ui, &mut flow, "files", &shelf, "", &format!("{shelf} · {}", t("i.home.dropHint", &[])), pal.text, Some(pal.s1), Some(Action::Page(PageId::Files)))?;
+    chip(ui, &mut flow, "files", &shelf, "", &format!("{shelf} · {}", t("i.home.dropHint", &[])), pal.muted, None, Some(Action::Page(PageId::Files)))?;
     let (done, total) = d.tasks_today();
     if total > 0 {
         let s = t("i.todo.today", &[("done", &done.to_string()), ("total", &total.to_string())]);
-        chip(ui, &mut flow, "check", &s, "", &s, pal.text, Some(pal.s1), Some(Action::Page(PageId::Notes)))?;
+        chip(ui, &mut flow, "check", &s, "", &s, pal.muted, None, Some(Action::Page(PageId::Notes)))?;
     }
     for b in &d.batteries {
         let low = b.level <= crate::widgets::BATTERY_LOW && !b.charging;
-        chip(ui, &mut flow, b.kind.icon(), &b.name, &format!(" {}{}%", if b.charging { "⚡" } else { "" }, b.level), "", if low { pal.question } else { pal.muted }, None, None)?;
+        chip(ui, &mut flow, b.kind.icon(), &b.name, &format!("{}%", b.level), "", if low { pal.question } else { pal.muted }, Some((b.level, b.charging)), None)?;
     }
     cy = flow.bottom() + 9.0;
 
@@ -405,18 +429,18 @@ fn home_all(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Sessi
     let mut qx = x;
     for (wifi, on) in [(true, d.wifi), (false, d.bluetooth)] {
         let Some(on) = on else { continue };
-        quick(ui, if wifi { "wifi" } else { "bluetooth" }, &t(if wifi { "i.home.wifi" } else { "i.home.bluetooth" }, &[]), qx, cy, on, pal.muted, Action::Do(Do::Radio(wifi, !on)))?;
+        quick(ui, (if wifi { "wifi" } else { "bluetooth" }, ""), false, &t(if wifi { "i.home.wifi" } else { "i.home.bluetooth" }, &[]), qx, cy, on, pal.muted, Action::Do(Do::Radio(wifi, !on)))?;
         ui.toggled(on);
         qx += 40.0;
     }
     if let Some((level, muted)) = d.volume {
-        quick(ui, if muted { "mute" } else { "volume" }, &t(if muted { "i.quick.unmute" } else { "i.quick.mute" }, &[]), qx, cy, false, pal.muted, Action::Do(Do::Mute(!muted)))?;
+        quick(ui, ("volume", "mute"), muted, &t(if muted { "i.quick.unmute" } else { "i.quick.mute" }, &[]), qx, cy, false, pal.muted, Action::Do(Do::Mute(!muted)))?;
         ui.toggled(muted);
         ui.slider(qx + 40.0, cy + 4.0, 100.0, level, &t("i.music.volume", &[]), &format!("{}%", (level * 100.0).round()), pal.accent, Action::Slider(SliderId::Volume))?;
         qx += 40.0 + 100.0 + 12.0;
     }
     if let Some(muted) = d.mic_muted {
-        quick(ui, if muted { "micoff" } else { "mic" }, &t(if muted { "i.quick.micOn" } else { "i.quick.micOff" }, &[]), qx, cy, false, if muted { pal.error } else { pal.muted }, Action::Do(Do::MicToggle))?;
+        quick(ui, ("mic", "micoff"), muted, &t(if muted { "i.quick.micOn" } else { "i.quick.micOff" }, &[]), qx, cy, false, if muted { pal.error } else { pal.muted }, Action::Do(Do::MicToggle))?;
         ui.toggled(muted);
         qx += 40.0;
     }
@@ -424,53 +448,70 @@ fn home_all(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32, sessions: &[Sessi
         let items: Vec<(String, bool, Action)> = Power::ALL.iter().map(|m| (t(&format!("i.quick.{}", m.key()), &[]), *m == p, Action::Do(Do::Power(*m)))).collect();
         qx += ui.segmented(qx, cy + 3.0, &items)? + 8.0;
     }
-    quick(ui, "settings", &t("i.home.settings", &[]), x + w - 32.0, cy, false, pal.muted, Action::Do(Do::Settings("")))?;
+    quick(ui, ("settings", ""), false, &t("i.home.settings", &[]), x + w - 32.0, cy, false, pal.muted, Action::Do(Do::Settings("")))?;
     let load = format!("{} {}% · {} {}%", t("i.home.cpuChip", &[]), d.cpu, t("i.home.ramChip", &[]), d.ram);
     let lt = ui.layout(&load, &pal.font(0.86), 220.0)?;
     if qx + lt.width < x + w - 40.0 { ui.c.text(&lt, x + w - 40.0 - lt.width, cy + (32.0 - lt.height) / 2.0, pal.muted); }
     Ok(cy + 32.0)
 }
 
-/// A round button in the text's colour (play and pause).
-fn round(ui: &mut Ui, icon: &str, label: &str, x: f32, y: f32, size: f32, action: Action) -> Result<()> {
+/// A round button in the text's colour: play, or pause while it plays.
+fn round(ui: &mut Ui, playing: bool, label: &str, x: f32, y: f32, size: f32, action: Action) -> Result<()> {
     let f = Frame { x, y, w: size, h: size };
     let pal = ui.pal;
+    pal.lift(ui.c, f, size / 2.0)?;
     ui.c.circle(x + size / 2.0, y + size / 2.0, size / 2.0, if ui.hovered(f) { pal.text.mix(pal.bg, 0.14) } else { pal.text });
     let k = (size * 0.43).round();
-    icons::draw(ui.c, icon, x + (size - k) / 2.0, y + (size - k) / 2.0, k, pal.bg)?;
+    ui.swap_icon("play", playing, ("pause", "play"), x + (size - k) / 2.0, y + (size - k) / 2.0, k, pal.bg)?;
     ui.hit(f, action, label, Role::Button)
 }
 
-/// A quick control: filled with the text's colour when it is on.
+/// A quick control: filled with the text's colour when it is on. icon: what it shows; other: what it shows in its other
+/// state (they fade into each other).
 #[allow(clippy::too_many_arguments)]
-fn quick(ui: &mut Ui, icon: &str, label: &str, x: f32, y: f32, on: bool, fg: Color, action: Action) -> Result<()> {
+fn quick(ui: &mut Ui, (icon, other): (&str, &str), second: bool, label: &str, x: f32, y: f32, on: bool, fg: Color, action: Action) -> Result<()> {
     let f = Frame { x, y, w: 32.0, h: 32.0 };
     let pal = ui.pal;
-    let (fill, fg) = if on { (pal.text, pal.bg) } else { (if ui.hovered(f) { pal.s2 } else { pal.s1 }, fg) };
-    ui.c.circle(x + 16.0, y + 16.0, 16.0, fill);
-    icons::draw(ui.c, icon, x + 8.5, y + 8.5, 15.0, fg)?;
+    let hover = ui.hovered(f);
+    let k = ui.glide.to(&format!("quick {icon}"), if on { 1.0 } else { 0.0 }, FAST);
+    if k < 1.0 { ui.c.circle(x + 16.0, y + 16.0, 16.0, if hover { pal.s3 } else { pal.s2 }); pal.edge(ui.c, f, 16.0)?; }
+    if k > 0.0 { pal.lift(ui.c, f, 16.0)?; ui.c.circle(x + 16.0, y + 16.0, 16.0, pal.text.alpha(k)); }
+    let fg = if hover && fg == pal.muted { pal.text } else { fg }.mix(pal.bg, k);
+    if other.is_empty() { icons::draw(ui.c, icon, x + 8.5, y + 8.5, 15.0, fg)?; } else { ui.swap_icon(icon, second, (other, icon), x + 8.5, y + 8.5, 15.0, fg)?; }
     ui.hit(f, action, label, Role::Button)
 }
 
-/// A chip: icon, words (cut when long), a value that always shows. fill: none = outlined (it only tells you something).
+/// A chip: icon, words (cut when long), a value that always shows. battery: how full and whether it charges, a small
+/// gauge that says it before the number does.
 #[allow(clippy::too_many_arguments)]
-fn chip(ui: &mut Ui, flow: &mut Flow, icon: &str, text: &str, value: &str, label: &str, tone: Color, fill: Option<Color>, action: Option<Action>) -> Result<()> {
+fn chip(ui: &mut Ui, flow: &mut Flow, icon: &str, text: &str, value: &str, label: &str, tone: Color, battery: Option<(u8, bool)>, action: Option<Action>) -> Result<()> {
+    const GAUGE: f32 = 18.0;
     let pal = ui.pal;
     let tt = ui.layout(text, &pal.font(0.88), 124.0)?;
     let vt = ui.layout(value, &pal.font(0.88), 60.0)?;
     let emoji = !icon.chars().all(|c| c.is_ascii_lowercase() || c == '-');
     let iw = if emoji { ui.layout(icon, &pal.font(13.0 / pal.size), 40.0)?.width + 6.0 } else { 19.0 };
-    let w = 22.0 + iw + tt.width + vt.width;
+    let gauge = if battery.is_some() { GAUGE + 12.0 } else { 0.0 };
+    let w = 22.0 + iw + tt.width + gauge + vt.width;
     let (x, y) = flow.next(w);
     let f = Frame { x, y, w, h: 28.0 };
-    match fill {
-        Some(c) => ui.rect(x, y, w, 28.0, 14.0, if action.is_some() && ui.hovered(f) { pal.s2 } else { c })?,
-        None => { let p = ui.c.gfx.rrect(x + 0.5, y + 0.5, w - 1.0, 27.0, 13.5, 13.5)?; ui.c.stroke(&p, pal.stroke, 1.0); }
-    }
+    pal.sheet(ui.c, f, 14.0, (action.is_some() && ui.hovered(f)).then_some(pal.s1))?;
     crate::widgets::icon(ui, Some(icon), x + 11.0, y + 7.5, 13.0, tone)?;
-    let fg = if fill.is_none() || tone == pal.question { tone } else { pal.text };
+    let fg = if tone == pal.question { tone } else { pal.text };
     ui.c.text(&tt, x + 11.0 + iw, y + 14.0 - tt.height / 2.0, fg);
-    ui.c.text(&vt, x + 11.0 + iw + tt.width, y + 14.0 - vt.height / 2.0, fg);
+    let mut tx = x + 11.0 + iw + tt.width;
+    if let Some((level, charging)) = battery {
+        let full = if charging { pal.done } else if tone == pal.question { tone } else { pal.text.alpha(0.72) };
+        let (gx, gy) = (tx + 6.0, y + 9.5);
+        ui.rect(gx, gy, GAUGE, 9.0, 3.0, pal.s3)?;
+        let part = GAUGE * ui.glide.to(&format!("battery {text}"), f32::from(level.min(100)) / 100.0, SLOW);
+        ui.c.push_clip(gx, gy, part, 9.0);
+        let drawn = ui.rect(gx, gy, GAUGE, 9.0, 3.0, full);
+        ui.c.pop_clip(); // before an error leaves
+        drawn?;
+        tx += gauge;
+    }
+    ui.c.text(&vt, tx, y + 14.0 - vt.height / 2.0, fg);
     if let Some(a) = action { ui.hit(f, a, label, Role::Button)?; }
     Ok(())
 }
@@ -508,8 +549,8 @@ fn day_line(ui: &mut Ui, line: &crate::today::DayLine, x: f32, y: f32, w: f32, n
         ui.text(&until, &pal.font(1.0), x + nt.width + 5.0, cy, 120.0, pal.muted)?;
         cy += nt.height + 9.0;
     }
-    ui.rect(x, cy, w, 10.0, 5.0, pal.s2)?;
-    ui.rect(x, cy, (place(now) - x).max(10.0), 10.0, 5.0, pal.s2)?;
+    pal.well(ui.c, Frame { x, y: cy, w, h: 10.0 }, 5.0)?;
+    ui.rect(x, cy, (place(now) - x).max(10.0), 10.0, 5.0, pal.s3)?;
     for (i, m) in line.marks.iter().enumerate() {
         let next = line.next == Some(i);
         let color = if m.done || (m.end.is_none() && m.at < now) { pal.text.alpha(0.38) } else {
@@ -597,11 +638,11 @@ fn music(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
         .then(Affine { a: 1.0 - 0.02 * lx.abs(), b: 0.035 * lx, c: 0.035 * ly, d: 1.0 - 0.02 * ly.abs(), e: 2.0 * lx, f: 2.0 * ly })
         .then(Affine::translate(-x - cover / 2.0, -cy - cover / 2.0));
     let src = m.source();
-    let (hits, mouse, focus) = (&mut *ui.hits, ui.mouse, ui.focus);
+    let (hits, mouse, focus, glide) = (&mut *ui.hits, ui.mouse, ui.focus, ui.glide);
     ui.c.with(lean, |c| -> Result<()> {
-        let ui = &mut Ui { c, pal, hits, mouse, focus, pressed: None };
+        let ui = &mut Ui { c, pal, hits, mouse, focus, pressed: None, glide };
         for i in 0..7 { let g = i as f32 * 2.5; ui.rect(x - g + 4.0, cy + 8.0 - g + 4.0, cover + 2.0 * g - 8.0, cover + 2.0 * g - 8.0, 20.0 + g, Color::rgb(0, 0, 0).alpha(0.05))?; }
-        match &d.cover { Some(img) => ui.c.image(img, x, cy, cover, cover, 20.0, 1.0)?, None => { ui.rect(x, cy, cover, cover, 20.0, pal.s2)?; icons::draw(ui.c, "music", x + 57.0, cy + 57.0, 34.0, pal.muted)?; } }
+        match &d.cover { Some(img) => ui.c.image(img, x, cy, cover, cover, 20.0, 1.0)?, None => { pal.sheet(ui.c, place, 20.0, Some(pal.s1))?; icons::draw(ui.c, "music", x + 57.0, cy + 57.0, 34.0, pal.muted)?; } }
         if !src.is_empty() {
             let st = ui.layout(&src, &Font::new(&pal.family, 10.0).semibold(), cover - 30.0)?;
             let (sw, sh) = (st.width + 14.0, st.height + 2.0);
@@ -623,7 +664,7 @@ fn music(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
         icons::draw(ui.c, icon, kx + 7.5, ky + 12.5, 17.0, pal.text.alpha(if on { 1.0 } else { 0.4 }))?;
         if on { ui.hit(f, Action::Do(act), &t(key, &[]), Role::Button)?; }
     }
-    round(ui, if m.playing { "pause" } else { "play" }, &t(if m.playing { "i.common.pause" } else { "i.common.play" }, &[]), ix + 30.0, ky, 42.0, Action::Do(Do::MediaToggle))?;
+    round(ui, m.playing, &t(if m.playing { "i.common.pause" } else { "i.common.play" }, &[]), ix + 30.0, ky, 42.0, Action::Do(Do::MediaToggle))?;
     let vw = (iw - 112.0 - 22.0).min(66.0);
     if let Some((level, _)) = d.volume.filter(|_| vw > 30.0) {
         let vx = ix + iw - vw;
@@ -750,8 +791,8 @@ fn files(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     if d.shelf.is_empty() {
         // the drop zone
         let h = 120.0;
-        let p = ui.c.gfx.rrect(x, cy, w, h, 16.0, 16.0)?;
-        ui.c.stroke(&p, pal.stroke.mix(pal.text, 0.2), 1.5);
+        let p = ui.c.gfx.rrect(x + 0.75, cy + 0.75, w - 1.5, h - 1.5, 14.0, 14.0)?;
+        ui.c.stroke_dashed(&p, pal.stroke.mix(pal.text, 0.12), 1.5, 4.5, 5.0, 0.0)?;
         icons::draw(ui.c, "download", x + w / 2.0 - 11.0, cy + 20.0, 22.0, pal.muted)?;
         let tt = ui.layout(&t("i.files.dropTitle", &[]), &pal.font(1.0).semibold(), w)?;
         ui.c.text(&tt, x + (w - tt.width) / 2.0, cy + 52.0, pal.text);
@@ -769,7 +810,7 @@ fn files(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
         let (fx, fy) = (x + (i % per_row) as f32 * (fw + gap), top - scroll + (i / per_row) as f32 * (fh + gap));
         let frame = Frame { x: fx, y: fy, w: fw, h: fh };
         let hover = ui.hovered(frame);
-        ui.rect(fx, fy, fw, fh, 14.0, if hover { pal.s2 } else { pal.s1 })?;
+        ui.card(frame, 18.0, hover)?;
         match &f.icon {
             Some(img) => ui.c.image(img, fx + fw / 2.0 - 20.0, fy + 10.0, 40.0, 40.0, 6.0, 1.0)?,
             None => {
@@ -888,7 +929,7 @@ fn clipboard(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     for c in shown {
         let rh = if c.thumb.is_some() { 44.0 } else { 34.0 };
         let f = Frame { x, y: cy, w: w - 64.0, h: rh };
-        ui.rect(x, cy, w, rh, 10.0, if ui.hovered(f) { pal.s2 } else { pal.s1 })?;
+        pal.sheet(ui.c, Frame { x, y: cy, w, h: rh }, 12.0, ui.hovered(f).then_some(pal.s1))?;
         let mut tx = x + 12.0;
         if let Some(img) = &c.thumb { ui.c.image(img, tx, cy + 5.0, 34.0, 34.0, 6.0, 1.0)?; tx += 44.0; }
         let text = c.text.clone().unwrap_or_else(|| format!("{} · {}", t("i.clip.picture", &[]), c.size));
@@ -937,7 +978,7 @@ fn notes(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     for n in d.notes.iter() {
         let on = Some(&n.id) == current.as_ref();
         let f = Frame { x, y: ly, w: lw, h: 36.0 };
-        if on || ui.hovered(f) { ui.rect(x, ly, lw, 36.0, 10.0, if on { pal.s2 } else { pal.s1 })?; }
+        if on { ui.card(f, 10.0, false)?; } else if ui.hovered(f) { ui.rect(x, ly, lw, 36.0, 10.0, pal.s1)?; }
         let title = n.text.lines().next().map(str::trim).filter(|s| !s.is_empty()).map_or_else(|| t("i.notes.untitled", &[]), String::from);
         ui.text(&title, &pal.font(0.9), x + 10.0, ly + 3.0, lw - 20.0, pal.text)?;
         ui.text(&words::ago(n.at, cx.now), &pal.font(0.72), x + 10.0, ly + 20.0, lw - 20.0, pal.muted)?;
@@ -980,18 +1021,30 @@ fn tasks(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     let (top, scroll) = (cy, cx.page.scroll);
     let first = list_begin(ui, x, top, w, 7.0 * 32.0);
     let drawn = (|| -> Result<f32> {
-    let mut cy = top - scroll;
-    for task in d.tasks.iter() {
-        ui.checkbox(x + 4.0, cy + 4.0, task.done, &task.text, Action::Do(Do::TaskToggle(task.id.clone())))?;
+    for (i, task) in d.tasks.iter().enumerate() {
+        // when one leaves or is done, the others close the gap
+        let ty = top - scroll + ui.glide.to(&format!("task {}", task.id), i as f32 * 32.0, FAST);
+        let row = Frame { x, y: ty, w: w - 32.0, h: 30.0 };
+        if ui.hovered(row) { ui.rect(x, ty, w, 30.0, 10.0, pal.s1)?; }
+        ui.tick_box(x + 6.0, ty + 6.0, task.done, ui.hovered(row), &format!("tick {}", task.id))?;
+        let mut right = x + w - 36.0;
         if let Some(due) = task.due.filter(|_| !task.done) {
             let mut when = pebble_core::time::clock_time(due);
             if task.daily { when += &format!(" · {}", t("i.todo.everyDay", &[])); }
             let wt = ui.layout(&when, &pal.font(0.8), 200.0)?;
-            ui.c.text(&wt, x + w - 36.0 - wt.width, cy + 7.0, pal.muted);
+            right -= wt.width;
+            ui.c.text(&wt, right, ty + 15.0 - wt.height / 2.0, pal.accent_text);
         }
-        ui.icon_button("close", &t("i.common.delete", &[]), x + w - 28.0, cy + 2.0, 26.0, Style::Ghost, Action::Do(Do::TaskRemove(task.id.clone())))?;
-        cy += 32.0;
+        // done: a line draws itself through the words
+        let done = ui.glide.to(&format!("line {}", task.id), if task.done { 1.0 } else { 0.0 }, FAST);
+        let tl = ui.layout(&task.text, &pal.font(1.0), right - 10.0 - (x + 34.0))?;
+        ui.c.text(&tl, x + 34.0, ty + 15.0 - tl.height / 2.0, pal.text.mix(pal.muted, done));
+        if done > 0.0 { ui.rect(x + 34.0, ty + 15.5, tl.width * done, 1.0, 0.0, pal.muted)?; }
+        ui.hit(row, Action::Do(Do::TaskToggle(task.id.clone())), &task.text, Role::CheckBox)?;
+        ui.toggled(task.done);
+        ui.icon_button("close", &t("i.common.delete", &[]), x + w - 28.0, ty + 2.0, 26.0, Style::Ghost, Action::Do(Do::TaskRemove(task.id.clone())))?;
     }
+    let cy = top - scroll + d.tasks.len() as f32 * 32.0;
     Ok(cy)
     })();
     cy = top + list_end(ui, cx.page, drawn, x, top, w, 7.0 * 32.0, first)?;

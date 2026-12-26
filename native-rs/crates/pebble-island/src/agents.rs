@@ -6,6 +6,7 @@ use crate::day::{By, Do, View, Views};
 use crate::feel::ease_out;
 use crate::icons;
 use crate::pages::{list_begin, list_end, span};
+use crate::surface::SLOW;
 use crate::ui::{Action, FieldId, Pal, Style, Ui, status_mark};
 use crate::words;
 use pebble_core::settings::Settings;
@@ -77,7 +78,7 @@ pub fn page(ui: &mut Ui, st: &mut State, x: f32, y: f32, w: f32, shown: &[Sessio
         let label_w = ui.layout(&x_.project, &pal.font(0.93), 160.0)?.width;
         let bw = label_w + 16.0 + 15.0;
         if tx + bw > x0 + inner - 200.0 { break } // shortcut: tabs that don't fit are left out (no scrolling tab row yet)
-        if on { ui.rect(tx, tab_y, bw, 24.0, 12.0, pal.s2)?; }
+        if on { pal.card(ui.c, Frame { x: tx, y: tab_y, w: bw, h: 24.0 }, 12.0, Some(pal.s1))?; }
         status_mark(ui.c, x_.status, tx + 8.0, tab_y + 7.5, 9.0, pal)?;
         let t_ = ui.layout(&x_.project, &pal.font(0.93), 160.0)?;
         ui.c.text(&t_, tx + 23.0, tab_y + (24.0 - t_.height) / 2.0, if on { pal.text } else { pal.muted });
@@ -159,12 +160,13 @@ fn usage_tab(ui: &mut Ui, age: f32, x: f32, mut y: f32, w: f32, usage: &[(Agent,
             let window = match l.key { "fiveHour" => UsageWindow::FiveHour, "sevenDay" => UsageWindow::SevenDay, _ => UsageWindow::Spend };
             let ahead = forecast(Some(pebble_state::Window { used: l.used, resets_at: l.resets_at }), window, now);
             let part = |n: f64, k: f32| (bw * n.min(100.0) as f32 / 100.0 * ease_out(k)).max(10.0);
-            ui.rect(bx, y + 4.0, bw, 10.0, 5.0, pal.s2)?;
+            pal.well(ui.c, Frame { x: bx, y: y + 4.0, w: bw, h: 10.0 }, 5.0)?;
             if let Some(a) = ahead { ui.rect(bx, y + 4.0, part(a.at_reset, (age - 0.18) / 0.6), 10.0, 5.0, c.alpha(0.26))?; }
             if l.used > 0.0 {
                 let fill = Frame { x: bx, y: y + 4.0, w: part(l.used, age / 0.6), h: 10.0 };
                 ui.glow(fill, 5.0, 8.0, c)?;
-                ui.rect(fill.x, fill.y, fill.w, fill.h, 5.0, c)?;
+                let p = ui.c.gfx.rrect(fill.x, fill.y, fill.w, fill.h, 5.0, 5.0)?;
+                ui.c.fill_vertical(&p, fill.y, c.mix(Color::rgb(255, 255, 255), 0.14), fill.y + fill.h, c)?;
             }
             let val = format!("{}%{}", l.used.round(), l.extra.map_or(String::new(), |e| format!(" · {e}")));
             ui.text(&val, &f.clone().semibold(), bx + bw + 12.0, y, 110.0, c)?;
@@ -246,10 +248,12 @@ fn week_view(ui: &mut Ui, st: &State, x: f32, y: f32, w: f32) -> Result<f32> {
         } else {
             let h = ((was + (now_h - was) * glide) * COL_H).max(4.0) * (0.04 + 0.96 * k);
             let bar = Frame { x: cx, y: top + COL_H - h, w: 24.0, h };
-            let color = if on { pal.running.mix(pal.text, 0.3) } else if today { pal.running } else { pal.running.alpha(0.48) };
+            let of_bg = |k: f32| pal.bg.mix(pal.running, k);
+            let (light, color) = if on { (pal.running.mix(pal.text, 0.3), pal.running.mix(pal.text, 0.3)) } else if today { (pal.running.mix(pal.text, 0.16), pal.running) } else { (of_bg(0.66), of_bg(0.34)) };
             if today { ui.glow(bar, 7.0, 10.0, pal.running)?; }
-            let shape = ui.c.gfx.rrect(bar.x, bar.y, bar.w, h, 7.0_f32.min(h / 2.0), 3.0_f32.min(h / 2.0))?;
-            ui.c.fill(&shape, color);
+            let shape = ui.c.gfx.rrect(bar.x, bar.y, bar.w, h, 8.0_f32.min(h / 2.0), 4.0_f32.min(h / 2.0))?;
+            ui.c.fill_vertical(&shape, bar.y, light, bar.y + h, color)?;
+            pal.edge(ui.c, bar, 7.0)?;
         }
         let name = pebble_core::time::day_time(*at);
         let nt = ui.layout(name.split(' ').next().unwrap_or(""), &pal.font(0.8), bw)?;
@@ -264,7 +268,10 @@ fn week_view(ui: &mut Ui, st: &State, x: f32, y: f32, w: f32) -> Result<f32> {
     let title = match over { None => t("i.week.title", &[]), Some(6) => t("i.week.today", &[]), Some(i) => weekday(week[i].0) };
     let mut sy = y + 4.0;
     sy += ui.text(&title, &small, x, sy, SUM_W, pal.muted)?;
-    let digits = count_text(days.iter().map(|(_, d)| count_of(d, by)).sum(), by);
+    // the total rolls to the new one (what it counts changed: it is there at once)
+    let total: f64 = days.iter().map(|(_, d)| count_of(d, by)).sum();
+    let rolled = f64::from(ui.glide.to(&format!("week {by:?}"), total as f32, SLOW));
+    let digits = count_text(if ui.glide.moving(st.t) { rolled } else { total }, by);
     let font = |em: f32| pal.display(em).spaced(-0.035);
     let mut big = ui.layout(&digits, &font(2.4), 600.0)?;
     if big.width > SUM_W { big = ui.layout(&digits, &font(2.4 * SUM_W / big.width), 600.0)?; }
@@ -315,7 +322,8 @@ pub(crate) fn text_field(ui: &mut Ui, fields: &mut HashMap<FieldId, Field>, id: 
     let f = fields.entry(id.clone()).or_insert_with(|| if multiline { Field::area(pal.font(1.0), placeholder, x, y, w, h) } else { Field::new(pal.font(1.0), placeholder, x, y, w, h) });
     (f.x, f.y, f.w, f.h) = (x, y, w, h);
     f.placeholder = placeholder.into();
-    f.draw(ui.c, pal.s1, pal.text, pal.muted, pal.accent, true)?;
+    if !f.bare { pal.sheet(ui.c, Frame { x, y, w, h }, if multiline { 12.0 } else { (h / 2.0).min(12.0) }, None)?; }
+    f.draw(ui.c, Color::rgb(0, 0, 0).alpha(0.0), pal.text, pal.muted, pal.accent_text, true)?;
     let value = Some(f.edit.text.clone());
     ui.hits.push(crate::ui::Hit { frame: Frame { x, y, w, h }, action: Action::Field(id), label: placeholder.into(), role: Role::TextInput, toggled: None, value });
     Ok(())
@@ -336,7 +344,7 @@ fn long_card_as(ui: &mut Ui, page: &mut Page, text: &str, markdown: bool, x: f32
     let h = (body.height() + 20.0).min(max_h);
     page.scroll_max = (body.height() + 20.0 - h).max(0.0);
     page.scroll = page.scroll.min(page.scroll_max);
-    ui.rect(x, y, w, h, 12.0, pal.s1)?;
+    ui.card(Frame { x, y, w, h }, 14.0, false)?;
     let clip = ui.c.gfx.rrect(x, y + 4.0, w, h - 8.0, 8.0, 8.0)?;
     let scroll = page.scroll;
     ui.c.layer(&clip, 1.0, |c| match &body {
@@ -419,7 +427,7 @@ fn session_view(ui: &mut Ui, st: &mut State, s: &Session, x: f32, y: f32, w: f32
         let d = words::detail_text(&s.detail);
         let text = if d.is_empty() { t("i.detail.waiting", &[]) } else { d };
         let body = ui.layout(&text, &pal.font(1.0).lines(4), rw - 24.0)?;
-        ui.rect(rx, ry, rw, body.height + 20.0, 12.0, pal.s1)?;
+        ui.card(Frame { x: rx, y: ry, w: rw, h: body.height + 20.0 }, 14.0, false)?;
         ui.c.text(&body, rx + 12.0, ry + 10.0, pal.muted);
         ry += body.height + 20.0 + 8.0;
     }
@@ -458,7 +466,7 @@ fn ask_view(ui: &mut Ui, st: &mut State, s: &Session, x: f32, mut y: f32, w: f32
             if let Some(d) = pebble_state::diff_of(tool, input, &|_, _| 1) { y += diff_view(ui, &d, x, y, w, 200.0)?; }
             else {
                 let body = ui.layout(summary, &Font::new("Cascadia Mono", 12.0).lines(8), w - 24.0)?;
-                ui.rect(x, y, w, body.height + 16.0, 10.0, pal.s1)?;
+                ui.card(Frame { x, y, w, h: body.height + 16.0 }, 14.0, false)?;
                 ui.c.text(&body, x + 12.0, y + 8.0, pal.text);
                 y += body.height + 16.0;
             }

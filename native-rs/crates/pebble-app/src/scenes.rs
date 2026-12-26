@@ -1,5 +1,6 @@
 // Test mode: made-up sessions and a made-up day on the island (`--scene=name`, Settings → Advanced, and --shots).
 // While a scene plays, the real sessions and the real day wait; "off" brings them back.
+use pebble_island::chat::{Chat, Message};
 use pebble_island::day::{self as d, PageId};
 use pebble_island::island::Island;
 use pebble_island::pip::Mood;
@@ -18,7 +19,7 @@ pub const SCENES: &[(&str, &str)] = &[
     ("page-home", "Page: Home"), ("page-agents", "Page: Agents"), ("page-music", "Page: Music"), ("page-files", "Page: Files"),
     ("page-phone", "Page: Files → phone drop"), ("page-clipboard", "Page: Clipboard"), ("page-notes", "Page: Notes"),
     ("page-usage", "Page: Agents → Usage"), ("page-week", "Page: Agents → History (your week)"), ("page-actions", "Page: Widgets with buttons"),
-    ("page-focus", "Page: Focus"), ("page-widgets", "Page: Widgets (connectors)"), ("page-pip", "Page: Pip's chat"),
+    ("page-focus", "Page: Focus"), ("page-widgets", "Page: Widgets (connectors)"), ("page-pip", "Page: Pip's chat"), ("page-thinks", "Page: Pip thinks"),
     ("strip", "Game strip"), ("activity", "A live activity (score)"), ("hello", "Hello (startup)"), ("bye", "Goodbye (without quitting)"),
     ("jelly", "Jelly kick"),
 ];
@@ -215,7 +216,8 @@ pub fn play(island: &mut Island, name: &str, now: i64) -> bool {
         "page-actions" => (today, open, page) = (d::Day { widgets: action_cards(), ..full.clone() }, true, Some(PageId::Widgets)),
         p if p.starts_with("page-") => {
             let id = match p { "page-agents" => PageId::Agents, "page-music" => PageId::Music, "page-files" => PageId::Files, "page-clipboard" => PageId::Clipboard,
-                "page-notes" => PageId::Notes, "page-focus" => PageId::Focus, "page-widgets" => PageId::Widgets, "page-pip" => PageId::Chat, _ => PageId::Home };
+                "page-notes" => PageId::Notes, "page-focus" => PageId::Focus, "page-widgets" => PageId::Widgets, "page-pip" | "page-thinks" => PageId::Chat, _ => PageId::Home };
+            if p == "page-thinks" { island.set_chat(Chat { name: "Pip".into(), provider: "Free AI".into(), ready: true, busy: true, messages: vec![Message { id: 1, user: true, text: "What should I do before my 10 o’clock review?".into(), look: None, acts: vec![] }], ..Default::default() }); }
             if id == PageId::Agents { sessions = vec![permission(now), running(now)] }
             (today, open, page) = (full.clone(), true, Some(id));
         }
@@ -247,6 +249,7 @@ impl crate::App {
     pub fn play_scene(&mut self, name: Option<String>) {
         self.scene = name.filter(|n| known(n));
         self.island.in_scene = self.scene.is_some();
+        self.push_chat(); // (the scene before this one may have had its own)
         match self.scene.clone() {
             Some(n) => { play(&mut self.island, &n, pebble_core::time::now_ms()); }
             None => {

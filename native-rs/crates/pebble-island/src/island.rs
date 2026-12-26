@@ -89,6 +89,8 @@ pub struct Island {
     pub day: Day,
     pub chat: crate::chat::Chat,
     views: Views,
+    /// what is on its way to a new place
+    glide: crate::surface::Glide,
     /// a control pressed and not yet let go: a slider being dragged, a shelf file that may be dragged out
     press: Option<(f32, f32, Hit)>,
     /// a button just clicked (island seconds, its frame): drawn pressed for a moment
@@ -193,7 +195,7 @@ impl Island {
         let pal = Pal::new(&theme);
         let mut i = Island {
             settings, theme, pal, sessions: vec![], usage: vec![], history: vec![], open: false, tucked: false, phase: Phase::Hello,
-            page: Page::default(), page_id: PageId::Home, day: Day::default(), chat: Default::default(), views: Views::default(), press: None, pressed_at: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
+            page: Page::default(), page_id: PageId::Home, day: Day::default(), chat: Default::default(), views: Views::default(), glide: Default::default(), press: None, pressed_at: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
             rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
             look_x: Spring::new(0.0), look_y: Spring::new(0.0), split: Spring::new(0.0), pip_s: Spring::new(20.0), light: Default::default(), lap_at: None, track: None, ring: None, poses: Default::default(), stage: None, was_big: false, kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, game: false, game_tuck: false, blink_at: -10.0, wink: false,
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
@@ -482,6 +484,7 @@ impl Island {
             self.album = day.cover.as_ref().and_then(feel::album_colour);
             self.wash = day.cover.as_ref().map(feel::wash);
         }
+        if !self.reduced() { self.views.left.changed(&self.day.widgets, &day.widgets); }
         self.day = day;
         self.game_line();
         if self.mode() != was { self.retarget(); }
@@ -605,6 +608,7 @@ impl Island {
     pub fn step(&mut self, dt: f32, t: f32, now_ms: i64) {
         self.t = t;
         self.now_ms = now_ms;
+        self.views.left.step(t);
         if self.phase == Phase::Hello {
             if !self.kicked_hello && t - self.hello_at > 0.48 { self.kicked_hello = true; self.kick(); self.effects.push(Effect::Chirp("hello")); }
             if t - self.hello_at > if self.reduced() { 0.0 } else { 1.1 } { self.phase = Phase::Normal; self.retarget(); }
@@ -668,8 +672,15 @@ impl Island {
     fn swaying(&self) -> bool {
         !self.reduced() && (self.mode() != Mode::Tucked && self.mood() == Mood::Dancing
             || self.split.value > 0.5 && self.split_status() == Some(Status::Running)
+            || self.thinking() || self.working()
             || self.day.playing() && match self.mode() { Mode::Open => self.page_id == PageId::Music, Mode::Medium => self.line(&self.shown()) == Line::Music, _ => false })
     }
+
+    /// Pip's page is open and he thinks: his globe turns.
+    fn thinking(&self) -> bool { self.mode() == Mode::Open && self.page_id == PageId::Chat && self.chat.thinking() }
+
+    /// The Widgets page is open and a row's button works: its ring turns.
+    fn working(&self) -> bool { self.mode() == Mode::Open && self.page_id == PageId::Widgets && self.day.widgets.iter().any(|w| w.rows.iter().any(|r| r.busy.is_some())) }
 
     /// Pip is blinking: the only motion at rest (drawn at half the frame rate, it looks the same).
     pub fn blinking(&self, t: f32) -> bool { t - self.blink_at < 0.16 }
@@ -680,10 +691,9 @@ impl Island {
         !self.rect.settled() || springs.iter().any(|s| !s.settled()) || !self.light.settled() || self.kick_at.is_some()
             // the tick of a finished task draws itself; the page row's pill slides; Pip's words land; the cover leans
             || self.was_big && self.shown().first().is_some_and(|s| self.now_ms - s.at < 1_200)
-            || self.views.moves_until > t
-            // "Sure?" runs out; a row's button works
-            || self.views.sure.is_some()
-            || (!self.reduced() && self.open && self.page_id == PageId::Widgets && self.day.widgets.iter().any(|w| w.rows.iter().any(|r| r.busy.is_some())))
+            || self.views.moves_until > t || self.glide.moving(t)
+            // "Sure?" runs out; a row leaves
+            || self.views.sure.is_some() || self.views.left.moving()
             || matches!(self.phase, Phase::Hello | Phase::Bye) || self.hover_since.is_some() || self.left_at.is_some() || self.peek.is_some()
             // Pip moves only where it's drawn (a tucked island has no Pip)
             || (!self.reduced() && self.mode() != Mode::Tucked && self.mood() == Mood::Dizzy)
@@ -1123,7 +1133,7 @@ impl Island {
 
     /// Only Pip (a blink, a dance), the sound wave and the split pill's line move: the app draws them on top of the rest as last drawn.
     pub fn apart(&self, t: f32) -> bool {
-        (self.blinking(t) || self.swaying()) && !self.moving(t) && !self.lapping()
+        (self.blinking(t) || self.swaying()) && !self.moving(t)
             && !(self.settings.island.skins && self.mode() == Mode::Resting) // the skin moves behind Pip
     }
 
@@ -1160,10 +1170,12 @@ impl Island {
     /// How far round that ring its line has run (0–1).
     fn split_run(&self) -> f32 { if self.reduced() { 0.0 } else { self.t / 1.6 * 0.9 } }
 
+    /// A turning ring with the page's opacity now.
+    fn slid(&self, s: crate::widgets::Spin) -> crate::widgets::Spin { crate::widgets::Spin { color: self.wave_color(s.color), rest: self.wave_color(s.rest), ..s } }
     /// The wave's colour now.
     fn wave_color(&self, c: Color) -> Color {
         let slide = if self.mode() == Mode::Open { self.slide.map_or(1.0, |(at, _)| feel::slide_alpha(self.t - at, self.reduced())) } else { 1.0 };
-        c.alpha(c.a * slide * self.content_opacity())
+        c.alpha(slide * self.content_opacity())
     }
 
     /// `draw_moving` right onto the pixels while the island stands still (`apart`), nearly without Direct2D: its software
@@ -1193,6 +1205,8 @@ impl Island {
         if let Some((x, y, bars, h, color)) = self.views.wave.get() {
             pages::wave_onto(s, scale, (x, y, bars, h), self.wave_color(color), self.day.level, self.t, self.reduced());
         }
+        for spin in self.views.spins.borrow().iter() { crate::widgets::spin_onto(s, scale, self.slid(*spin), self.t); }
+        if let Some(at) = self.views.globe.get() { crate::chat::globe_onto(s, scale, at, self.wave_color(self.pal.accent_text), self.t); }
         Ok(true)
     }
 
@@ -1215,6 +1229,11 @@ impl Island {
             self.draw_pip(c, b, if self.reduced() { 0.0 } else { self.t })?;
             if let Some((x, y, bars, h, color)) = self.views.wave.get() {
                 pages::wave(c, (x, y, bars, h), self.wave_color(color), self.day.level, self.t, self.reduced())?;
+            }
+            for spin in self.views.spins.borrow().iter() { crate::widgets::spin(c, self.slid(*spin), if self.reduced() { 0.0 } else { self.t })?; }
+            if let Some((x, y)) = self.views.globe.get() {
+                let color = self.wave_color(self.pal.accent_text);
+                for (dx, dy, r, a) in crate::chat::globe(if self.reduced() { 0.0 } else { self.t }) { c.circle(x + dx, y + dy, r, color.alpha(a)); }
             }
             Ok(())
         })?
@@ -1308,6 +1327,9 @@ impl Island {
         let target = self.rect.target();
         let opacity = self.content_opacity();
         self.views.wave.set(None);
+        self.views.globe.set(None);
+        self.views.spins.borrow_mut().clear();
+        self.glide.begin(self.t, self.reduced());
         self.views.lit = self.lit_words();
         // the content rides along inside the island's current outline, laid out at the target width
         let (ox, oy) = (window_w / 2.0 - target.w / 2.0, b.y);
@@ -1348,7 +1370,7 @@ impl Island {
         let mut stage = None;
         if opacity > 0.0 {
             c.layer(&path, opacity, |c| -> Result<()> {
-                let mut ui = Ui { c, pal: &pal, hits: &mut hits, mouse, focus: focus.as_ref(), pressed };
+                let mut ui = Ui { c, pal: &pal, hits: &mut hits, mouse, focus: focus.as_ref(), pressed, glide: &self.glide };
                 content_h = match mode {
                     Mode::Medium => { self.medium(&mut ui, ox, oy, target.w, &shown)?; content_h }
                     Mode::Resting => { self.resting(&mut ui, ox, oy, target.w)?; content_h }
@@ -1374,8 +1396,8 @@ impl Island {
                         };
                         // the new page fades in while it slides (a layer only then: it costs a little each frame)
                         pages::TOP + if slide_a < 1.0 {
-                            let Ui { c, pal, hits, mouse, focus, pressed } = ui;
-                            c.layer(&path, slide_a, |c| page(&mut Ui { c, pal, hits, mouse, focus, pressed }))??
+                            let Ui { c, pal, hits, mouse, focus, pressed, glide } = ui;
+                            c.layer(&path, slide_a, |c| page(&mut Ui { c, pal, hits, mouse, focus, pressed, glide }))??
                         } else { page(&mut ui)? }
                     }
                     _ => content_h,

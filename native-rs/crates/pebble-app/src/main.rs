@@ -161,6 +161,7 @@ impl App {
             r => r.map(|_| ()),
         };
         if let Err(e) = done { warn!("island", "a frame failed: {e}"); }
+        self.island.draw_lap(&mut self.win.surface, self.scale); // (none unless someone works)
         if self.win.present() { log_first_frame(); }
     }
 
@@ -314,6 +315,7 @@ impl App {
         self.phone_stop();
         self.chat.stop_listening();
         pebble_diag::crash::clean_exit(&store::data_dir());
+        self.scene = None; // (the goodbye scene comes back, quitting does not)
         self.island.bye();
         self.changed();
     }
@@ -397,7 +399,8 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 // the words of a song light up as they are sung: those ten times a second
                 let still = app.still.is_some_and(|at| !app.island.words() || now - at < 0.1);
                 if !app.dirty && apart && still && app.island.apart(now) { app.present_apart(); }
-                else if app.dirty || moved || app.island.animating(now) || !lapping { app.present(); } else { app.present_lap(); }
+                else if app.dirty || moved || app.still.is_some() || app.island.animating(now) || !lapping { app.present(); } // (still: what is kept has no Pip)
+                else { app.present_lap(); }
                 frames::slow(!app.island.moving(now) && !lapping);
                 // hidden (full-screen game) or nothing moving: no frames until something kicks them again
                 if !(app.island.animating(now) || lapping) || !unsafe { IsWindowVisible(app.win.hwnd) }.as_bool() {

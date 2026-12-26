@@ -226,7 +226,8 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             for (n, (id, name, ok, hint)) in outfits.into_iter().enumerate() {
                 let cell = Frame { x: f.x + (n % 4) as f32 * (f.w / 4.0), y: f.y + (n / 4) as f32 * 46.0, w: f.w / 4.0 - 8.0, h: 40.0 };
                 let on = p.outfit == id;
-                ui.rect(cell.x, cell.y, cell.w, cell.h, 8.0, if on { ui.pal.accent } else if ui.hovered(cell) && ok { ui.pal.s3 } else { ui.pal.s2 })?;
+                ui.rect(cell.x, cell.y, cell.w, cell.h, 10.0, if on { ui.pal.accent } else if ui.hovered(cell) && ok { ui.pal.s3 } else { ui.pal.s2 })?;
+                if on { ui.pal.raise(ui.c, cell, 10.0)?; } else { ui.pal.edge(ui.c, cell, 10.0)?; }
                 let (fg, a) = (if on { ui.pal.on_accent } else { ui.pal.text }, if ok { 1.0 } else { 0.45 });
                 let th = ui.text(&name, &ui.pal.font(0.88), cell.x + 10.0, cell.y + if hint.is_some() { 4.0 } else { 11.0 }, cell.w - 16.0, fg.alpha(a))?;
                 if let Some(h) = &hint { ui.text(h, &ui.pal.font(0.76), cell.x + 10.0, cell.y + 5.0 + th, cell.w - 16.0, if on { fg } else { ui.pal.muted })?; }
@@ -526,8 +527,9 @@ fn fold(ui: &mut Ui, id: &str, label: &str) -> Result<bool> {
 /// A look to choose (Pip's look, the app icon): Pip in those colours with its name under him.
 fn look_cell(ui: &mut Ui, f: Frame, look: &str, label: &str, on: bool, act: Act, v: &View) -> Result<()> {
     let hover = ui.hovered(f);
-    ui.rect(f.x, f.y, f.w, f.h, 10.0, if hover { ui.pal.s3 } else { ui.pal.s2 })?;
-    if on { let p = ui.c.gfx.rrect(f.x, f.y, f.w, f.h, 10.0, 10.0)?; ui.c.stroke(&p, ui.pal.accent, 2.0); }
+    ui.rect(f.x, f.y, f.w, f.h, 12.0, if on { ui.pal.accent.alpha(0.14) } else if hover { ui.pal.s3 } else { ui.pal.s2 })?;
+    if !on { ui.pal.edge(ui.c, f, 12.0)?; }
+    if on { let p = ui.c.gfx.rrect(f.x, f.y, f.w, f.h, 12.0, 12.0)?; ui.c.stroke(&p, ui.pal.accent, 2.0); }
     let p = &v.settings.pip;
     let (body, visor) = pip::colors(look, &p.body, &p.visor, &v.theme.tokens);
     pip::draw(ui.c, &PipLook { x: f.x + f.w / 2.0, y: f.y + 28.0, size: 26.0, mood: Mood::Idle, color: ui.pal.running, body, visor, ..Default::default() })?;

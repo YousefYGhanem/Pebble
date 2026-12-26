@@ -27,6 +27,14 @@ impl Tab {
             Tab::Advanced => "advanced", Tab::WhatsNew => "whatsnew",
         }
     }
+    /// its picture in the section list
+    pub fn icon(self) -> &'static str {
+        match self {
+            Tab::General => "settings", Tab::Island => "island", Tab::Look => "eye", Tab::Pip => "pip", Tab::Agents => "agents",
+            Tab::Chat => "chat", Tab::Extras => "grid", Tab::Day => "cup", Tab::Strip => "gamepad", Tab::Connectors => "plug",
+            Tab::Advanced => "run", Tab::WhatsNew => "notes",
+        }
+    }
     pub fn from_key(k: &str) -> Option<Tab> { Tab::ALL.into_iter().find(|t| t.key() == k) }
 }
 

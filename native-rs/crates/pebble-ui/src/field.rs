@@ -19,6 +19,8 @@ pub struct Field {
     pub w: f32,
     pub h: f32,
     pub focused: bool,
+    /// only its words: whoever draws it draws what it sits on (Pip's message box)
+    pub bare: bool,
     /// how far the text is scrolled left (a line) or up (an area) so the caret stays in view
     scroll: f32,
     /// a high surrogate waiting for its pair (WM_CHAR sends emoji in two halves)
@@ -42,9 +44,16 @@ fn byte_index(s: &str, u16i: usize) -> usize {
     s.len()
 }
 
+/// A field you type in is lit: a line in the accent and a soft ring round it.
+pub fn focus_ring(c: &Canvas, f: crate::layout::Frame, r: f32, accent: Color) -> Result<()> {
+    c.stroke(&c.gfx.rrect(f.x - 1.5, f.y - 1.5, f.w + 3.0, f.h + 3.0, r + 1.5, r + 1.5)?, accent.alpha(0.24), 3.0);
+    c.stroke(&c.gfx.rrect(f.x + 0.5, f.y + 0.5, f.w - 1.0, f.h - 1.0, r - 0.5, r - 0.5)?, accent, 1.0);
+    Ok(())
+}
+
 impl Field {
     pub fn new(font: Font, placeholder: &str, x: f32, y: f32, w: f32, h: f32) -> Field {
-        Field { edit: Edit::default(), font, placeholder: placeholder.into(), x, y, w, h, focused: false, scroll: 0.0, surrogate: None }
+        Field { edit: Edit::default(), font, placeholder: placeholder.into(), x, y, w, h, focused: false, bare: false, scroll: 0.0, surrogate: None }
     }
 
     /// A multi-line area: wraps, keeps line breaks, Enter starts a new line.
@@ -73,9 +82,7 @@ impl Field {
     pub fn draw(&mut self, c: &mut Canvas, surface: Color, text: Color, muted: Color, accent: Color, caret_on: bool) -> Result<()> {
         if self.edit.multiline { return self.draw_area(c, surface, text, muted, accent, caret_on) }
         let r = self.h / 2.0;
-        let shape = c.gfx.rrect(self.x, self.y, self.w, self.h, r.min(10.0), r.min(10.0))?;
-        c.fill(&shape, surface);
-        if self.focused { c.stroke(&shape, accent, 1.5); }
+        self.plate(c, surface, accent, r.min(12.0))?;
         let shown = self.edit.shown();
         let pad = self.pad();
         let inner = self.w - 2.0 * pad;
@@ -103,10 +110,15 @@ impl Field {
         })?
     }
 
+    fn plate(&self, c: &Canvas, surface: Color, accent: Color, r: f32) -> Result<()> {
+        if self.bare { return Ok(()) }
+        c.fill(&c.gfx.rrect(self.x, self.y, self.w, self.h, r, r)?, surface);
+        if self.focused { focus_ring(c, crate::layout::Frame { x: self.x, y: self.y, w: self.w, h: self.h }, r, accent)?; }
+        Ok(())
+    }
+
     fn draw_area(&mut self, c: &mut Canvas, surface: Color, text: Color, muted: Color, accent: Color, caret_on: bool) -> Result<()> {
-        let shape = c.gfx.rrect(self.x, self.y, self.w, self.h, 10.0, 10.0)?;
-        c.fill(&shape, surface);
-        if self.focused { c.stroke(&shape, accent, 1.5); }
+        self.plate(c, surface, accent, 12.0)?;
         let shown = self.edit.shown();
         let t = self.wrapped(c.gfx, if shown.is_empty() { &self.placeholder } else { &shown })?;
         let (cx, cy, ch) = if shown.is_empty() { (0.0, 0.0, self.font.size * 1.33) } else { t.point_at(utf16_index(&shown, self.shown_caret())) };
