@@ -21,7 +21,20 @@ pub fn write_json_atomic(file: &Path, value: &Value) -> std::io::Result<()> {
     if let Some(dir) = file.parent() { std::fs::create_dir_all(dir)?; }
     let tmp = file.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_string_pretty(value).expect("JSON values serialize"))?;
-    std::fs::rename(tmp, file)
+    replace(&tmp, file)
+}
+
+/// Puts `tmp` in place of `file`. Windows refuses while an antivirus or indexer has it open for a moment (access denied,
+/// sharing violation): tried again for 150 ms.
+pub fn replace(tmp: &Path, file: &Path) -> std::io::Result<()> {
+    let mut ms = 10;
+    loop {
+        match std::fs::rename(tmp, file) {
+            Err(e) if ms <= 80 && matches!(e.raw_os_error(), Some(5 | 32)) => std::thread::sleep(std::time::Duration::from_millis(ms)),
+            done => return done,
+        }
+        ms *= 2;
+    }
 }
 
 /// %APPDATA%\Pebble Native (Electron Pebble's is %APPDATA%\Pebble).
@@ -123,6 +136,25 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_held_for_a_moment_is_replaced_after_all() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("pebble-native-replace-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tmp, file) = (dir.join("a.tmp"), dir.join("a"));
+        std::fs::write(&tmp, "new").unwrap();
+        std::fs::write(&file, "old").unwrap();
+        // as an antivirus holds it: others may read, not replace
+        let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(&file).unwrap();
+        assert!(std::fs::rename(&tmp, &file).is_err());
+        let let_go = std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(30)); drop(held) });
+        replace(&tmp, &file).unwrap();
+        let_go.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        assert_eq!(replace(&tmp, &file).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn user_theme_broken_edit_and_update() {

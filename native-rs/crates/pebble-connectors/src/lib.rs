@@ -393,7 +393,7 @@ fn save_secrets(sh: &Shared, st: &State) {
         return;
     };
     let (file, tmp) = (sh.dir.join("connectors.secrets"), sh.dir.join("connectors.secrets.tmp"));
-    if let Err(e) = std::fs::write(&tmp, sealed).and_then(|_| std::fs::rename(&tmp, &file)) { pebble_core::warn!("connectors", "could not save connectors.secrets: {e}") }
+    if let Err(e) = std::fs::write(&tmp, sealed).and_then(|_| pebble_core::store::replace(&tmp, &file)) { pebble_core::warn!("connectors", "could not save connectors.secrets: {e}") }
 }
 
 /// A skeleton entry with every setting and its default, so connectors.json shows what can be filled in.

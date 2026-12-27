@@ -55,7 +55,7 @@ pub fn write_text(file: &Path, text: &str) -> Result<(), String> {
     if let Some(dir) = file.parent() { fs::create_dir_all(dir).map_err(err)?; }
     let tmp = with_suffix(file, ".pebble-native-tmp");
     fs::write(&tmp, text).map_err(err)?;
-    fs::rename(&tmp, file).map_err(err)
+    pebble_core::store::replace(&tmp, file).map_err(err)
 }
 
 /// A command (name.exe / .cmd / no extension) is on the PATH.
