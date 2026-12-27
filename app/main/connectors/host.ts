@@ -4,6 +4,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { manifestSchema, type ConnectorInfo, type Manifest, type Widget, type WidgetRow } from '../../shared/connectors'
 import type { FromMain, ToMain } from './runner'
+import { replaceFile } from '../replace'
 import { writeJsonAtomic } from '../store'
 import { logger } from '../log'
 
@@ -108,7 +109,7 @@ export class ConnectorHost extends EventEmitter {
   private saveConfig() { writeJsonAtomic(this.configFile, this.config) }
   private saveSecrets() {
     fs.writeFileSync(this.secretsFile + '.tmp', this.o.vault.encrypt(JSON.stringify(this.secrets)))
-    fs.renameSync(this.secretsFile + '.tmp', this.secretsFile)
+    replaceFile(this.secretsFile + '.tmp', this.secretsFile)
   }
 
   /** Writes a skeleton entry (with every setting and its default) so connectors.json shows what can be filled in. */

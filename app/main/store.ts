@@ -9,6 +9,7 @@ import graphite from '../../themes/graphite.json'
 import midnight from '../../themes/midnight.json'
 import mist from '../../themes/mist.json'
 import { logger } from './log'
+import { replaceFile } from './replace'
 
 const log = logger('store')
 const BUILT_IN: Record<string, Theme> = {
@@ -19,7 +20,7 @@ const BUILT_IN: Record<string, Theme> = {
 export function writeJsonAtomic(file: string, value: unknown) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file + '.tmp', JSON.stringify(value, null, 2))
-  fs.renameSync(file + '.tmp', file)
+  replaceFile(file + '.tmp', file)
 }
 
 /**

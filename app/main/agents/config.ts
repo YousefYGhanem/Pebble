@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { replaceFile } from '../replace'
 
 // Reading and writing other apps' config files, the same careful way for every agent:
 // a file that is not valid JSON is never overwritten, a backup is made once (*.pebble-backup), writes are atomic.
@@ -34,7 +35,7 @@ export function backup(file: string) {
 export function writeText(file: string, text: string) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file + '.tmp', text)
-  fs.renameSync(file + '.tmp', file)
+  replaceFile(file + '.tmp', file)
 }
 
 /** A command (name.exe / .cmd / no extension) is on the PATH. */
