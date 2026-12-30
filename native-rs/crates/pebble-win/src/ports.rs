@@ -37,12 +37,12 @@ fn is_shared(pid: u32, name: &str) -> bool {
 /// Ends what listens on this port. All of them are looked at before any is ended.
 pub fn stop_port(port: u16) -> Result<(), String> {
     let pids: Vec<(u32, String)> = listeners(port).into_iter().map(|p| (p, crate::process::name_of(p).unwrap_or_default())).collect();
-    if pids.is_empty() { return Err(format!("Nothing listens on {port} any more")) }
+    if pids.is_empty() { return Err(pebble_core::t("x.localhost.nobody", &[("n", &port.to_string())])) }
     if let Some((_, name)) = pids.iter().find(|(p, n)| is_shared(*p, n)) {
-        return Err(format!("{} runs this one: stop it there", if name.is_empty() { "Another program" } else { name }))
+        return Err(if name.is_empty() { pebble_core::t("x.localhost.other", &[]) } else { pebble_core::t("x.localhost.owner", &[("name", name)]) })
     }
     for (pid, name) in pids {
-        let no = || format!("Windows does not let Pebble stop {name}");
+        let no = || pebble_core::t("x.localhost.cannot", &[("name", &name)]);
         // SAFETY: the handle is ours and closed once
         unsafe {
             let h = match OpenProcess(PROCESS_TERMINATE, false, pid) {

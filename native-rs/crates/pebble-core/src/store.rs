@@ -53,7 +53,13 @@ impl Store {
             t["name"] = json!("Custom");
             write_json_atomic(&custom, &t)?;
         }
-        if !file.exists() { write_json_atomic(&file, &json!({ "theme": "default" }))?; }
+        if !file.exists() { 
+            // a new install starts in Windows' own language, when Pebble speaks it
+            let mut first = json!({ "theme": "default" });
+            let language = crate::i18n::language_for(&crate::i18n::windows_languages());
+            if language != "en" { first["general"] = json!({ "language": language }); }
+            write_json_atomic(&file, &first)?;
+        }
         let mut s = Store { file, themes_dir, settings: Settings::default(), theme: theme::built_in("default").unwrap(), prefers_dark: true, last_user: json!({}) };
         s.load();
         Ok(s)
@@ -84,7 +90,7 @@ impl Store {
             Err(e) => return crate::warn!("store", "settings.json unreadable, keeping the last good settings: {e}"),
         };
         match settings::parse(&user) {
-            Ok(s) => { crate::i18n::set_pip_name(&s.pip.name); self.settings = s; self.last_user = user; }
+            Ok(s) => { crate::i18n::set_pip_name(&s.pip.name); crate::i18n::set_language(&s.general.language); self.settings = s; self.last_user = user; }
             Err(p) => return crate::warn!("store", "settings.json has problems, keeping the last good settings: {}", p.join("; ")),
         }
         let id = match self.settings.theme.as_str() { "auto" if self.prefers_dark => "default", "auto" => "mist", id => id }.to_string();

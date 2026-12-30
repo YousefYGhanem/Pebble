@@ -73,8 +73,8 @@ pub enum Kind { Settings, Welcome, Gallery }
 
 impl Kind {
     fn size(self) -> (f32, f32) { match self { Kind::Settings => (960.0, 720.0), Kind::Welcome => (580.0, 620.0), Kind::Gallery => (900.0, 720.0) } }
-    fn title(self) -> String {
-        match self { Kind::Settings => "Pebble Native Settings".into(), Kind::Welcome => "Welcome to Pebble Native".into(), Kind::Gallery => "Pip: every mood and outfit".into() }
+    fn title(self, pip: &str) -> String {
+        match self { Kind::Settings => crate::tv("title.settings", &[("app", "Pebble Native")]), Kind::Welcome => crate::tv("title.welcome", &[("app", "Pebble Native")]), Kind::Gallery => crate::tv("nat.galleryTitle", &[("pip", pip)]) }
     }
 }
 
@@ -114,15 +114,16 @@ impl Window {
             let _ = AdjustWindowRectEx(&mut r, style, false, WINDOW_EX_STYLE::default());
             let (w, h) = (r.right - r.left, r.bottom - r.top);
             let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-            let title: Vec<u16> = kind.title().encode_utf16().chain([0]).collect();
-            let hwnd = CreateWindowExW(WINDOW_EX_STYLE::default(), CLASS, windows::core::PCWSTR(title.as_ptr()), style,
+            let title = kind.title(&rc.borrow().view.settings.pip.name);
+            let name: Vec<u16> = title.encode_utf16().chain([0]).collect();
+            let hwnd = CreateWindowExW(WINDOW_EX_STYLE::default(), CLASS, windows::core::PCWSTR(name.as_ptr()), style,
                 (sw - w) / 2, (sh - h) / 2, w, h.min(sh - 80), None, None, Some(instance.into()), None)?;
             {
                 let mut i = rc.borrow_mut();
                 i.hwnd = hwnd;
                 i.scale = windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
                 i.title_bar();
-                let root = Item::new(1, Role::Window, &kind.title(), Frame { x: 0.0, y: 0.0, w: aw, h: ah });
+                let root = Item::new(1, Role::Window, &title, Frame { x: 0.0, y: 0.0, w: aw, h: ah });
                 let target = hwnd.0 as isize;
                 i.a11y = Some(A11y::new(hwnd, &root, i.scale, move |id| { let _ = PostMessageW(Some(HWND(target as _)), WM_PRESSED, WPARAM(id as usize), LPARAM(0)); }));
             }
@@ -142,6 +143,7 @@ impl Window {
     pub fn set_view(&self, view: View) {
         let Ok(mut i) = self.0.try_borrow_mut() else { return };
         i.view = view;
+        unsafe { let _ = SetWindowTextW(i.hwnd, &windows::core::HSTRING::from(i.kind.title(&i.view.settings.pip.name))); } // the language may be another
         i.title_bar();
         i.redraw();
     }
@@ -261,7 +263,20 @@ impl Inner {
         Ok(())
     }
 
+    /// The whole window, turned round for a language written from right to left (the controls and the mouse with it).
     fn paint(&mut self, c: &mut Canvas, w: f32, h: f32) -> Result<()> {
+        if !pebble_core::i18n::rtl() { return self.paint_ltr(c, w, h) }
+        let mouse = self.mouse;
+        self.mouse = mouse.map(|(x, y)| (w - x, y));
+        c.turn(0.0, w);
+        let r = self.paint_ltr(c, w, h);
+        c.turn(0.0, w);
+        self.mouse = mouse;
+        for h in &mut self.hits { h.frame.x = w - h.frame.x - h.frame.w; }
+        r
+    }
+
+    fn paint_ltr(&mut self, c: &mut Canvas, w: f32, h: f32) -> Result<()> {
         if self.kind != Kind::Settings { return self.paint_tour(c, w, h) }
         let pal = self.pal();
         let caret_on = (self.t0.elapsed().as_millis() / 530).is_multiple_of(2);
@@ -329,7 +344,7 @@ impl Inner {
                     let y0 = ui.y;
                     ui.row(&r.label, Some(&sub), None, 12.0, 20.0)?;
                     let f = Frame { x: ui.x, y: y0, w: ui.w, h: ui.y - y0 };
-                    ui.text("›", &pal.font(1.2), ui.x + ui.w - 26.0, y0 + (f.h - 20.0) / 2.0, 20.0, pal.muted)?;
+                    ui.text(if pebble_core::i18n::rtl() { "‹" } else { "›" }, &pal.font(1.2), ui.x + ui.w - 26.0, y0 + (f.h - 20.0) / 2.0, 20.0, pal.muted)?;
                     ui.hit(f, On::Go(r.tab, r.label.clone()), &r.label, Role::Link)?;
                 }
                 ui.end()?;
@@ -430,7 +445,7 @@ impl Inner {
             it.value = h.value.clone();
             it
         }).collect();
-        let root = Item::new(1, Role::Window, "Pebble Native Settings", Frame { x: 0.0, y: 0.0, w: 2000.0, h: 2000.0 }).with(items);
+        let root = Item::new(1, Role::Window, &self.kind.title(&self.view.settings.pip.name), Frame { x: 0.0, y: 0.0, w: 2000.0, h: 2000.0 }).with(items);
         let focus = self.focus.unwrap_or(1);
         let scale = self.scale;
         if let Some(a) = &mut self.a11y { a.update(&root, focus, scale); }
@@ -504,6 +519,7 @@ impl Inner {
     fn slider_value(&self, id: &str, x: f32, f: Frame) -> Option<f32> {
         let s = self.st.sliders.get(id)?;
         let k = ((x - f.x) / f.w).clamp(0.0, 1.0);
+        let k = if pebble_core::i18n::rtl() { 1.0 - k } else { k };
         Some(((s.min + k * (s.max - s.min)) / s.step).round() * s.step)
     }
 
@@ -534,8 +550,9 @@ impl Inner {
         self.focus = Some(h.id());
         if let On::Field(id) = &h.on { self.st.editing = Some(id.clone()); }
         // in view
-        let (_, ch) = self.client();
-        if h.frame.x > NAV && (h.frame.y < 8.0 || h.frame.y + h.frame.h > ch - 8.0) {
+        let (cw, ch) = self.client();
+        let in_page = if pebble_core::i18n::rtl() { h.frame.x + h.frame.w < cw - NAV } else { h.frame.x > NAV };
+        if in_page && (h.frame.y < 8.0 || h.frame.y + h.frame.h > ch - 8.0) {
             self.scroll = (self.scroll + h.frame.y - ch / 3.0).clamp(0.0, (self.content_h - ch).max(0.0));
         }
         self.redraw();
@@ -615,7 +632,7 @@ impl Inner {
                 let h = self.focus.and_then(|f| self.hits.iter().find(|h| h.id() == f).cloned());
                 if let Some(Hit { on: On::Slider(id), value, .. }) = h
                     && let (Some(s), Some(v)) = (self.st.sliders.get(&id), value.and_then(|v| v.parse::<f32>().ok())) {
-                        let v = (v + if vk == VK_RIGHT.0 { s.step } else { -s.step }).clamp(s.min, s.max);
+                        let v = (v + if (vk == VK_RIGHT.0) != pebble_core::i18n::rtl() { s.step } else { -s.step }).clamp(s.min, s.max);
                         let a = (s.commit)(v);
                         self.act(a);
                         return true;

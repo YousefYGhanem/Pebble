@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+pebble-core.workspace = true
 windows = { workspace = true, features = [
   "Win32_Foundation", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_UI_WindowsAndMessaging",
   "Win32_System_Console", "Win32_Graphics_Dwm", "Win32_UI_Input_KeyboardAndMouse",

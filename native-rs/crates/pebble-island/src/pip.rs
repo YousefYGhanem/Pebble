@@ -94,7 +94,7 @@ pub fn draw(c: &mut Canvas, p: &PipLook) -> Result<()> {
         tf = tf.then(Affine::translate(0.0, (p.t * PI * 4.0).sin() * s * 0.06)).then(Affine::rotate((p.t * PI * 2.0).sin() * 0.08));
     }
     tf = tf.then(Affine::scale(1.0 + p.squash, 1.0 - p.squash));
-    c.with(tf, |c| {
+    c.upright(p.x, 0.0, |c| c.with(tf, |c| {
         // body: a pebble, rounder on top than at the bottom
         c.fill(&c.gfx.rrect(-w / 2.0, -h / 2.0, w, h, h * 0.56, h * 0.42)?, p.body);
         // visor
@@ -109,7 +109,7 @@ pub fn draw(c: &mut Canvas, p: &PipLook) -> Result<()> {
             _ => gem(c, p.color, s, h)?,
         }
         Ok(())
-    })
+    }))
 }
 
 fn eyes(c: &mut Canvas, p: &PipLook, w: f32, vy: f32, vh: f32) -> Result<()> {

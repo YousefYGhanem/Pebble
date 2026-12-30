@@ -1,7 +1,6 @@
 //! Pebble Native's instant answers (app/shared/quick.ts): what the quick bar shows as you type, worked out purely
 //! so it is tested. [`answer`] says what to do; the caller does the effects (fetch rates, read the clipboard, start a timer…).
-//! Shortcut: numbers use English grouping and dates English order whatever the locale, 12-hour clocks only for "en*";
-//! upgrade when a language needs its own formats.
+//! Numbers and dates are written as the language writes them, 12-hour clocks only in English.
 mod color;
 mod convert;
 mod natural;
@@ -72,7 +71,7 @@ pub struct Ctx {
     pub locale: String,
     /// the text on the clipboard (clipboard tools work on it)
     pub clip: Option<String>,
-    /// Settings → Pip: the language translations go into ("auto" or None: Arabic and English into each other)
+    /// Settings → Pip: the language translations go into ("auto" or None: the app's; in English and Arabic, those two into each other)
     pub translate_to: Option<String>,
     /// Settings → Pip: the clipboard tools (json, base64…)
     pub tools: bool,
@@ -89,16 +88,16 @@ impl Ctx {
 }
 
 pub fn answer(q: &str, c: &Ctx) -> Option<Answer> {
-    let s = natural::natural(q.trim());
+    let s = natural::natural(&natural::points(q.trim(), &c.locale));
     if s.is_empty() { return None }
     tools::tool(&s, c)
         .or_else(|| color::color(&s))
         .or_else(|| translate(&s, c))
         .or_else(|| zones::answer(&s, c))
         .or_else(|| convert::currency(&s, c))
-        .or_else(|| convert::units(&s))
+        .or_else(|| convert::units(&s, c))
         .or_else(|| stamp(&s, c))
-        .or_else(|| convert::calc(&s))
+        .or_else(|| convert::calc(&s, c))
 }
 
 /// language code → name, for "Translating into French"
@@ -115,9 +114,11 @@ fn translate(s: &str, c: &Ctx) -> Option<Answer> {
         if LANG_NAMES.iter().any(|(k, _)| *k == code) { to = code; text = l[2].trim().to_string() }
     }
     if to.is_empty() {
-        // Arabic becomes English; anything else becomes the app's language, or Arabic when that is English already
+        // the app's language (the AI turns what is that already into English); in English and Arabic: Arabic becomes
+        // English, anything else becomes the app's language, or Arabic when that is English already
         to = match c.translate_to.as_deref() {
             Some(t) if t != "auto" && !t.is_empty() => t.into(),
+            _ if !c.locale.starts_with("en") && !c.locale.starts_with("ar") => c.locale.get(..2).unwrap_or("en").into(),
             _ if text.chars().any(|ch| ('\u{600}'..='\u{6ff}').contains(&ch)) => "en".into(),
             _ if c.locale.starts_with("ar") || text.is_ascii() => "ar".into(),
             _ => "en".into(),
@@ -126,18 +127,20 @@ fn translate(s: &str, c: &Ctx) -> Option<Answer> {
     (!text.is_empty()).then_some(Answer::Translate { text, to })
 }
 
-/// English-order number: 1,234.5 (at most `digits` decimals, 6 from 1 up), no trailing zeros.
-pub(crate) fn fmt(n: f64, digits: usize) -> String {
+/// A number as the language writes it: 1,234.5, 1.234,5 or 1 234,5 (at most `digits` decimals, 6 from 1 up), no trailing zeros.
+pub(crate) fn fmt(n: f64, digits: usize, locale: &str) -> String {
+    let (group, point) = match locale.get(..2).unwrap_or("en") { "es" | "de" | "pt" | "tr" => ('.', ','), "fr" => ('\u{202f}', ','), "ru" => ('\u{a0}', ','), _ => (',', '.') };
     let d = if n.abs() >= 1.0 { digits.min(6) } else { digits };
     let s = format!("{:.*}", d, n.abs());
     let (int, frac) = s.split_once('.').unwrap_or((&s, ""));
     let frac = frac.trim_end_matches('0');
     let mut out = String::from(if n < 0.0 { "-" } else { "" });
     for (i, ch) in int.chars().enumerate() {
-        if i > 0 && (int.len() - i) % 3 == 0 { out.push(',') }
+        // Spanish leaves four figures together: 1234, 12.345
+        if i > 0 && (int.len() - i) % 3 == 0 && !(int.len() == 4 && locale.starts_with("es")) { out.push(group) }
         out.push(ch);
     }
-    if !frac.is_empty() { out.push('.'); out.push_str(frac) }
+    if !frac.is_empty() { out.push(point); out.push_str(frac) }
     out
 }
 
@@ -161,9 +164,13 @@ pub(crate) fn hms(h: i64, m: i64, s: i64, locale: &str) -> String {
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/// "Nov 17, 2024, 12:00:00 AM" (this PC's zone)
+/// "Nov 17, 2024, 12:00:00 AM", or "17 nov. 2024, 00:00:00" in the other languages (this PC's zone)
 pub(crate) fn stamp_text(ms: i64, c: &Ctx) -> String {
     let (y, mo, d, h, mi, s) = parts(ms, (c.zone_offset)("", ms).unwrap_or(0));
+    if !c.locale.starts_with("en") {
+        let date = pebble_core::time::date(ms, match c.locale.as_str() { "zh-CN" => "yyyy年M月d日", "de" => "d. MMM yyyy", _ => "d MMM yyyy" });
+        return format!("{date}{} {}", if c.locale.starts_with("ar") { '،' } else { ',' }, hms(h, mi, s, &c.locale))
+    }
     format!("{} {d}, {y}, {}", MONTHS[mo as usize - 1], hms(h, mi, s, &c.locale))
 }
 
@@ -173,4 +180,30 @@ fn stamp(s: &str, c: &Ctx) -> Option<Answer> {
     let n: i64 = s.parse().ok()?;
     let ms = if s.len() == 13 { n } else { n * 1000 };
     Some(Answer::Text { kind: Kind::Tool, text: stamp_text(ms, c), sub: pebble_core::time::iso(ms) })
+}
+
+#[cfg(test)]
+mod languages {
+    use super::*;
+    use pebble_core::i18n::{languages, t_in};
+
+    #[test]
+    fn the_examples_on_pips_page_are_answered_in_every_language() {
+        for (id, _) in languages() {
+            let mut c = Ctx::new(id, 0);
+            c.rates = Some([("USD".to_string(), 1.1), ("EUR".to_string(), 1.0)].into());
+            let ask = |ex: &str| answer(&t_in(id, &format!("i.chat.ex.{ex}"), &[]), &c);
+            assert!(matches!(ask("calc"), Some(Answer::Text { kind: Kind::Calc, text, .. }) if text == "12"), "{id}: {:?}", ask("calc"));
+            assert!(matches!(ask("money"), Some(Answer::Text { kind: Kind::Currency, text, .. }) if text.ends_with("EUR")), "{id}: {:?}", ask("money"));
+            assert!(matches!(ask("time"), Some(Answer::Text { kind: Kind::Time, sub, .. }) if sub == "Tokyo"), "{id}: {:?}", ask("time"));
+            assert!(matches!(ask("translate"), Some(Answer::Translate { to, .. }) if to == if id == "fr" { "es" } else { "fr" }), "{id}: {:?}", ask("translate"));
+            assert!(matches!(ask("timer"), Some(Answer::Timer { seconds: 600, .. })), "{id}: {:?}", ask("timer"));
+        }
+        let text = |q: &str, l: &str| match answer(q, &Ctx::new(l, 0)) { Some(Answer::Text { text, .. }) => text, a => format!("{a:?}") };
+        assert_eq!(text("1.234,5 + 1", "de"), "1.235,5");
+        assert_eq!(text("1.234 + 1", "es"), "1235");
+        assert_eq!(text("1234.5 * 10", "fr"), "12\u{202f}345");
+        assert_eq!(answer("merhaba İngilizceye çevir", &Ctx::new("tr", 0)), Some(Answer::Translate { text: "merhaba".into(), to: "en".into() }));
+        assert_eq!(answer("tr hello", &Ctx::new("de", 0)), Some(Answer::Translate { text: "hello".into(), to: "de".into() }));
+    }
 }

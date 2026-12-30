@@ -55,11 +55,11 @@ fn in_text(find: &str, text: &str) -> Option<String> {
 /// What the AI answered, read: an answer that can't be read, or fixes that all missed the text, are errors, so they
 /// never show as "nothing to fix".
 pub fn read_answer(answer: &str, text: &str) -> Result<Vec<Fix>, String> {
-    let unreadable = || "The AI's answer could not be read. Try again.".to_string();
+    let unreadable = || pebble_core::t("x.word.unreadable", &[]);
     let (Some(a), Some(b)) = (answer.find('['), answer.rfind(']')) else { return Err(unreadable()) };
     let Ok(Value::Array(list)) = serde_json::from_str::<Value>(answer.get(a..=b).ok_or_else(unreadable)?) else { return Err(unreadable()) };
     let fixes = parse_fixes(answer, text);
-    if !list.is_empty() && fixes.is_empty() { return Err("The AI's fixes didn't match the document's text. Try again.".into()) }
+    if !list.is_empty() && fixes.is_empty() { return Err(pebble_core::t("x.word.mismatch", &[])) }
     Ok(fixes)
 }
 

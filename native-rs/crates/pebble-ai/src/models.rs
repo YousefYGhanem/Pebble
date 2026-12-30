@@ -46,7 +46,7 @@ fn get(url: &str, headers: &[(&str, &str)]) -> Result<Value, AiError> {
     for (k, v) in headers { req = req.header(*k, *v); }
     let mut res = req.call().map_err(net)?;
     let s = res.status();
-    if s == 401 || s == 403 { return Err(AiError::Provider("the key was refused".into())) }
+    if s == 401 || s == 403 { return Err(AiError::Provider(pebble_core::t("x.chat.keyRefused", &[]))) }
     if !s.is_success() { return Err(AiError::Provider(format!("{} {}", s.as_u16(), s.canonical_reason().unwrap_or("")).trim().into())) }
     serde_json::from_str(&res.body_mut().read_to_string().map_err(net)?).map_err(net)
 }

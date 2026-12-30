@@ -95,7 +95,8 @@ pub fn parse(text: &str) -> Vec<Block> {
 pub struct Part { pub x: f32, pub y: f32, pub text: Text, pub code: bool, pub words: Vec<(u32, u32)> }
 
 /// Markdown laid out `w` wide in `font`: its pieces and its size.
-pub struct Laid { pub parts: Vec<Part>, pub w: f32, pub h: f32 }
+/// `rtl`: it is read right to left.
+pub struct Laid { pub parts: Vec<Part>, pub w: f32, pub h: f32, rtl: bool }
 
 pub fn lay(gfx: &Gfx, font: &Font, text: &str, w: f32) -> Result<Laid> {
     let blocks = parse(text);
@@ -120,7 +121,7 @@ pub fn lay(gfx: &Gfx, font: &Font, text: &str, w: f32) -> Result<Laid> {
         parts.push(Part { x: dx, y: y + pad, text: tt, code, words });
         y += h + if i + 1 < n { if matches!(b.kind, Kind::Item(..)) { 2.0 } else { 6.0 } } else { 0.0 };
     }
-    Ok(Laid { parts, w: width, h: y })
+    Ok(Laid { parts, w: width, h: y, rtl: pebble_ui::gfx::reads_rtl(text) })
 }
 
 fn word_places(s: &str) -> Vec<(u32, u32)> {
@@ -131,6 +132,15 @@ fn word_places(s: &str) -> Vec<(u32, u32)> {
 /// Draws laid-out Markdown at (x, y); code blocks get `code_bg` behind them. `landed`: how far each word has faded in
 /// (the ones past its end are there already).
 pub fn draw(c: &mut Canvas, l: &Laid, x: f32, y: f32, color: Color, code_bg: Color, landed: &[f32]) -> Result<()> {
+    // an answer in English on an Arabic page has its list marks on the left, and the other way around
+    if l.rtl == c.turned() { return parts(c, l, x, y, color, code_bg, landed) }
+    c.turn(x, l.w);
+    let r = parts(c, l, x, y, color, code_bg, landed);
+    c.turn(x, l.w);
+    r
+}
+
+fn parts(c: &mut Canvas, l: &Laid, x: f32, y: f32, color: Color, code_bg: Color, landed: &[f32]) -> Result<()> {
     let mut landed = landed.iter();
     for p in &l.parts {
         if p.code {

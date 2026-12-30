@@ -157,7 +157,7 @@ impl Cx {
         }
     }
     pub fn secret(&self, key: &str) -> Result<&str, String> {
-        self.secrets.get(key).map(String::as_str).filter(|s| !s.is_empty()).ok_or_else(|| format!("the secret \"{key}\" is not set (connectors.json)"))
+        self.secrets.get(key).map(String::as_str).filter(|s| !s.is_empty()).ok_or_else(|| pebble_core::t("x.host.noSecret", &[("name", key)]))
     }
 
     pub fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Resp, String> {
@@ -174,7 +174,7 @@ impl Cx {
     }
     pub fn text(&self, url: &str, headers: &[(&str, &str)]) -> Result<String, String> {
         let r = self.get(url, headers)?;
-        if !(200..300).contains(&r.status) { return Err(format!("{} answered {}", host_of(url), r.status)) }
+        if !(200..300).contains(&r.status) { return Err(pebble_core::t("x.host.answered", &[("host", host_of(url)), ("n", &r.status.to_string())])) }
         Ok(r.text)
     }
     pub fn json(&self, url: &str, headers: &[(&str, &str)]) -> Result<Value, String> {

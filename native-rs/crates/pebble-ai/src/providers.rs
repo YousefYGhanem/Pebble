@@ -3,6 +3,7 @@
 use crate::tool_server::Server;
 use crate::{AiError, Message, Role, actions, text_of, transcript};
 use base64::Engine;
+use pebble_core::t;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
@@ -14,9 +15,7 @@ const FREE_URL: &str = "https://text.pollinations.ai/openai";
 
 /// The free service said no: it is limited (one answer at a time, about one a minute per network) or down; with the way out.
 fn free_error(status: u16) -> AiError {
-    let what = if matches!(status, 402 | 429) { "The free AI gives about one answer a minute. Wait a minute and try again".to_string() }
-        else { format!("The free AI has a problem on its side right now ({status}). Try again later") };
-    AiError::Provider(format!("{what}, or pick your own Claude, ChatGPT or an API key in Settings → Pip's chat."))
+    AiError::Provider(t(if matches!(status, 402 | 429) { "x.chat.freeBusy" } else { "x.chat.freeDown" }, &[("n", &status.to_string())]))
 }
 const NO_WINDOW: u32 = 0x0800_0000;
 
@@ -158,7 +157,7 @@ pub(crate) fn anthropic(a: &Ask, base: &str, limits: (u64, bool), on_text: &mut 
             Ok(())
         })?;
         if a.stop.load(Ordering::Relaxed) { return Ok(()) }
-        if blocks.stop_reason == "refusal" { return Err(AiError::Provider("Claude declined to answer this one.".into())) }
+        if blocks.stop_reason == "refusal" { return Err(AiError::Provider(t("x.chat.declined", &[]))) }
         let Some(act) = a.act.filter(|_| blocks.stop_reason == "tool_use" && round < MAX_ROUNDS) else { return Ok(()) };
         // one after the other: a card may wait for you, and Stop ends the rest
         let mut results = vec![];
@@ -232,10 +231,10 @@ fn openai_event(e: &Value) -> Result<String, AiError> {
 /// Gemini's text in one event; a blocked question or answer is an error, not silence.
 fn gemini_event(e: &Value) -> Result<String, AiError> {
     if let Some(m) = e["error"]["message"].as_str() { return Err(AiError::Provider(m.into())) }
-    if let Some(r) = e["promptFeedback"]["blockReason"].as_str() { return Err(AiError::Provider(format!("Gemini would not answer this ({r})."))) }
+    if let Some(r) = e["promptFeedback"]["blockReason"].as_str() { return Err(AiError::Provider(t("x.chat.geminiNo", &[("reason", r)]))) }
     let c = &e["candidates"][0];
     if let Some(r) = c["finishReason"].as_str().filter(|r| ["SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION"].contains(r)) {
-        return Err(AiError::Provider(format!("Gemini stopped its answer ({r}).")))
+        return Err(AiError::Provider(t("x.chat.geminiStop", &[("reason", r)])))
     }
     Ok(c["content"]["parts"].as_array().into_iter().flatten().filter_map(|p| p["text"].as_str()).collect())
 }
@@ -290,7 +289,7 @@ fn run(a: &Ask, cmdline: &str, note: &str, mut on_line: impl FnMut(&str)) -> Res
 /// Why a CLI stopped: its last error line, or that it isn't installed (cmd's 9009, "…is not recognized as…").
 fn cli_error(cmd: &str, code: Option<i32>, err: &str) -> String {
     if code == Some(9009) || err.contains("is not recognized as an internal or external command") {
-        return format!("The {cmd} command was not found: install it, or pick another provider.")
+        return t("x.chat.noCommand", &[("cmd", cmd)])
     }
     err.trim().lines().last().map(str::to_string).unwrap_or_else(|| format!("{cmd} stopped ({})", code.unwrap_or(-1)))
 }

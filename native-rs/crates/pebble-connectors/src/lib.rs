@@ -234,7 +234,7 @@ impl Host {
             FieldKind::Choice(options) => value.as_str().is_some_and(|s| s.is_empty() || options.iter().any(|o| o == s)),
             FieldKind::Text => value.as_str().is_some_and(|s| s.len() < 4000),
         };
-        if !ok { return Err(format!("{}: not a valid {}", field.label, match field.kind { FieldKind::Number => "number", FieldKind::Bool => "yes or no", FieldKind::List => "list", FieldKind::Choice(_) => "choice", FieldKind::Text => "text" })) }
+        if !ok { return Err(pebble_core::t("x.host.invalid", &[("name", &label(def.id, &field))])) }
         {
             let mut st = lock(&self.sh);
             let id = def.id;
@@ -285,13 +285,17 @@ impl Host {
         (self.sh.on_change)();
     }
 
-    /// Your prayer city and place: a blank weather city uses them. Weather restarts when they change.
+    /// Your prayer city and place: a blank weather city uses them, so weather restarts when they change; another
+    /// language restarts them all (they say everything again).
     pub fn set_context(&self, c: Context) {
         {
             let mut st = lock(&self.sh);
             if st.context == c { return }
-            st.context = c;
-            if enabled(&st, "weather") { stop(&mut st, "weather"); start(&self.sh, &mut st, "weather") }
+            let was = std::mem::replace(&mut st.context, c.clone()).locale;
+            let spoken = was.is_none() || was == c.locale; // None: the first one, as they start
+            for d in self.sh.defs.iter().filter(|d| !spoken || d.id == "weather") {
+                if enabled(&st, d.id) { stop(&mut st, d.id); start(&self.sh, &mut st, d.id) }
+            }
         }
         (self.sh.on_change)();
     }
@@ -414,14 +418,17 @@ fn empty(v: Option<&Value>) -> bool {
     match v { None | Some(Value::Null) => true, Some(Value::String(s)) => s.is_empty() || s == SECRET_SAVED, Some(Value::Array(a)) => a.is_empty(), _ => false }
 }
 
+/// A setting's name in the app's language.
+fn label(id: &str, f: &connectors::FieldDef) -> String { pebble_core::t_or(&format!("c.{id}.{}", f.key)).unwrap_or(f.label).to_string() }
+
 /// What is still missing to run it (its needed settings), or None.
 fn missing(st: &State, d: &Def) -> Option<String> {
     let s = st.config.get(d.id).map(|e| &e["settings"]);
     let place = st.context.city.as_deref().is_some_and(|c| !c.is_empty()) || st.context.lat_lon.is_some();
     let need: Vec<String> = d.fields().into_iter().filter(|f| f.required && !(f.key == "city" && place))
         .filter(|f| if d.secrets.contains(&f.key) { !st.secrets.get(d.id).is_some_and(|m| m.contains_key(f.key)) } else { empty(s.and_then(|s| s.get(f.key))) })
-        .map(|f| format!("\"{}\" ({})", f.key, f.label)).collect();
-    (!need.is_empty()).then(|| format!("Fill in {} in connectors.json", need.join(", ")))
+        .map(|f| format!("\"{}\" ({})", f.key, label(d.id, &f))).collect();
+    (!need.is_empty()).then(|| pebble_core::t("x.host.needs", &[("what", &need.join(", "))]))
 }
 
 fn fields(st: &State, d: &Def) -> Vec<Field> {
@@ -538,7 +545,7 @@ fn work(sh: Arc<Shared>, id: &'static str, generation: u64, mut conn: Box<dyn Co
             }
             Some(Msg::Act { widget, row, button }) => {
                 prepare(&sh, &mut cx);
-                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| conn.act(&mut cx, &row, &button))).unwrap_or_else(|_| Err("crashed (see the log)".into()));
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| conn.act(&mut cx, &row, &button))).unwrap_or_else(|_| Err(pebble_core::t("x.host.crashedOnce", &[])));
                 let key = (format!("{id}/{widget}"), row);
                 match r {
                     // look again first: the row shows its button working until the card is right
@@ -553,7 +560,7 @@ fn work(sh: Arc<Shared>, id: &'static str, generation: u64, mut conn: Box<dyn Co
         };
         if !run { continue }
         prepare(&sh, &mut cx);
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| conn.run(&mut cx))).unwrap_or_else(|_| Err("crashed (see the log)".into()));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| conn.run(&mut cx))).unwrap_or_else(|_| Err(pebble_core::t("x.host.crashedOnce", &[])));
         let wake_ms = cx.wake.take();
         if !apply(&sh, id, generation, &mut cx, Some(result)) { return }
         if let Some(key) = done && !acted(&sh, id, generation, &key, None) { return }
@@ -738,7 +745,7 @@ mod tests {
     fn settings_are_checked_by_kind() {
         let dir = tempfile::tempdir().unwrap();
         let (h, _) = host(dir.path(), api::test::fake(vec![]).0);
-        assert!(h.set_field("calendar", "remindMinutes", json!("five")).unwrap_err().contains("number"));
+        assert!(h.set_field("calendar", "remindMinutes", json!("five")).unwrap_err().contains("not a valid value"));
         assert!(h.set_field("calendar", "nope", json!(1)).is_err());
         assert!(h.set_field("weather", "unit", json!("kelvin")).is_err());
         h.set_field("weather", "unit", json!("fahrenheit")).unwrap();

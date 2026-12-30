@@ -78,7 +78,7 @@ pub fn nav(ui: &mut Ui, views: &mut Views, now: f32, reduced: bool, x: f32, y: f
     let pages = shown_pages(page, hidden);
     let font = pal.font(0.92).semibold();
     let mut places = Vec::with_capacity(pages.len());
-    let mut cx = 16.0;
+    let mut cx = if ui.c.turned() { 68.0 } else { 16.0 }; // Pip keeps his corner on the right
     for p in &pages {
         let bw = if *p == page { ui.layout(&t(&format!("i.page.{}", p.key()), &[]), &font, 160.0)?.width + 21.0 + 26.0 } else { 34.0 };
         if p.group_start() { cx += 12.0; }
@@ -225,7 +225,7 @@ fn weather_art(ui: &mut Ui, icon: &str, x: f32, y: f32) -> Result<()> {
     let (sun, cloud, snow) = (has("☀⛅🌦"), !has("☀"), has("❄"));
     let hex = Color::rgb;
     let k = TILE.0 / 120.0;
-    ui.c.with(Affine::translate(x, y).then(Affine::scale(k, k)), |c| -> Result<()> {
+    ui.c.upright(x, TILE.0, |c| c.with(Affine::translate(x, y).then(Affine::scale(k, k)), |c| -> Result<()> {
         let path = |d: &str| pebble_ui::svg::path(c.gfx, d);
         if sun { let (sx, sy, r) = if cloud { (86.0, 22.0, 14.0) } else { (78.0, 32.0, 19.0) }; c.circle(sx, sy, r, hex(255, 210, 122)); }
         if snow || has("🌧🌦⛈") {
@@ -236,14 +236,14 @@ fn weather_art(ui: &mut Ui, icon: &str, x: f32, y: f32) -> Result<()> {
         if has("🌫") { c.stroke_round(&path("M48 54h52 M56 62h40")?, hex(255, 255, 255).alpha(0.55), 2.4)?; }
         if cloud { c.fill(&path("M54 48a11 11 0 0 1 1-22 17 17 0 0 1 32-3 12.5 12.5 0 0 1 5 25z")?, hex(241, 245, 251)); }
         Ok(())
-    })
+    }))
 }
 
-/// An arc from the top, `part` (0–1) of the way round.
+/// An arc from the top, `part` (0–1) of the way round (as a clock runs, on a turned page too).
 fn ring(ui: &Ui, cx: f32, cy: f32, r: f32, part: f32) -> Result<Path> {
     let a0 = -std::f32::consts::FRAC_PI_2;
     let mut b = ui.c.gfx.path()?;
-    b.arc(cx, cy, r, r, a0, a0 + std::f32::consts::TAU * part.clamp(0.0001, 0.9999));
+    b.arc(cx, cy, r, r, a0, a0 + if ui.c.turned() { -1.0 } else { 1.0 } * std::f32::consts::TAU * part.clamp(0.0001, 0.9999));
     b.finish()
 }
 
@@ -487,7 +487,7 @@ fn quick(ui: &mut Ui, (icon, other): (&str, &str), second: bool, label: &str, x:
 fn chip(ui: &mut Ui, flow: &mut Flow, icon: &str, text: &str, value: &str, label: &str, tone: Color, battery: Option<(u8, bool)>, action: Option<Action>) -> Result<()> {
     const GAUGE: f32 = 18.0;
     let pal = ui.pal;
-    let tt = ui.layout(text, &pal.font(0.88), 124.0)?;
+    let tt = ui.layout(text, &pal.font(0.88), 160.0)?;
     let vt = ui.layout(value, &pal.font(0.88), 60.0)?;
     let emoji = !icon.chars().all(|c| c.is_ascii_lowercase() || c == '-');
     let iw = if emoji { ui.layout(icon, &pal.font(13.0 / pal.size), 40.0)?.width + 6.0 } else { 19.0 };
@@ -614,7 +614,7 @@ fn music(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     let Some(m) = m.filter(|_| d.music_on) else { return Ok(cy - y + empty(ui, "music", &t("i.music.nothing", &[]), x, cy, w)?) };
     // the song's colour
     let song = cx.album.unwrap_or(pal.text);
-    if m.playing { cx.views.wave.set(Some((hx, y + 4.0, 7, 18.0, song))); }
+    if m.playing { cx.views.wave.set(Some((ui.c.on_screen(hx, 33.0), y + 4.0, 7, 18.0, song))); }
     let ct = ui.layout(&pebble_core::time::clock_time(cx.now), &pal.font(1.0), 90.0)?;
     ui.c.text(&ct, x + w - ct.width, y + (26.0 - ct.height) / 2.0, pal.muted);
     let pos = m.position_now(cx.now);
@@ -657,36 +657,40 @@ fn music(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
     let th = ui.text(&m.title, &pal.display(1.45).spaced(-0.01).lines(2), ix, cy - 3.0, iw, pal.text)?;
     ui.text(&by, &pal.font(1.0), ix, cy - 3.0 + th, iw, pal.text.alpha(0.72))?;
     // from the bottom up: the controls and the volume, the times, the line you can click or drag to jump
-    let ky = cy + cover - 42.0;
-    for (on, icon, key, kx, act) in [(m.can_previous, "previous", "i.music.previous", ix - 6.0, Do::MediaPrevious), (m.can_next, "next", "i.music.next", ix + 76.0, Do::MediaNext)] {
-        let f = Frame { x: kx, y: ky + 5.0, w: 32.0, h: 32.0 };
-        if on && ui.hovered(f) { ui.c.circle(kx + 16.0, ky + 21.0, 16.0, pal.s2); }
-        icons::draw(ui.c, icon, kx + 7.5, ky + 12.5, 17.0, pal.text.alpha(if on { 1.0 } else { 0.4 }))?;
-        if on { ui.hit(f, Action::Do(act), &t(key, &[]), Role::Button)?; }
-    }
-    round(ui, m.playing, &t(if m.playing { "i.common.pause" } else { "i.common.play" }, &[]), ix + 30.0, ky, 42.0, Action::Do(Do::MediaToggle))?;
-    let vw = (iw - 112.0 - 22.0).min(66.0);
-    if let Some((level, _)) = d.volume.filter(|_| vw > 30.0) {
-        let vx = ix + iw - vw;
-        icons::draw(ui.c, "volume", vx - 20.0, ky + 14.0, 14.0, pal.muted)?;
-        ui.slider(vx, ky + 9.0, vw, level, &t("i.music.volume", &[]), &format!("{}%", (level * 100.0).round()), pal.accent, Action::Slider(SliderId::Volume))?;
-    }
-    let tt = ui.layout(&words::clock(pos), &pal.font(0.82), 80.0)?;
-    let ty = ky - 3.0 - tt.height;
-    ui.c.text(&tt, ix, ty, pal.muted);
-    if m.duration_ms > 0 {
-        let tt = ui.layout(&words::clock(m.duration_ms), &pal.font(0.82), 80.0)?;
-        ui.c.text(&tt, ix + iw - tt.width, ty, pal.muted);
-    }
-    let py = ty - 18.0;
-    let frac = if m.duration_ms > 0 { pos as f32 / m.duration_ms as f32 } else { 0.0 };
-    let wavy = m.playing && !cx.reduced; // flat when paused
-    if m.can_seek && m.duration_ms > 0 {
-        ui.slider_line(ix, py, iw, frac, &t("i.music.position", &[]), &words::clock(pos), (song, song.alpha(0.3)), Action::Slider(SliderId::Seek), wavy)?;
-    } else {
-        ui.line(ix, py + 12.0, iw, song.alpha(0.3), wavy)?;
-        ui.line(ix, py + 12.0, iw * frac, song, wavy)?;
-    }
+    // (a player runs from left to right in every language)
+    ui.upright(ix, iw, |ui| -> Result<()> {
+        let ky = cy + cover - 42.0;
+        for (on, icon, key, kx, act) in [(m.can_previous, "previous", "i.music.previous", ix - 6.0, Do::MediaPrevious), (m.can_next, "next", "i.music.next", ix + 76.0, Do::MediaNext)] {
+            let f = Frame { x: kx, y: ky + 5.0, w: 32.0, h: 32.0 };
+            if on && ui.hovered(f) { ui.c.circle(kx + 16.0, ky + 21.0, 16.0, pal.s2); }
+            icons::draw(ui.c, icon, kx + 7.5, ky + 12.5, 17.0, pal.text.alpha(if on { 1.0 } else { 0.4 }))?;
+            if on { ui.hit(f, Action::Do(act), &t(key, &[]), Role::Button)?; }
+        }
+        round(ui, m.playing, &t(if m.playing { "i.common.pause" } else { "i.common.play" }, &[]), ix + 30.0, ky, 42.0, Action::Do(Do::MediaToggle))?;
+        let vw = (iw - 112.0 - 22.0).min(66.0);
+        if let Some((level, _)) = d.volume.filter(|_| vw > 30.0) {
+            let vx = ix + iw - vw;
+            icons::draw(ui.c, "volume", vx - 20.0, ky + 14.0, 14.0, pal.muted)?;
+            ui.slider(vx, ky + 9.0, vw, level, &t("i.music.volume", &[]), &format!("{}%", (level * 100.0).round()), pal.accent, Action::Slider(SliderId::Volume))?;
+        }
+        let tt = ui.layout(&words::clock(pos), &pal.font(0.82), 80.0)?;
+        let ty = ky - 3.0 - tt.height;
+        ui.c.text(&tt, ix, ty, pal.muted);
+        if m.duration_ms > 0 {
+            let tt = ui.layout(&words::clock(m.duration_ms), &pal.font(0.82), 80.0)?;
+            ui.c.text(&tt, ix + iw - tt.width, ty, pal.muted);
+        }
+        let py = ty - 18.0;
+        let frac = if m.duration_ms > 0 { pos as f32 / m.duration_ms as f32 } else { 0.0 };
+        let wavy = m.playing && !cx.reduced; // flat when paused
+        if m.can_seek && m.duration_ms > 0 {
+            ui.slider_line(ix, py, iw, frac, &t("i.music.position", &[]), &words::clock(pos), (song, song.alpha(0.3)), Action::Slider(SliderId::Seek), wavy)?;
+        } else {
+            ui.line(ix, py + 12.0, iw, song.alpha(0.3), wavy)?;
+            ui.line(ix, py + 12.0, iw * frac, song, wavy)?;
+        }
+        Ok(())
+    })?;
     if !d.lyrics.is_empty() { lyrics_column(ui, cx, pos, m.can_seek, x + player_w + 20.0, cy, w - player_w - 20.0, false)?; }
     Ok(cy + cover - y + 14.0)
 }
@@ -852,11 +856,14 @@ fn phone_drop(ui: &mut Ui, dr: &crate::day::PhoneDrop, x: f32, y: f32, w: f32, n
     ui.rect(x, y, q, q, 16.0, Color::rgb(255, 255, 255))?;
     let n = dr.qr.len().max(1) as f32;
     let cell = 134.0 / n;
-    for (r, row) in dr.qr.iter().enumerate() {
-        for (c, on) in row.iter().enumerate() {
-            if *on { ui.rect(x + 8.0 + c as f32 * cell, y + 8.0 + r as f32 * cell, cell + 0.3, cell + 0.3, 0.0, Color::rgb(0, 0, 0))?; }
+    ui.upright(x, q, |ui| -> Result<()> {
+        for (r, row) in dr.qr.iter().enumerate() {
+            for (c, on) in row.iter().enumerate() {
+                if *on { ui.rect(x + 8.0 + c as f32 * cell, y + 8.0 + r as f32 * cell, cell + 0.3, cell + 0.3, 0.0, Color::rgb(0, 0, 0))?; }
+            }
         }
-    }
+        Ok(())
+    })?;
     if dr.connected {
         ui.c.circle(x + q - 14.0, y + 14.0, 12.0, pal.done);
         icons::draw(ui.c, "check", x + q - 23.0, y + 5.0, 18.0, Color::rgb(255, 255, 255))?;
@@ -1074,9 +1081,11 @@ fn focus(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<f32> {
         ui.c.stroke_round(&b.finish()?, color, width * k)
     };
     let head = usize::from(d.focus.is_some()).min(lit);
-    marks(ui, lit, 60, pal.s3, 2.6)?;
-    marks(ui, 0, lit - head, pal.accent_text, 2.6)?;
-    marks(ui, lit - head, lit, pal.text, 4.0)?;
+    ui.upright(x, 168.0, |ui| -> Result<()> {
+        marks(ui, lit, 60, pal.s3, 2.6)?;
+        marks(ui, 0, lit - head, pal.accent_text, 2.6)?;
+        marks(ui, lit - head, lit, pal.text, 4.0)
+    })?;
     let tt = ui.layout(&words::clock(left * 1000), &pal.display(if left >= 3600 { 2.2 } else { 3.0 }).spaced(-0.03), 150.0)?;
     ui.c.text(&tt, dx - tt.width / 2.0, dy - tt.height / 2.0, pal.text);
 

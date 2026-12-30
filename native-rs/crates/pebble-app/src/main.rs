@@ -6,7 +6,8 @@
 //   PebbleNative.exe --settings[=tab] open Settings (on a section: general, island, look, pip, …)
 //   PebbleNative.exe --welcome       the welcome tour (it also opens by itself on the first start)
 //   PebbleNative.exe --after <pid>   start once that process has ended (Restart)
-//   PebbleNative.exe --shots <dir>   every view as a PNG, at 2x, for each built-in theme
+//   PebbleNative.exe --shots <dir> [language]   every view as a PNG, at 2x, for each built-in theme (in another
+//                                                 language: the default theme only)
 //   PebbleNative.exe --field-test    a window with one text field (typing, emoji, IMEs)
 //   PebbleNative.exe --version
 //   PebbleNative.exe --uninstall-hooks   take Pebble Native out of every agent and shell (the uninstaller runs it)
@@ -272,7 +273,7 @@ impl App {
         updates::set_on(self.store.settings.general.updates);
         self.agents.apply(&self.store.settings);
         self.chat.follow_desktop(&self.store.settings.chat_apps.desktop);
-        if shortcuts { self.bind_shortcuts(); }
+        if shortcuts { self.bind_shortcuts(); self.push_chat(); } // (the language is here too)
         if lyrics { self.lyrics_now(); }
         self.connectors_context();
         self.push_day();
@@ -559,11 +560,14 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
 
 /// Every view as a PNG at 2x, for each built-in theme: `<dir>/<theme>-<view>.png`. The scenes are made up and fixed
 /// (the clock in the header shows this PC's local time of a fixed moment).
-fn shots(dir: &std::path::Path) -> Result<()> {
+fn shots(dir: &std::path::Path, language: &str) -> Result<()> {
+    pebble_core::i18n::set_language(language);
     use pebble_state::Session;
     let _ = std::fs::create_dir_all(dir);
     let gfx = Gfx::new()?;
     let mut settings = pebble_core::settings::Settings::default();
+    settings.general.language = language.into();
+    let themes = pebble_core::theme::BUILT_IN.iter().filter(|(id, _)| language == "en" || *id == "default");
     settings.pip.outfit = "none".into(); // the same shots whatever the date (no seasonal hat on the website all year)
     let w = view::window_width(&settings);
     let now = 1_796_385_600_000; // 2026-12-04 12:00 UTC
@@ -582,7 +586,7 @@ fn shots(dir: &std::path::Path) -> Result<()> {
         ("open-usage", vec![running], true, "usage"),
     ];
     let mut surface = pebble_ui::Surface::new(&gfx, (w * 2.0) as u32, (view::WINDOW_HEIGHT * 2.0) as u32)?;
-    for (id, _) in pebble_core::theme::BUILT_IN {
+    for (id, _) in themes.clone() {
         for (name, sessions, open, tab) in &views {
             let mut island = Island::new(settings.clone(), pebble_core::theme::built_in(id).unwrap(), w);
             island.set_state(sessions.clone(), usage.clone(), vec![], now);
@@ -712,7 +716,7 @@ Change the test, not the timer.".into(), look: None, acts: vec![] },
         }
     }
     // Settings' sections, the welcome tour and the gallery (default theme, 1x)
-    let view = pebble_settings::View { version: format!("{VERSION} (beta)"), ..Default::default() };
+    let view = pebble_settings::View { version: format!("{VERSION} (beta)"), settings, ..Default::default() };
     for tab in pebble_settings::Tab::ALL { pebble_settings::shot(view.clone(), tab, 960.0, 1400.0, 1.0, "", &[], &dir.join(format!("settings-{}.png", tab.key())))?; }
     for step in 0..pebble_settings::tour::STEPS { pebble_settings::shot_tour(view.clone(), pebble_settings::Kind::Welcome, step, 580.0, 620.0, 1.0, &dir.join(format!("welcome-{step}.png")))?; }
     pebble_settings::shot_tour(view, pebble_settings::Kind::Gallery, 0, 900.0, 1400.0, 1.0, &dir.join("gallery.png"))
@@ -736,7 +740,7 @@ fn main() -> Result<()> {
     if let Some(code) = pebble_hub::cli::run(&args) { std::process::exit(code) }
     match args.first().map(String::as_str) {
         Some("--version") => { println!("{VERSION}"); return Ok(()) }
-        Some("--shots") => return shots(std::path::Path::new(args.get(1).map_or("shots", String::as_str))),
+        Some("--shots") => return shots(std::path::Path::new(args.get(1).map_or("shots", String::as_str)), args.get(2).map_or("en", String::as_str)),
         Some("--field-test") => return devtools::field_test(),
         Some("--uninstall-hooks") => { uninstall_hooks(); return Ok(()) }
         Some("--user-path") => {
@@ -798,7 +802,7 @@ fn main() -> Result<()> {
         tray::taskbar_created();
         tray::add(hwnd, &tray_icon, &tray::tip(0, 0, false));
         if instance::electron_pebble_runs() {
-            tray::notice(hwnd, "Pebble is running too", "Pebble Native and Pebble both sit at the top of the screen. Quit one of them from its tray icon.");
+            tray::notice(hwnd, &pebble_core::t("nat.both", &[]), &pebble_core::t("nat.bothBody", &[]));
         }
     });
     updates::start(hwnd, WM_UPDATE, installed(), store.settings.general.updates, VERSION);

@@ -131,7 +131,7 @@ pub(crate) fn parse_ics(text: &str, now: i64) -> Vec<Ev> {
             start = next_of(start, &rule, &ex, now - if all_day { 86_400_000 } else { 600_000 })?;
         }
         Some(Ev {
-            title: if title.is_empty() { "(no title)".into() } else { title },
+            title: if title.is_empty() { t("x.calendar.untitled", &[]) } else { title },
             start,
             all_day,
             join: join_link(b),
@@ -147,7 +147,7 @@ impl Calendar {
     fn join_now(&self, cx: &mut Cx) {
         let now = cx.now;
         match self.events.iter().find(|e| !e.join.is_empty() && !e.all_day && e.start - now <= 120_000 && now - e.start <= 600_000) {
-            Some(m) => cx.show("join", Widget { link: Some(m.join.clone()), started_ms: Some(m.start), ends_ms: Some(m.start + 600_000), ..widget(Kind::Activity, &m.title, "Join the meeting", "jump", Tone::Plain) }),
+            Some(m) => cx.show("join", Widget { link: Some(m.join.clone()), started_ms: Some(m.start), ends_ms: Some(m.start + 600_000), ..widget(Kind::Activity, &m.title, t("x.calendar.join", &[]), "jump", Tone::Plain) }),
             None => cx.remove("join"),
         }
     }
@@ -158,7 +158,7 @@ impl Calendar {
         let mins = js_round((next.start - cx.now) as f64 / 60_000.0);
         if !next.all_day && mins <= remind && mins >= 0 && cx.stored("reminded").and_then(Value::as_str) != Some(&key) {
             let join = (!next.join.is_empty()).then(|| next.join.clone());
-            cx.notify(&next.title, &format!("Starts in {mins} minute{}", if mins == 1 { "" } else { "s" }), join);
+            cx.notify(&next.title, &count_of("x.calendar.starts1", "x.calendar.starts", mins as usize), join);
             cx.set_stored("reminded", json!(key));
         }
     }
@@ -189,11 +189,11 @@ impl Connector for Calendar {
         let mins = js_round((next.start - now) as f64 / 60_000.0);
         let soon = mins < 60 && !next.all_day;
         let at = if next.all_day { pebble_core::time::long_date(next.start) } else { pebble_core::time::clock_time(next.start) };
-        let first = if soon { format!("in {mins} min") } else { at.clone() };
+        let first = if soon { t("x.calendar.in", &[("n", &mins.to_string())]) } else { at.clone() };
         let items = lines(std::iter::once(first).chain(self.events.iter().skip(1).take(2).map(|e| e.title.clone())));
         let events = self.events.iter().filter(|e| !e.all_day).map(|e| (e.title.clone(), e.start)).collect();
-        cx.show("card", Widget { items, events, ..widget(Kind::Card, "Next", next.title.clone(), "focus", Tone::Plain) });
-        let chip = if soon { format!("{} · {mins}m", crate::api::cut(&next.title, 18)) } else { at };
+        cx.show("card", Widget { items, events, ..widget(Kind::Card, &t("x.calendar.next", &[]), next.title.clone(), "focus", Tone::Plain) });
+        let chip = if soon { format!("{} · {}", crate::api::cut(&next.title, 18), t("x.calendar.in", &[("n", &mins.to_string())])) } else { at };
         cx.show("next", widget(Kind::Chip, "", chip, "", Tone::Plain));
         let due = next.start - (cx.num("remindMinutes", 5.0) * 60_000.0) as i64;
         if !next.all_day && due > now && due - now < 300_000 { cx.wake_in(due - now + 1000) }
@@ -280,7 +280,7 @@ mod tests {
         assert_eq!(shown(&c, "card").unwrap().text, "Standup");
         assert_eq!(shown(&c, "card").unwrap().items[0].text, "in 4 min");
         assert_eq!(shown(&c, "card").unwrap().events, [("Standup".to_string(), now + 4 * 60_000), ("Lunch".to_string(), now + 3 * 3_600_000)]);
-        assert_eq!(shown(&c, "next").unwrap().text, "Standup · 4m");
+        assert_eq!(shown(&c, "next").unwrap().text, "Standup · in 4 min");
         assert!(shown(&c, "join").is_none(), "Join shows from two minutes before");
         assert_eq!(c.wake, Some(2 * 60_000), "it looks again at the two-minute mark");
         assert_eq!(notices(&c), [("Standup".to_string(), "Starts in 4 minutes".to_string())]);

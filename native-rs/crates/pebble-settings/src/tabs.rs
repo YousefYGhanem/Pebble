@@ -31,7 +31,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
         Tab::General => {
             ui.h1(&t("tab.general"), None)?;
             ui.card()?;
-            ui.select_row(&t("general.language"), Some(&t("general.languageHint")), "language", vec![choice("English".into(), true, set("general.language", json!("en")))])?;
+            ui.select_row(&t("general.language"), Some(&t("general.languageHint")), "language", languages(v))?;
             ui.switch_row(&t("general.startWithWindows"), None, v.settings.general.start_with_windows, toggle("general.startWithWindows"))?;
             for key in SHORTCUTS {
                 let path = format!("general.{key}");
@@ -77,12 +77,12 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             ui.switch_row(&t("notify.awake"), Some(&t("notify.awakeHint")), b("features.keepAwake"), toggle("features.keepAwake"))?;
             ui.end()?;
 
-            // Native only for now (settings.json in Electron): words not in en.json yet
-            ui.h2("Rest", Some("connectors and PC readings pause, and catch up when you're back"))?;
+            // Native only for now (settings.json in Electron)
+            ui.h2(&t("nat.rest"), Some(&t("nat.restHint")))?;
             ui.card()?;
-            ui.switch_row("While you're away", None, b("features.rest.away"), toggle("features.rest.away"))?;
-            ui.switch_row("While a game or video is full screen", None, b("features.rest.games"), toggle("features.rest.games"))?;
-            ui.switch_row("On battery", None, b("features.rest.battery"), toggle("features.rest.battery"))?;
+            ui.switch_row(&t("nat.restAway"), None, b("features.rest.away"), toggle("features.rest.away"))?;
+            ui.switch_row(&t("nat.restGames"), None, b("features.rest.games"), toggle("features.rest.games"))?;
+            ui.switch_row(&t("nat.restBattery"), None, b("features.rest.battery"), toggle("features.rest.battery"))?;
             ui.end()?;
         }
         Tab::Island => {
@@ -150,8 +150,8 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             }
             ui.seg_row(&t("look.motion"), None, ["system", "full", "reduced"].map(|x| choice(t(&format!("motion.{x}")), v.settings.motion.mode == x, set("motion.mode", json!(x)))).to_vec())?;
             // motion.speed: settings.json only in Electron
-            let f = ui.row("Motion speed", Some(&format!("{}×", num(v.settings.motion.speed))), None, 200.0, 24.0)?;
-            ui.slider(f, "speed", "Motion speed", v.settings.motion.speed as f32, 0.5, 2.0, 0.1, |x| set("motion.speed", json!((x * 10.0).round() / 10.0)))?;
+            let f = ui.row(&t("nat.speed"), Some(&format!("{}×", num(v.settings.motion.speed))), None, 200.0, 24.0)?;
+            ui.slider(f, "speed", &t("nat.speed"), v.settings.motion.speed as f32, 0.5, 2.0, 0.1, |x| set("motion.speed", json!((x * 10.0).round() / 10.0)))?;
             let f = ui.col(&t("look.icon"), Some(&t("look.iconHint")), 74.0)?;
             for (n, id) in ["lavender", "cream", "graphite"].into_iter().enumerate() {
                 let cell = Frame { x: f.x + n as f32 * 96.0, y: f.y, w: 88.0, h: 74.0 };
@@ -222,7 +222,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
                 outfits.push((id.to_string(), t_or(&format!("o.{id}"), id), ok, (!ok).then_some(hint)));
             }
             outfits.extend(v.pip.custom.iter().map(|id| (id.clone(), id.clone(), true, Some(t("pip.yours")))));
-            let f = ui.col("Outfit", None, ((outfits.len() as f32 / 4.0).ceil()) * 46.0)?;
+            let f = ui.col(&t("nat.outfit"), None, ((outfits.len() as f32 / 4.0).ceil()) * 46.0)?;
             for (n, (id, name, ok, hint)) in outfits.into_iter().enumerate() {
                 let cell = Frame { x: f.x + (n % 4) as f32 * (f.w / 4.0), y: f.y + (n / 4) as f32 * 46.0, w: f.w / 4.0 - 8.0, h: 40.0 };
                 let on = p.outfit == id;
@@ -236,7 +236,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             }
             ui.end()?;
             ui.link(&t("pip.addOutfit"), On::Act(Act::Open("outfits")))?;
-            ui.link("See every mood and outfit large", On::Act(Act::Gallery))?;
+            ui.link(&t("nat.gallery"), On::Act(Act::Gallery))?;
         }
         Tab::Agents => {
             ui.h1(&t("tab.agents"), None)?;
@@ -263,7 +263,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             let models = v.chat_models.as_ref().filter(|m| m.provider == c.provider);
             ui.h1(&t("tab.chat"), None)?;
             ui.card()?;
-            let opts = pebble_ai::PROVIDERS.iter().map(|x| choice(x.name.into(), x.id == c.provider, Act::Set(json!({ "chat": { "provider": x.id, "model": "" } })))).collect();
+            let opts = pebble_ai::PROVIDERS.iter().map(|x| choice(t_or(&format!("p.{}", x.id), x.name), x.id == c.provider, Act::Set(json!({ "chat": { "provider": x.id, "model": "" } })))).collect();
             ui.select_row(&t("chat.who"), Some(&t(if c.provider == "free" { "chat.freeHint" } else { "chat.whoHint" })), "provider", opts)?;
             let hint = match models { Some(m) if m.loading => t("chat.modelsLoading"), Some(Models { error: Some(e), .. }) => tv("chat.modelsError", &[("error", e)]), _ => t("chat.modelHint") };
             let default = if prov.model.is_empty() { t("chat.cliDefault") } else { prov.model.to_string() };
@@ -299,7 +299,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             ui.card()?;
             let q = &v.settings.quick;
             let mut opts = vec![choice(t("quick.auto"), q.translate_to == "auto", set("quick.translateTo", json!("auto")))];
-            opts.extend(pebble_quick::LANG_NAMES.iter().map(|(code, name)| choice(name.to_string(), q.translate_to == *code, set("quick.translateTo", json!(code)))));
+            opts.extend(pebble_quick::LANG_NAMES.iter().map(|(code, name)| choice(t_or(&format!("lang.{code}"), name), q.translate_to == *code, set("quick.translateTo", json!(code)))));
             ui.select_row(&t("quick.translateTo"), None, "translateTo", opts)?;
             ui.switch_row(&t("quick.tools"), Some(&t("quick.toolsHint")), q.tools, toggle("quick.tools"))?;
             ui.switch_row(&t("quick.copyToAi"), Some(&t("quick.copyToAiHint")), q.copy_to_ai, toggle("quick.copyToAi"))?;
@@ -424,14 +424,13 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             ui.end()?;
 
             // Native only: Electron Pebble's things, brought over once
-            ui.h2("Import from Pebble", Some("settings, notes, to-dos, themes, outfits and history"))?;
+            ui.h2(&t("nat.import"), Some(&t("nat.importHint")))?;
             ui.card()?;
-            let (hint, label) = if v.imported { ("Imported. Pebble's own files are left as they were.", "Import again") }
-                else if v.pebble_found { ("Pebble's data was found on this PC. Run only one of the two at a time.", "Import") }
-                else { ("Pebble's data folder (%APPDATA%\\Pebble) was not found.", "Import") };
-            let w = ui.button_size(label)?;
-            let f = ui.row("Bring over what you set up in Pebble", Some(hint), None, w, 30.0)?;
-            ui.button(f.x, f.y, label, On::Act(Act::Import), !v.imported, !v.pebble_found)?;
+            let (hint, label) = if v.imported { ("nat.importDone", "nat.importAgain") } else if v.pebble_found { ("nat.importFound", "nat.importDo") } else { ("nat.importNone", "nat.importDo") };
+            let (hint, label) = (t(hint), t(label));
+            let w = ui.button_size(&label)?;
+            let f = ui.row(&t("nat.importRow"), Some(&hint), None, w, 30.0)?;
+            ui.button(f.x, f.y, &label, On::Act(Act::Import), !v.imported, !v.pebble_found)?;
             ui.end()?;
 
             // Diagnostics
@@ -509,12 +508,17 @@ fn token<'a>(tok: &'a pebble_core::theme::Tokens, k: &str) -> &'a str {
         "running" => &tok.running, "done" => &tok.done, "error" => &tok.error, _ => &tok.question }
 }
 
+/// Every language Pebble Native speaks, by its own name.
+pub fn languages(v: &View) -> Vec<(String, bool, Act)> {
+    pebble_core::i18n::languages().map(|(id, name)| choice(name.into(), v.settings.general.language == id, set("general.language", json!(id)))).collect()
+}
+
 /// A folded part (details in App.svelte): its summary line; true while it is open.
 fn fold(ui: &mut Ui, id: &str, label: &str) -> Result<bool> {
     let key = format!("fold:{id}");
     let open = ui.st.local.contains(&key);
     ui.y += 14.0;
-    let t = ui.layout(&format!("{} {label}", if open { "▾" } else { "▸" }), &ui.pal.font(1.0).semibold(), ui.w)?;
+    let t = ui.layout(&format!("{} {label}", if open { "▾" } else if ui.c.turned() { "◂" } else { "▸" }), &ui.pal.font(1.0).semibold(), ui.w)?;
     let f = Frame { x: ui.x, y: ui.y, w: t.width + 12.0, h: t.height + 8.0 };
     ui.c.text(&t, f.x + 4.0, f.y + 4.0, ui.pal.text);
     ui.hit(f, On::Local(key), label, pebble_ui::a11y::Role::Button)?;
@@ -677,6 +681,9 @@ fn whats_new(ui: &mut Ui, v: &View) -> Result<()> {
     }
     ui.y += 46.0;
     let Some((r, text)) = releases.get(chosen) else { return Ok(()) };
+    // the notes are in English: from left to right on a turned window too
+    let turned = ui.c.turned();
+    if turned { ui.c.turn(ui.x, ui.w); }
     ui.h2(&format!("Pebble Native {r}"), None)?;
     for line in text.lines() {
         let plain = line.replace("**", "").replace('`', "");
@@ -689,5 +696,6 @@ fn whats_new(ui: &mut Ui, v: &View) -> Result<()> {
         };
         ui.y += ui.text(&body, &ui.pal.font(0.95).wrapped(), ui.x + indent, ui.y, ui.w - indent - 8.0, ui.pal.text)? + 5.0;
     }
+    if turned { ui.c.turn(ui.x, ui.w); }
     Ok(())
 }

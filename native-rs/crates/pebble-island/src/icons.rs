@@ -68,7 +68,7 @@ pub fn draw(c: &mut Canvas, name: &str, x: f32, y: f32, size: f32, color: Color)
     let Some((_, d)) = PATHS.iter().find(|(n, _)| *n == name) else { return Ok(()) };
     let path = pebble_ui::svg::path(c.gfx, d)?;
     let k = size / 24.0;
-    c.with(Affine::translate(x, y).then(Affine::scale(k, k)), |c| c.stroke_round(&path, color, 2.0))
+    c.upright(x, size, |c| c.with(Affine::translate(x, y).then(Affine::scale(k, k)), |c| c.stroke_round(&path, color, 2.0)))
 }
 
 #[cfg(test)]

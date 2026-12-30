@@ -164,17 +164,21 @@ impl<'a, 'b> Ui<'a, 'b> {
         Ok(())
     }
 
+    /// A heading and what it is about, beside it or (a longer one) on its own lines below.
     pub fn h2(&mut self, s: &str, muted: Option<&str>) -> Result<()> {
         self.y += 18.0;
         let f = self.pal.font(1.0).semibold();
         let t = self.layout(s, &f, self.w)?;
         self.c.text(&t, self.x + 4.0, self.y, self.pal.text);
+        let mut below = None;
         if let Some(m) = muted {
-            let mt = self.layout(&format!("· {m}"), &self.pal.font(0.93), self.w - t.width - 12.0)?;
-            self.c.text(&mt, self.x + t.width + 10.0, self.y + 1.0, self.pal.muted);
+            let s = format!("{}· {m}", if self.c.turned() { "\u{200f}" } else { "" });
+            let mt = self.layout(&s, &self.pal.font(0.93), f32::INFINITY)?;
+            if mt.width <= self.w - t.width - 12.0 { self.c.text(&mt, self.x + t.width + 10.0, self.y + 1.0, self.pal.muted) } else { below = Some(m) }
         }
         self.rows.push((s.to_string(), self.y, t.height));
-        self.y += t.height + 8.0;
+        self.y += t.height + if below.is_some() { 2.0 } else { 8.0 };
+        if let Some(m) = below { self.note(m)?; }
         Ok(())
     }
 
@@ -415,7 +419,7 @@ impl<'a, 'b> Ui<'a, 'b> {
         }
         self.st.seen.insert(id.to_string(), value.to_string());
         field.placeholder = placeholder.to_string();
-        (field.x, field.y, field.w, field.h) = (f.x + lead, f.y, f.w - lead, f.h);
+        (field.x, field.y, field.w, field.h) = (self.c.on_screen(f.x + lead, f.w - lead), f.y, f.w - lead, f.h);
         field.focused = editing;
         field.bare = true; // it sits on Settings' own plate
         field.draw(self.c, self.pal.s2, self.pal.text, self.pal.muted, self.pal.accent, self.caret_on)?;
@@ -441,7 +445,10 @@ impl<'a, 'b> Ui<'a, 'b> {
             self.c.text(&t, f.x + (f.w - t.width) / 2.0, f.y + (f.h - t.height) / 2.0, if rec { self.pal.accent_text } else { self.pal.text });
         } else {
             let over = self.hovered(f).then_some(self.pal.s2).or(Some(self.pal.s1));
-            let mut x = f.x + f.w - all;
+            // the keys stay in their order in every language
+            let turned = self.c.turned();
+            let mut x = if turned { f.x } else { f.x + f.w - all };
+            if turned { self.c.turn(f.x, f.w); }
             for t in &caps {
                 let k = Frame { x, y: f.y + 1.0, w: width(t), h: 26.0 };
                 // the cap's foot, a hard line below it
@@ -451,6 +458,7 @@ impl<'a, 'b> Ui<'a, 'b> {
                 self.c.text(t, k.x + (k.w - t.width) / 2.0, k.y + (k.h - t.height) / 2.0, self.pal.text);
                 x += k.w + 4.0;
             }
+            if turned { self.c.turn(f.x, f.w); }
         }
         self.hit(f, On::Record(name.into()), label, Role::Button)?;
         self.last().value = Some(s);

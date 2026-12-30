@@ -17,6 +17,11 @@ pub mod word;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Provider { pub id: &'static str, pub name: &'static str, pub key: bool, pub model: &'static str }
 
+impl Provider {
+    /// Its name in the app's language (the brands have one name everywhere).
+    pub fn label(&self) -> &'static str { pebble_core::t_or(&format!("p.{}", self.id)).unwrap_or(self.name) }
+}
+
 /// The same list and order as app/shared/chat.ts (and `pebble_core::settings::PROVIDER_IDS`).
 pub const PROVIDERS: &[Provider] = &[
     // free and keyless: Pollinations (an open model; limits per address). The default, so Pip answers from the first minute
@@ -78,8 +83,8 @@ impl AiError {
 impl fmt::Display for AiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            AiError::NeedsKey(name) => write!(f, "{name} needs a key (Settings)"),
-            AiError::Network(m) => write!(f, "No connection: {m}"),
+            AiError::NeedsKey(name) => f.write_str(&pebble_core::t("x.chat.needsKey", &[("provider", name)])),
+            AiError::Network(m) => f.write_str(&pebble_core::t("x.chat.offline", &[("why", m)])),
             AiError::SignIn(m) | AiError::Provider(m) => f.write_str(m),
         }
     }

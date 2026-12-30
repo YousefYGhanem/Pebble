@@ -14,7 +14,11 @@ pub(crate) mod webhook;
 pub(crate) use crate::api::{Connector, Cx, lines, widget};
 pub(crate) use crate::{Button, FieldKind, Kind, Row, Tone, Widget};
 pub(crate) use serde_json::{Value, json};
+pub(crate) use pebble_core::t;
 pub(crate) use std::time::Duration;
+
+/// A count in words: its own line for one ("1 review"), {n} for the rest.
+pub(crate) fn count_of(one: &str, many: &str, n: usize) -> String { if n == 1 { t(one, &[]) } else { t(many, &[("n", &n.to_string())]) } }
 
 pub(crate) struct FieldDef {
     pub key: &'static str,

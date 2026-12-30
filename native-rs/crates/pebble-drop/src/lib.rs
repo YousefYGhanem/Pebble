@@ -6,6 +6,7 @@
 pub mod reach;
 mod http;
 
+use pebble_core::t;
 use http::{Req, ct_eq, encode_component, esc, safe_name};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -65,8 +66,8 @@ pub enum DropError {
 impl std::fmt::Display for DropError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            DropError::NoNetwork => f.write_str("This PC is not on a network (Wi-Fi or cable)."),
-            DropError::PortBusy => f.write_str("Another app uses the port."),
+            DropError::NoNetwork => f.write_str(&t("x.drop.noNetwork", &[])),
+            DropError::PortBusy => f.write_str(&t("x.drop.port", &[])),
             DropError::Failed(e) => write!(f, "{e}"),
         }
     }
@@ -285,7 +286,7 @@ pub fn qr_modules(url: &str) -> Option<Vec<Vec<bool>>> {
     Some((0..q.size()).map(|y| (0..q.size()).map(|x| q.get_module(x, y)).collect()).collect())
 }
 
-/// The phone's page: plain HTML, no outside scripts or fonts (copied from drop.ts, words included).
+/// The phone's page: plain HTML, no outside scripts or fonts (copied from drop.ts).
 /// A file's link names it by its path, not its place in the list: a file added to the shelf while the page is open
 /// never makes an old link download a different file.
 fn file_id(f: &ShelfFile) -> String {
@@ -298,19 +299,23 @@ fn file_id(f: &ShelfFile) -> String {
 fn page(key: &str, shelf: &[ShelfFile]) -> String {
     let files: String = shelf.iter().map(|f| format!(
         "<a class=\"f\" href=\"{key}/file/{id}\" download=\"{n}\">{n}<small>{:.1} MB</small></a>", f.size as f64 / 1048576.0, id = file_id(f), n = esc(&f.name))).collect();
-    let files = if files.is_empty() { "<p style=\"color:#8b8b98\">Nothing on the shelf yet.</p>".to_string() } else { files };
-    PAGE.replace("{{FILES}}", &files)
+    let files = if files.is_empty() { format!("<p style=\"color:#8b8b98\">{}</p>", esc(&t("phone.empty", &[]))) } else { files };
+    // each text goes in as a JS string: a quote or a "</script>" in it stays a letter
+    let js = |k: &str| serde_json::to_string(&t(k, &[("name", "{name}")])).unwrap_or_default().replace('<', "\\u003c");
+    PAGE.replace("{{LANG}}", pebble_core::i18n::language()).replace("{{DIR}}", if pebble_core::i18n::rtl() { "rtl" } else { "ltr" })
+        .replace("{{SEND}}", &esc(&t("phone.send", &[]))).replace("{{SENDING}}", &js("phone.sending")).replace("{{SENT}}", &js("phone.sent"))
+        .replace("{{FAILED}}", &js("phone.failed")).replace("{{FILES}}", &files) // the files' names last: they hold no words of ours
 }
 
-const PAGE: &str = r##"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pebble</title>
+const PAGE: &str = r##"<!doctype html><html lang="{{LANG}}" dir="{{DIR}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pebble</title>
 <style>body{margin:0;font:16px system-ui,sans-serif;background:#0d0d12;color:#f3f3f6;padding:20px}h1{font-size:20px}a.f{display:flex;justify-content:space-between;gap:12px;padding:14px;margin:8px 0;border-radius:14px;background:#1d1d26;color:inherit;text-decoration:none;word-break:break-all}small{color:#8b8b98;white-space:nowrap}label{display:block;margin-top:24px;padding:18px;border-radius:14px;background:#7c5cff;text-align:center;font-weight:600}input{display:none}#s{color:#8b8b98;margin-top:12px}</style></head>
 <body><h1>Pebble</h1>{{FILES}}
-<label>Send to PC<input id="i" type="file" multiple></label><div id="s"></div>
+<label>{{SEND}}<input id="i" type="file" multiple></label><div id="s"></div>
 <script>
 const s=document.getElementById('s')
-document.getElementById('i').onchange=async e=>{for(const f of e.target.files){s.textContent='Sending '+f.name+'…'
+document.getElementById('i').onchange=async e=>{for(const f of e.target.files){s.textContent={{SENDING}}.replace('{name}',()=>f.name)
 const r=await fetch(location.pathname.replace(/\/$/,'')+'/upload?name='+encodeURIComponent(f.name),{method:'PUT',body:f})
-s.textContent=r.ok?'Sent '+f.name:'Could not send '+f.name}}
+s.textContent=(r.ok?{{SENT}}:{{FAILED}}).replace('{name}',()=>f.name)}}
 </script></body></html>"##;
 
 #[cfg(test)]

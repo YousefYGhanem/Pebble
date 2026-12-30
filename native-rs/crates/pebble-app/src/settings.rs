@@ -163,7 +163,7 @@ impl App {
             }
             PrefsMsg::Ev(Ev::City(found, asked)) => match found {
                 Some((city, lat, lng)) => self.save(&json!({ "prayer": { "city": city, "lat": lat, "lng": lng } })),
-                None => self.prefs.error = Some(format!("\"{asked}\" was not found. Try the city's name in English.")),
+                None => self.prefs.error = Some(pebble_core::t("prayer.notFound", &[("name", &asked)])),
             },
             PrefsMsg::Ev(Ev::Diag(lines)) => {
                 self.prefs.diag = Some(lines);
@@ -225,7 +225,7 @@ impl App {
                     .and_then(|v| { let from = v.fields.iter().find(|f| f.key == key)?.pick.clone()?; v.fields.into_iter().find(|f| f.key == from) })
                     .and_then(|f| f.value.as_str().map(String::from)).unwrap_or_default();
                 if url.trim().is_empty() {
-                    self.prefs.pick = Some(Pick { id, key, loading: false, error: Some("Fill in its address first.".into()), items: vec![] });
+                    self.prefs.pick = Some(Pick { id, key, loading: false, error: Some(pebble_core::t("nat.fillFirst", &[])), items: vec![] });
                 } else {
                     self.prefs.pick = Some(Pick { id: id.clone(), key: key.clone(), loading: true, error: None, items: vec![] });
                     let _ = std::thread::Builder::new().name("find-values".into()).spawn(move || {
@@ -279,7 +279,7 @@ impl App {
             Act::Import => match pebble_core::import::import(&pebble_core::import::pebble_dir(), &dir) {
                 Ok(r) => {
                     pebble_core::info!("import", "from Pebble: {r:?}");
-                    self.prefs.error = (!r.skipped.is_empty()).then(|| format!("Imported. Left as they were (Pebble Native had its own): {}", r.skipped.join(", ")));
+                    self.prefs.error = (!r.skipped.is_empty()).then(|| pebble_core::t("nat.importKept", &[("list", &r.skipped.join(", "))]));
                     self.reload();
                 }
                 Err(e) => self.prefs.error = Some(e),
@@ -354,8 +354,8 @@ impl App {
             phone_drop: None, // shortcut: the network profile and firewall rule are read when the drop starts (Files page), not here
             agents: v.agents.iter().map(|a| pebble_diag::diag::Agent { name: a.name.clone(), available: a.available, hooks_installed: a.connected, connected: a.connected }).collect(),
             connectors: self.connectors.views().into_iter().filter(|c| c.enabled).map(|c| pebble_diag::diag::Connector {
-                name: c.name, enabled: true, running: c.status == pebble_connectors::Status::On, problem: c.error }).collect(),
-            chat_provider: self.store.settings.chat.provider.clone(),
+                name: pebble_core::t_or(&format!("c.{}.name", c.id)).map_or(c.name, String::from), enabled: true, running: c.status == pebble_connectors::Status::On, problem: c.error }).collect(),
+            chat_provider: pebble_ai::provider(&self.store.settings.chat.provider).label().into(),
             // the free AI and the CLI providers need no key
             chat_key_present: !pebble_ai::provider(&self.store.settings.chat.provider).key || v.chat_keys.iter().any(|(p, on)| *p == self.store.settings.chat.provider && *on),
             extension_heard_secs_ago: self.chat_heard(),

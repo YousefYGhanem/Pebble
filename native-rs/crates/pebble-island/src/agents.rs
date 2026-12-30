@@ -91,7 +91,8 @@ pub fn page(ui: &mut Ui, st: &mut State, x: f32, y: f32, w: f32, shown: &[Sessio
     if nearest >= 75.0 { ui.c.circle(tx + uw - 6.0, tab_y + 6.0, 3.0, tone(pal, nearest)); }
     let time = pebble_core::time::clock_time(now);
     let tt = ui.layout(&time, &pal.font(1.0), 100.0)?;
-    ui.c.text(&tt, x0 + inner - 52.0 - 12.0 - tt.width, tab_y + (24.0 - tt.height) / 2.0, pal.muted);
+    let pip = if ui.c.turned() { 0.0 } else { 64.0 }; // his corner is the right one
+    ui.c.text(&tt, x0 + inner - pip - tt.width, tab_y + (24.0 - tt.height) / 2.0, pal.muted);
     let mut cy = y + 44.0 + 6.0;
 
     if st.page.usage {
@@ -212,7 +213,7 @@ fn week_view(ui: &mut Ui, st: &State, x: f32, y: f32, w: f32) -> Result<f32> {
     const COL_H: f32 = 84.0;
     let pal = ui.pal;
     let (week, by, age) = (st.week, st.views.week_by, st.views.age(st.t, st.reduced));
-    let weekday = |at: i64| pebble_core::time::long_date(at).split(' ').next().unwrap_or("").to_string();
+    let weekday = pebble_core::time::weekday;
     let small = pal.font(0.88);
 
     // what the bars count
@@ -255,8 +256,7 @@ fn week_view(ui: &mut Ui, st: &State, x: f32, y: f32, w: f32) -> Result<f32> {
             ui.c.fill_vertical(&shape, bar.y, light, bar.y + h, color)?;
             pal.edge(ui.c, bar, 7.0)?;
         }
-        let name = pebble_core::time::day_time(*at);
-        let nt = ui.layout(name.split(' ').next().unwrap_or(""), &pal.font(0.8), bw)?;
+        let nt = ui.layout(&pebble_core::time::date(*at, "ddd"), &pal.font(0.8), bw)?;
         ui.c.text(&nt, f.x + (bw - nt.width) / 2.0, top + COL_H + 5.0, if on || today { pal.text } else { pal.muted });
         let cost = cost_of(d);
         let label = format!("{}: {}, {}{}", weekday(*at), t("i.day.done", &[("n", &d.tasks.to_string())]), count_text(d.seconds.into(), By::Time), if cost > 0.0 { format!(", {}", count_text(cost, By::Cost)) } else { String::new() });
@@ -320,12 +320,12 @@ pub(crate) fn field(ui: &mut Ui, fields: &mut HashMap<FieldId, Field>, id: Field
 pub(crate) fn text_field(ui: &mut Ui, fields: &mut HashMap<FieldId, Field>, id: FieldId, placeholder: &str, x: f32, y: f32, w: f32, h: f32, multiline: bool) -> Result<()> {
     let pal = ui.pal;
     let f = fields.entry(id.clone()).or_insert_with(|| if multiline { Field::area(pal.font(1.0), placeholder, x, y, w, h) } else { Field::new(pal.font(1.0), placeholder, x, y, w, h) });
-    (f.x, f.y, f.w, f.h) = (x, y, w, h);
+    (f.x, f.y, f.w, f.h) = (ui.c.on_screen(x, w), y, w, h);
     f.placeholder = placeholder.into();
     if !f.bare { pal.sheet(ui.c, Frame { x, y, w, h }, if multiline { 12.0 } else { (h / 2.0).min(12.0) }, None)?; }
     f.draw(ui.c, Color::rgb(0, 0, 0).alpha(0.0), pal.text, pal.muted, pal.accent_text, true)?;
     let value = Some(f.edit.text.clone());
-    ui.hits.push(crate::ui::Hit { frame: Frame { x, y, w, h }, action: Action::Field(id), label: placeholder.into(), role: Role::TextInput, toggled: None, value });
+    ui.hits.push(crate::ui::Hit { frame: Frame { x, y, w, h }, action: Action::Field(id), label: placeholder.into(), role: Role::TextInput, toggled: None, value, turned: false });
     Ok(())
 }
 
@@ -360,7 +360,8 @@ fn long_card_as(ui: &mut Ui, page: &mut Page, text: &str, markdown: bool, x: f32
 }
 
 /// The lines an agent changes, like an editor: red out, green in, with line numbers.
-fn diff_view(ui: &mut Ui, d: &Diff, x: f32, y: f32, w: f32, max_h: f32) -> Result<f32> {
+fn diff_view(ui: &mut Ui, d: &Diff, x: f32, y: f32, w: f32, max_h: f32) -> Result<f32> { ui.upright(x, w, |ui| diff_lines(ui, d, x, y, w, max_h)) }
+fn diff_lines(ui: &mut Ui, d: &Diff, x: f32, y: f32, w: f32, max_h: f32) -> Result<f32> {
     let pal = ui.pal;
     let mono = Font::new("Cascadia Mono", 11.5);
     let row = 17.0;
@@ -467,7 +468,7 @@ fn ask_view(ui: &mut Ui, st: &mut State, s: &Session, x: f32, mut y: f32, w: f32
             else {
                 let body = ui.layout(summary, &Font::new("Cascadia Mono", 12.0).lines(8), w - 24.0)?;
                 ui.card(Frame { x, y, w, h: body.height + 16.0 }, 14.0, false)?;
-                ui.c.text(&body, x + 12.0, y + 8.0, pal.text);
+                ui.upright(x, w, |ui| ui.c.text(&body, x + 12.0, y + 8.0, pal.text));
                 y += body.height + 16.0;
             }
             y += 10.0;
@@ -556,7 +557,7 @@ fn footer(ui: &mut Ui, s: &Session, x: f32, y: f32, w: f32, usage: &[(Agent, Usa
         let track = ui.c.gfx.path().and_then(|mut p| { p.arc(cx, cy, 8.0, 8.0, 0.0, std::f32::consts::TAU); p.close(); p.finish() })?;
         ui.c.stroke(&track, pal.s3, 2.6);
         let a0 = -std::f32::consts::FRAC_PI_2;
-        let arc = ui.c.gfx.path().and_then(|mut p| { p.arc(cx, cy, 8.0, 8.0, a0, a0 + std::f32::consts::TAU * (five.used.min(100.0) as f32 / 100.0).max(0.001)); p.finish() })?;
+        let arc = ui.c.gfx.path().and_then(|mut p| { p.arc(cx, cy, 8.0, 8.0, a0, a0 + if ui.c.turned() { -1.0 } else { 1.0 } * std::f32::consts::TAU * (five.used.min(100.0) as f32 / 100.0).max(0.001)); p.finish() })?;
         ui.c.stroke_round(&arc, tone(pal, five.used), 2.6)?;
         let mut text = t("i.agents.session", &[("n", &five.used.round().to_string())]);
         if let Some(week) = u.seven_day { text += &format!(" · {}", t("i.agents.week", &[("n", &week.used.round().to_string())])); }

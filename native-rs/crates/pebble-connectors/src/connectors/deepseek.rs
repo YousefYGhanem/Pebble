@@ -26,10 +26,10 @@ impl Connector for DeepSeek {
         let tone = if low { Tone::Warn } else { Tone::Ok };
         let money = format!("{sign}{total:.2}");
         cx.show("balance", Widget { value: Some(money.clone()), ..widget(Kind::Chip, "", money.clone(), "", tone) });
-        let items = if b["is_available"] == true { vec![] } else { lines(["The API is not available for this key".to_string()]) };
-        cx.show("card", Widget { items, link: Some("https://platform.deepseek.com/usage".into()), ..widget(Kind::Card, "DeepSeek", format!("{money} left"), "agents", tone) });
+        let items = if b["is_available"] == true { vec![] } else { lines([t("x.deepseek.off", &[])]) };
+        cx.show("card", Widget { items, link: Some("https://platform.deepseek.com/usage".into()), ..widget(Kind::Card, "DeepSeek", t("x.deepseek.left", &[("money", &money)]), "agents", tone) });
         if low && cx.stored("warned") != Some(&json!(true)) {
-            cx.notify("DeepSeek balance is low", &format!("{money} left."), Some("https://platform.deepseek.com/top_up".into()));
+            cx.notify(&t("x.deepseek.low", &[]), &t("x.deepseek.leftOver", &[("money", &money)]), Some("https://platform.deepseek.com/top_up".into()));
         }
         cx.set_stored("warned", json!(low));
         Ok(())

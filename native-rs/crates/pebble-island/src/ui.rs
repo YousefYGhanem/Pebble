@@ -85,7 +85,7 @@ pub enum Action {
 
 /// A control drawn this frame: where it is (app px, window coordinates) and what it does.
 #[derive(Clone, Debug)]
-pub struct Hit { pub frame: Frame, pub action: Action, pub label: String, pub role: Role, pub toggled: Option<bool>, pub value: Option<String> }
+pub struct Hit { pub frame: Frame, pub action: Action, pub label: String, pub role: Role, pub toggled: Option<bool>, pub value: Option<String>, /** drawn as in a mirror (a slider fills from the right) */ pub turned: bool }
 
 impl Hit {
     pub fn contains(&self, x: f32, y: f32) -> bool {
@@ -118,7 +118,29 @@ pub struct Ui<'a, 'b> {
     pub glide: &'a Glide,
 }
 
+impl Hit {
+    /// The same control on the other side of the middle of (x, w).
+    fn turn(&mut self, x: f32, w: f32) { self.frame.x = 2.0 * x + w - self.frame.x - self.frame.w; self.turned = !self.turned; }
+}
+
 impl Ui<'_, '_> {
+    /// `f` draws the box (x, w) as in a mirror: a page in a language written from right to left (`Canvas::turn`). The
+    /// mouse and the controls go with it.
+    pub fn turn<R>(&mut self, x: f32, w: f32, f: impl FnOnce(&mut Self) -> R) -> R {
+        let (mouse, pressed, first) = (self.mouse, self.pressed, self.hits.len());
+        self.mouse = mouse.map(|(mx, my)| (2.0 * x + w - mx, my));
+        self.pressed = pressed.map(|p| Frame { x: 2.0 * x + w - p.x - p.w, ..p });
+        self.c.turn(x, w);
+        let r = f(self);
+        self.c.turn(x, w);
+        for h in self.hits.iter_mut().skip(first) { h.turn(x, w); }
+        (self.mouse, self.pressed) = (mouse, pressed);
+        r
+    }
+
+    /// `f` draws the box (x, w) from left to right on a turned page too: a player, a dial.
+    pub fn upright<R>(&mut self, x: f32, w: f32, f: impl FnOnce(&mut Self) -> R) -> R { if self.c.turned() { self.turn(x, w, f) } else { f(self) } }
+
     pub fn layout(&self, s: &str, font: &Font, max_w: f32) -> Result<Text> { self.c.gfx.text(s, font, max_w) }
 
     /// Text with its top-left at (x, y), at most max_w wide; returns its height.
@@ -166,7 +188,7 @@ impl Ui<'_, '_> {
             let p = self.c.gfx.rrect(frame.x - 2.0, frame.y - 2.0, frame.w + 4.0, frame.h + 4.0, (frame.h / 2.0 + 2.0).min(12.0), (frame.h / 2.0 + 2.0).min(12.0))?;
             self.c.stroke(&p, self.pal.accent, 2.0);
         }
-        self.hits.push(Hit { frame, action, label: label.into(), role, toggled: None, value: None });
+        self.hits.push(Hit { frame, action, label: label.into(), role, toggled: None, value: None, turned: false });
         Ok(())
     }
 
@@ -321,15 +343,14 @@ pub fn status_mark(c: &mut Canvas, status: Status, x: f32, y: f32, size: f32, pa
     let k = size / 10.0;
     let (cx, cy) = (x + 5.0 * k, y + 5.0 * k);
     let color = pal.status(status);
-    match status {
-        Status::Ready => { let p = c.gfx.path().and_then(|mut p| { p.arc(cx, cy, 3.6 * k, 3.6 * k, 0.0, std::f32::consts::TAU); p.close(); p.finish() })?; c.stroke(&p, color, 1.6 * k); }
-        Status::Running => c.circle(cx, cy, 4.5 * k, color),
+    c.upright(x, size, |c| match status {
+        Status::Ready => { let p = c.gfx.path().and_then(|mut p| { p.arc(cx, cy, 3.6 * k, 3.6 * k, 0.0, std::f32::consts::TAU); p.close(); p.finish() })?; c.stroke(&p, color, 1.6 * k); Ok(()) }
+        Status::Running => { c.circle(cx, cy, 4.5 * k, color); Ok(()) }
         _ => {
             c.circle(cx, cy, 5.0 * k, color);
             let d = match status { Status::Done => "M2.8 5.2 L4.4 6.8 L7.3 3.6", Status::Error => "M5 2.4 V5.6 M5 7.4 V7.5", _ => "M3.6 3.9 Q3.7 2.5 5 2.5 Q6.4 2.5 6.4 3.7 Q6.4 4.6 5 5.1 V5.8 M5 7.5 V7.6" };
             let p = pebble_ui::svg::path(c.gfx, d)?;
-            c.with(pebble_ui::gfx::Affine::translate(x, y).then(pebble_ui::gfx::Affine::scale(k, k)), |c| c.stroke_round(&p, pal.bg, 1.5))?;
+            c.with(pebble_ui::gfx::Affine::translate(x, y).then(pebble_ui::gfx::Affine::scale(k, k)), |c| c.stroke_round(&p, pal.bg, 1.5))
         }
-    }
-    Ok(())
+    })
 }

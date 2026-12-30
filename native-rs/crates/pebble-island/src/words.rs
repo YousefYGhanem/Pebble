@@ -10,11 +10,11 @@ pub fn clock(ms: i64) -> String {
     if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
 }
 
-/// The Agents page's turn timer: "4:05", or "1h 2m" past an hour.
+/// The Agents page's turn timer: "4:05", or "1:02:00" past an hour in the languages that don't write "1h 2m".
 pub fn turn_clock(ms: i64) -> String {
     let t = (ms.max(0) as f64 / 1000.0).round() as i64;
     let (m, s) = (t / 60, t % 60);
-    if m >= 60 { format!("{}h {}m", m / 60, m % 60) } else { format!("{m}:{s:02}") }
+    if m < 60 { format!("{m}:{s:02}") } else if pebble_core::i18n::language() == "en" { format!("{}h {}m", m / 60, m % 60) } else { clock(ms) }
 }
 
 /// "just now", "4 min ago", "2 h ago", or the day.
@@ -43,6 +43,12 @@ pub fn detail_text(d: &str) -> String {
         "Stopped with an error" => return t("i.detail.error", &[]),
         "Working" => return t("i.detail.working", &[]),
         "Answering…" => return t("i.detail.answering", &[]),
+        "Not signed in: run /login in Claude Code" => return t("x.agent.signIn", &[]),
+        "A billing problem with your Claude account" => return t("x.agent.billing", &[]),
+        "Usage limit reached" => return t("x.agent.limit", &[]),
+        "Claude refused the request" => return t("x.agent.refused", &[]),
+        "Claude's servers had a problem" => return t("x.agent.server", &[]),
+        "The answer was too long" => return t("x.agent.long", &[]),
         _ => {}
     }
     if let Some(rest) = d.strip_prefix("Done: ") { return t("i.detail.doneWith", &[("text", rest)]) }

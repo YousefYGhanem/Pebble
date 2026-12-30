@@ -116,7 +116,7 @@ fn word(ui: &mut Ui, wd: &Word, name: &str, x: f32, y: f32, w: f32) -> Result<f3
         ui.text(&f.why, &pal.font(0.78), x + 24.0, cy + 21.0, w - 24.0, pal.muted)?;
         cy += 42.0;
     }
-    if wd.fixes.len() > 6 { ui.text(&format!("+{} more, not ticked (apply these, then check again)", wd.fixes.len() - 6), &pal.font(0.8), x + 24.0, cy, w - 24.0, pal.muted)?; cy += 20.0; }
+    if wd.fixes.len() > 6 { ui.text(&t("i.word.more", &[("n", &(wd.fixes.len() - 6).to_string())]), &pal.font(0.8), x + 24.0, cy, w - 24.0, pal.muted)?; cy += 20.0; }
     let bw = ui.button(&t("i.common.close", &[]), None, x, cy + 4.0, 0.0, Style::Ghost, Action::Do(Do::WordClose))?;
     if !wd.fixes.is_empty() && !wd.busy && wd.fixes.iter().any(|f| f.on) {
         ui.button(&t("i.word.apply", &[]), Some("check"), x + bw + 8.0, cy, 0.0, Style::Likely, Action::Do(Do::WordApply))?;
@@ -125,7 +125,7 @@ fn word(ui: &mut Ui, wd: &Word, name: &str, x: f32, y: f32, w: f32) -> Result<f3
 }
 
 /// The starters on an empty page: what Pip can do, a click away.
-const EXAMPLES: [&str; 6] = ["15% of 80", "how much is 100 dollars in euros", "what time is it in Tokyo", "translate good morning to French", "set a timer for 10 minutes", "#53e4ff"];
+const EXAMPLES: [&str; 5] = ["i.chat.ex.calc", "i.chat.ex.money", "i.chat.ex.time", "i.chat.ex.translate", "i.chat.ex.timer"];
 
 /// A suggestion for the window Pip sees, by its program (page, code, error, text, sheet, any).
 pub fn suggestion(process: &str) -> &'static str {
@@ -242,12 +242,12 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
     }
     cy += log.h + 6.0;
     if thinking {
-        cx.views.globe.set(Some((x + 17.0, cy + 8.0)));
+        cx.views.globe.set(Some((ui.c.on_screen(x + 17.0, 0.0), cy + 8.0)));
         ui.text(&t("i.chat.thinking", &[("name", name)]), &pal.font(1.0), x + 37.0, cy - 1.0, w - 40.0, pal.muted)?;
         cy += THINKS_H;
         cx.stage = Some(cy + THINK_H.1 / 2.0);
         let frame = Frame { x, y: cy, w, h: THINK_H.1 };
-        ui.hits.push(crate::ui::Hit { frame, action: Action::Do(Do::ChatStop), label: t("i.chat.thinking", &[("name", name)]), role: Role::Status, toggled: None, value: None });
+        ui.hits.push(crate::ui::Hit { frame, action: Action::Do(Do::ChatStop), label: t("i.chat.thinking", &[("name", name)]), role: Role::Status, toggled: None, value: None, turned: false });
         cy += THINK_H.1;
     }
     if let Some(e) = &chat.error {
@@ -304,7 +304,7 @@ pub fn page(ui: &mut Ui, cx: &mut Ctx, chat: &Chat, x: f32, y: f32, w: f32) -> R
 
 fn starters(ui: &mut Ui, cx: &mut Ctx, x: f32, y: f32, w: f32) -> Result<()> {
     let pal = ui.pal;
-    let mut items: Vec<(Option<&str>, String, Do)> = EXAMPLES.iter().map(|e| (None, e.to_string(), Do::ChatSetBox(e.to_string()))).collect();
+    let mut items: Vec<(Option<&str>, String, Do)> = EXAMPLES.iter().map(|e| t(e, &[])).chain(["#53e4ff".to_string()]).map(|e| (None, e.clone(), Do::ChatSetBox(e))).collect();
     items.push((Some("eye"), t("i.chat.startLook", &[]), Do::ChatWindows));
     items.push((Some("chat"), t("i.chat.startExplain", &[]), Do::ChatSetBox(t("i.chat.startExplainText", &[]))));
     items.push((Some("mic"), t("i.chat.speak", &[]), Do::ChatDictate));

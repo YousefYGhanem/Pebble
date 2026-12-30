@@ -72,7 +72,7 @@ impl Connector for Rss {
             }
         }
         if let Some(seen) = cx.stored("seen").and_then(Value::as_array).cloned() && cx.flag("notifyNew", true) {
-            for i in all.iter().filter(|i| !seen.contains(&json!(i.id))).take(3) { cx.notify("New in your feeds", &i.title, Some(i.link.clone())) }
+            for i in all.iter().filter(|i| !seen.contains(&json!(i.id))).take(3) { cx.notify(&t("x.rss.new", &[]), &i.title, Some(i.link.clone())) }
         }
         // added to, not replaced: a feed that failed this time keeps its items as seen (no "new" flood when it's back)
         let mut seen: Vec<String> = all.iter().map(|i| i.id.clone()).collect();
@@ -83,7 +83,7 @@ impl Connector for Rss {
         cx.set_stored("seen", json!(seen));
         if let Some(top) = all.first() {
             let items = all.iter().skip(1).take(3).map(|i| crate::Item { text: i.title.clone(), link: Some(i.link.clone()) }).collect();
-            cx.show("card", Widget { items, link: Some(top.link.clone()), ..widget(Kind::Card, "News", top.title.clone(), "notes", Tone::Plain) });
+            cx.show("card", Widget { items, link: Some(top.link.clone()), ..widget(Kind::Card, &t("x.rss.title", &[]), top.title.clone(), "notes", Tone::Plain) });
         }
         Ok(())
     }

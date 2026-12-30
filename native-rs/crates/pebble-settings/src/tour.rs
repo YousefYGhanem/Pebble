@@ -59,7 +59,7 @@ pub fn welcome(ui: &mut Ui, v: &View, step: usize, tried: &[String], secs: f32, 
             let tx = ui.layout(&t("welcome.language"), &ui.pal.font(1.0), w)?;
             ui.c.text(&tx, cx - tx.width / 2.0, ui.y, ui.pal.text);
             ui.y += tx.height + 8.0;
-            ui.select(Frame { x: cx - 120.0, y: ui.y, w: 240.0, h: 32.0 }, "language", &t("welcome.language"), "English", vec![("English".into(), true, set("general.language", json!("en")))])?;
+            ui.select(Frame { x: cx - 120.0, y: ui.y, w: 240.0, h: 32.0 }, "language", &t("welcome.language"), pebble_core::i18n::languages().find(|l| l.0 == s.general.language).map_or("English", |l| l.1), crate::tabs::languages(v))?;
         }
         1 => {
             head(ui, &t("welcome.agents"))?;
@@ -87,7 +87,11 @@ pub fn welcome(ui: &mut Ui, v: &View, step: usize, tried: &[String], secs: f32, 
         }
         DEMO => {
             head(ui, &t("welcome.how"))?;
-            demo(ui, v, Frame { x: cx - 180.0, y: ui.y, w: 360.0, h: 150.0 }, if paused { 2.0 } else { secs % LOOP }, still || paused)?;
+            let screen = Frame { x: cx - 180.0, y: ui.y, w: 360.0, h: 150.0 };
+            let turned = ui.c.turned(); // a small screen looks the same in every language
+            if turned { ui.c.turn(screen.x, screen.w); }
+            demo(ui, v, screen, if paused { 2.0 } else { secs % LOOP }, still || paused)?;
+            if turned { ui.c.turn(screen.x, screen.w); }
             ui.y += 160.0;
             let f = ui.pal.font(0.86);
             let tx = ui.layout(&t("demo.try"), &f, w - 80.0)?;
@@ -222,14 +226,14 @@ fn demo(ui: &mut Ui, v: &View, f: Frame, t: f32, still: bool) -> Result<()> {
 }
 
 /// The gallery: every mood, then every outfit, large.
-pub fn gallery(ui: &mut Ui, v: &View, t: f32, still: bool, w: f32) -> Result<()> {
+pub fn gallery(ui: &mut Ui, v: &View, secs: f32, still: bool, w: f32) -> Result<()> {
     const MOODS: [(Mood, &str); 11] = [(Mood::Idle, "idle"), (Mood::Curious, "curious"), (Mood::Focused, "focused"), (Mood::Alert, "alert"), (Mood::Happy, "happy"),
         (Mood::Love, "love"), (Mood::Sleepy, "sleepy"), (Mood::Dizzy, "dizzy"), (Mood::Grumpy, "grumpy"), (Mood::Dancing, "dancing"), (Mood::Sad, "sad")];
     let name = v.settings.pip.name.as_str();
-    ui.h1(name, Some("every mood and outfit"))?;
-    grid(ui, v, "Moods", MOODS.iter().map(|(m, k)| (k[..1].to_uppercase() + &k[1..], *m, None)).collect(), t, still, w)?;
+    ui.h1(name, Some(&t("nat.galleryHint")))?;
+    grid(ui, v, &t("nat.moods"), MOODS.iter().map(|(m, k)| (t(&format!("nat.mood.{k}")), *m, None)).collect(), secs, still, w)?;
     let outfits = pip::OUTFITS.iter().map(|(id, _)| (crate::t_or(&format!("o.{id}"), id), Mood::Happy, Some(*id))).collect();
-    grid(ui, v, "Outfits", outfits, t, still, w)
+    grid(ui, v, &t("nat.outfits"), outfits, secs, still, w)
 }
 
 fn grid(ui: &mut Ui, v: &View, title: &str, items: Vec<(String, Mood, Option<&str>)>, t: f32, still: bool, w: f32) -> Result<()> {

@@ -47,17 +47,17 @@ impl Connector for Localhost {
             let text = format!("● {}", up.iter().map(|p| format!(":{p}")).collect::<Vec<_>>().join(" "));
             cx.show("chip", Widget { link: open.clone(), ..widget(Kind::Chip, "", text, "", Tone::Ok) });
         }
-        let text = if up.is_empty() { "None running".into() } else { format!("{} running", up.len()) };
+        let text = if up.is_empty() { t("x.localhost.none", &[]) } else { t("x.localhost.running", &[("n", &up.len().to_string())]) };
         let rows = up.iter().map(|p| Row {
             id: p.to_string(), text: format!("localhost:{p}"), tone: Tone::Ok, link: Some(format!("http://localhost:{p}/")),
             buttons: vec![Button { id: "stop".into(), label: "Stop".into(), sure: true }], ..Default::default()
         }).collect();
         let down: Vec<String> = watch.iter().filter(|p| !up.contains(p)).map(u16::to_string).collect();
-        let items = lines((!down.is_empty()).then(|| format!("Not running: {}", down.join(", "))));
-        cx.show("card", Widget { rows, items, link: open, ..widget(Kind::Card, "Local servers", text, "web", if up.is_empty() { Tone::Info } else { Tone::Ok }) });
+        let items = lines((!down.is_empty()).then(|| t("x.localhost.not", &[("ports", &down.join(", "))])));
+        cx.show("card", Widget { rows, items, link: open, ..widget(Kind::Card, &t("x.localhost.title", &[]), text, "web", if up.is_empty() { Tone::Info } else { Tone::Ok }) });
         // one that was up and stopped answering
         if let Some(was) = &self.was && cx.flag("stopped", true) {
-            for p in was.iter().filter(|p| !up.contains(p) && !self.stopped.contains(p)) { cx.notify("A local server stopped", &format!("localhost:{p} is not answering any more"), None) }
+            for p in was.iter().filter(|p| !up.contains(p) && !self.stopped.contains(p)) { cx.notify(&t("x.localhost.stopped", &[]), &t("x.localhost.gone", &[("n", &p.to_string())]), None) }
         }
         self.stopped.retain(|p| !up.contains(p));
         self.was = Some(up);

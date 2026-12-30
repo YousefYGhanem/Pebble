@@ -42,13 +42,13 @@ impl Weather {
     fn place(&mut self, cx: &Cx) -> Result<Place, String> {
         let city = cx.str("city");
         if city.is_empty() {
-            let (lat, lon) = cx.context.lat_lon.ok_or("Fill in \"city\" in connectors.json")?;
-            return Ok(Place { name: cx.context.city.clone().unwrap_or_else(|| "Here".into()), lat, lon });
+            let (lat, lon) = cx.context.lat_lon.ok_or_else(|| t("x.host.needs", &[("what", "\"city\"")]))?;
+            return Ok(Place { name: cx.context.city.clone().unwrap_or_else(|| t("nat.here", &[])), lat, lon });
         }
         if let Some((c, p)) = &self.place && *c == city { return Ok(p.clone()) }
         let lang = cx.context.locale.as_deref().and_then(|l| l.split(['-', '_']).next()).map(|l| format!("&language={}", enc(l))).unwrap_or_default();
         let geo = cx.json(&format!("https://geocoding-api.open-meteo.com/v1/search?count=1&name={}{lang}", enc(&city)), &[])?;
-        let p = read_place(&geo).ok_or_else(|| format!("Open-Meteo does not know the city \"{city}\""))?;
+        let p = read_place(&geo).ok_or_else(|| t("x.weather.unknown", &[("city", &city)]))?;
         self.place = Some((city, p.clone()));
         Ok(p)
     }
@@ -68,13 +68,13 @@ impl Connector for Weather {
         let place = self.place(cx)?;
         let unit = if cx.str("unit") == "fahrenheit" { "fahrenheit" } else { "celsius" };
         let w = cx.json(&format!("https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}&current=temperature_2m,weather_code&minutely_15=precipitation&forecast_minutely_15=4&temperature_unit={unit}&timezone=auto", place.lat, place.lon), &[])?;
-        let (t, code, rain) = read_forecast(&w).ok_or("Open-Meteo sent no temperature")?;
+        let (deg, code, rain) = read_forecast(&w).ok_or("Open-Meteo sent no temperature")?;
         let ic = icon(code);
-        cx.show("now", Widget { value: Some(format!("{t}°")), ..widget(Kind::Chip, "", format!("{ic} {t}°"), ic, Tone::Plain) });
-        let line = if rain { "Rain in the next hour" } else { "Dry for the next hour" };
-        cx.show("card", Widget { items: lines([line.to_string()]), link: Some(forecast_link(&place, unit)), ..widget(Kind::Card, &place.name, format!("{t}°"), ic, Tone::Plain) });
+        cx.show("now", Widget { value: Some(format!("{deg}°")), ..widget(Kind::Chip, "", format!("{ic} {deg}°"), ic, Tone::Plain) });
+        let line = t(if rain { "x.weather.rain" } else { "x.weather.dry" }, &[]);
+        cx.show("card", Widget { items: lines([line]), link: Some(forecast_link(&place, unit)), ..widget(Kind::Card, &place.name, format!("{deg}°"), ic, Tone::Plain) });
         if cx.flag("rainAlert", true) && rain && cx.stored("warned") != Some(&json!(true)) {
-            cx.notify("Rain is coming", &format!("Rain in {} within the hour.", place.name), None);
+            cx.notify(&t("x.weather.coming", &[]), &t("x.weather.soon", &[("city", &place.name)]), None);
         }
         cx.set_stored("warned", json!(rain));
         Ok(())

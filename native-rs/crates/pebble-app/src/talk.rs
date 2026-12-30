@@ -115,7 +115,7 @@ impl App {
         let st = self.talk.ai.state(&s.chat);
         let chat = Chat {
             name: s.pip.name.clone(),
-            provider: pebble_ai::provider(&s.chat.provider).name.to_string(),
+            provider: pebble_ai::provider(&s.chat.provider).label().to_string(),
             ready: st.ready,
             messages: st.messages.iter().map(|m| Message { id: m.at as u64, user: m.role == Role::User, text: m.text.clone(), look: m.look.as_ref().map(|l| l.title.clone()), acts: m.actions.iter().map(did).collect() }).collect(),
             busy: st.busy,
@@ -347,8 +347,7 @@ impl App {
                     WordEv::Applied { applied, picked } => {
                         info!("word", "{applied} of {picked} fixes put in");
                         let missed = picked - applied.min(picked);
-                        // the same English as Electron's (index.ts word.apply)
-                        w.done = Some(if missed > 0 { format!("{applied} put in as tracked changes, {missed} not found (the text changed)") } else { format!("{applied} put in as tracked changes") });
+                        w.done = Some(t(if missed > 0 { "x.word.doneMissed" } else { "x.word.done" }, &[("n", &applied.to_string()), ("missed", &missed.to_string())]));
                         w.busy = false;
                         w.fixes.clear();
                     }
@@ -381,7 +380,7 @@ fn translate_key(text: &str, to: &str) -> String { format!("{to}|{text}") }
 impl App {
     fn quick(&self, q: &str) -> Option<Answer> {
         let s = &self.store.settings;
-        let mut c = pebble_quick::Ctx::new(&s.general.language, pebble_core::time::now_ms());
+        let mut c = pebble_quick::Ctx::new(pebble_core::i18n::language(), pebble_core::time::now_ms());
         c.rates = self.talk.rates.as_ref().map(|(_, r)| r.clone());
         c.clip = self.talk.clip.clone();
         c.translate_to = Some(s.quick.translate_to.clone());
@@ -424,7 +423,8 @@ impl App {
             // once you stop typing for a moment; only the newest is asked
             std::thread::sleep(Duration::from_millis(500));
             if *latest.lock().unwrap_or_else(|e| e.into_inner()) != key { return }
-            let system = format!("Translate the user's text into {lang}. Reply with the translation only: no quotes, notes or explanations.");
+            let back = if key.starts_with("en|") { "" } else { " (into English when it is that language already)" };
+            let system = format!("Translate the user's text into {lang}{back}. Reply with the translation only: no quotes, notes or explanations.");
             let r = ai.complete(&s, &system, &text, &stop).map(|t| t.trim().to_string()).map_err(|e| e.to_string());
             post(Msg::Talk(Ev::Translated(key, r)));
         });
@@ -434,7 +434,7 @@ impl App {
     pub fn instant(&self) -> Option<Instant> {
         let q = &self.talk.typed;
         if q.trim().is_empty() { return None }
-        let (name, provider) = (&self.store.settings.pip.name, pebble_ai::provider(&self.store.settings.chat.provider).name);
+        let (name, provider) = (&self.store.settings.pip.name, pebble_ai::provider(&self.store.settings.chat.provider).label());
         let copied = self.talk.copied.is_some_and(|c| c > Clock::now());
         let answer = |text: String, sub: String, swatch| Some(Instant::Answer { text, sub, swatch, copied });
         let clip_n = self.talk.clip.as_deref().map_or(0, |c| c.chars().count()).to_string();

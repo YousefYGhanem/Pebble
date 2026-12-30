@@ -1,5 +1,6 @@
 // Which screen the island lives on, and where along its top (app/main/island.ts): the chosen screen while it is
 // connected, else Windows' main one; left, middle or right, the window touching that edge so the open island still fits.
+use pebble_core::t;
 use pebble_core::settings::{Display, Settings};
 use windows::Win32::Foundation::{LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW};
@@ -17,7 +18,9 @@ pub struct Screen {
 impl Screen {
     pub fn label(&self) -> String {
         let (w, h) = (self.work.right - self.work.left, self.work.bottom - self.work.top);
-        format!("Screen {}{} ({w}×{h})", self.id, if self.primary { ", main" } else { "" })
+        let size = format!("{w}×{h}");
+        let name = t("island.screenN", &[("n", &self.id.to_string()), ("size", &size)]);
+        if self.primary { format!("{name} · {}", t("island.mainScreen", &[])) } else { name }
     }
 }
 

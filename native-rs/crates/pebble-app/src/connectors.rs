@@ -47,7 +47,7 @@ impl App {
         self.connectors.set_context(Context {
             city: (!p.city.trim().is_empty()).then(|| p.city.clone()),
             lat_lon: p.lat.zip(p.lng),
-            locale: Some(self.store.settings.general.language.clone()),
+            locale: Some(pebble_core::i18n::language().into()),
         });
     }
 

@@ -26,7 +26,7 @@ pub(crate) fn parse(lines: &[String]) -> Vec<Day> {
         let (mo, d, h, mi) = (n(3), n(4), n(5), n(6));
         if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 { return None }
         let name = c[1].trim();
-        Some(Day { name: if name.is_empty() { "Countdown".into() } else { name.into() }, at: local_to_utc(i64::from(n(2)), mo, d, h, mi, 0) })
+        Some(Day { name: if name.is_empty() { "–".into() } else { name.into() }, at: local_to_utc(i64::from(n(2)), mo, d, h, mi, 0) })
     }).collect();
     out.sort_by_key(|d| d.at);
     out
@@ -36,8 +36,8 @@ pub(crate) fn parse(lines: &[String]) -> Vec<Day> {
 pub(crate) fn left(at: i64, now: i64) -> String {
     let ((day_at, ms_at), (day_now, _)) = (local_day(at), local_day(now));
     let days = day_at - day_now;
-    if days == 0 && at > now && ms_at >= 60_000 { return format!("in {} h", crate::api::js_round((at - now) as f64 / 3_600_000.0).max(1)) }
-    match days { 0 => "today".into(), 1 => "tomorrow".into(), n => format!("in {n} days") }
+    if days == 0 && at > now && ms_at >= 60_000 { return t("x.countdowns.hours", &[("n", &crate::api::js_round((at - now) as f64 / 3_600_000.0).max(1).to_string())]) }
+    match days { 0 => t("x.countdowns.today", &[]), 1 => t("x.countdowns.tomorrow", &[]), n => t("x.countdowns.days", &[("n", &n.to_string())]) }
 }
 
 pub(crate) struct Countdowns;
@@ -53,18 +53,18 @@ impl Connector for Countdowns {
         let next: Vec<&Day> = dates.iter().filter(|d| local_day(d.at).0 >= local_day(now).0).collect();
         let Some(first) = next.first() else {
             cx.remove("chip");
-            cx.show("card", Widget { items: lines(["Add dates in Settings → Connectors".to_string()]), ..widget(Kind::Card, "Countdowns", "Nothing ahead", "focus", Tone::Plain) });
+            cx.show("card", Widget { items: lines([t("x.countdowns.add", &[])]), ..widget(Kind::Card, &t("x.countdowns.title", &[]), t("x.countdowns.none", &[]), "focus", Tone::Plain) });
             return Ok(());
         };
         let when = left(first.at, now);
-        cx.show("chip", widget(Kind::Chip, "", format!("{} · {when}", first.name), "", if when == "today" { Tone::Ok } else { Tone::Info }));
+        cx.show("chip", widget(Kind::Chip, "", format!("{} · {when}", first.name), "", if when == t("x.countdowns.today", &[]) { Tone::Ok } else { Tone::Info }));
         let items = lines(next.iter().skip(1).take(4).map(|d| format!("{}: {}", d.name, left(d.at, now))));
-        cx.show("card", Widget { items, ..widget(Kind::Card, "Countdowns", format!("{}: {when}", first.name), "focus", Tone::Plain) });
+        cx.show("card", Widget { items, ..widget(Kind::Card, &t("x.countdowns.title", &[]), format!("{}: {when}", first.name), "focus", Tone::Plain) });
         // the day (or the moment) arrives: once
         let mut told: Vec<Value> = cx.stored("told").and_then(Value::as_array).cloned().unwrap_or_default();
         for d in &dates {
             let key = json!(format!("{}{}", d.name, d.at));
-            if d.at <= now && now - d.at < 86_400_000 && !told.contains(&key) { cx.notify(&d.name, "It is today!", None); told.push(key); }
+            if d.at <= now && now - d.at < 86_400_000 && !told.contains(&key) { cx.notify(&d.name, &t("x.countdowns.is", &[]), None); told.push(key); }
         }
         let skip = told.len().saturating_sub(50);
         cx.set_stored("told", Value::Array(told.split_off(skip)));

@@ -424,7 +424,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Instant: `ask ...` and polite openings ("hey pip, please", "can you") | M3 | wip | |
 | Instant answer row shows the result; Enter copies it | M3 | wip | the row shows live; Enter copying not yet checked live |
 | Anything else goes to Pip as a message | M3 | wip | |
-| Instant: Arabic phrases (for example the Arabic words for timer, explain, summarize, ask, colour) | Later | todo | with Arabic |
+| Instant: phrases in Arabic, Spanish, French, German, Portuguese, Turkish, Russian and Chinese | Later | done | tested with every language's own examples |
 | Fix in Word | M6 | wip | built; not checked live yet (see "Fix in Word") |
 | Pip comes to the middle while he thinks (instead of dots); his words land one by one | After 0.5.5 | wip | pictures checked in several themes; not checked in the live window yet |
 
@@ -538,7 +538,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Settings search (Ctrl+F) with "Nothing found" and results list | M5 | done | shots checked; live check pending |
 | "Not saved: {error}" message when a change fails | M5 | done | shots checked; live check pending |
 | Open Settings on a tab from the island (Fix in Settings, Open Settings) | M5 | done | shots checked; live check pending |
-| General: language (English only for now) | M5 | done | "more languages come with updates"; shots checked; live check pending |
+| General: language (nine) | M5 | done | shots checked in every language; live check pending |
 | General: Start with Windows | M5 | done | pebble-win `startup`; shots checked; live check pending |
 | General: shortcut pickers for open or close, tuck, buddy, voice, quick (Pip's page), game strip, allow, deny, mic mute | M5 | done | "Press keys..." capture; Esc cancels, Backspace clears; shots checked; live check pending |
 | General: "Taken by another app: pick other keys" | M5 | done | shots checked; live check pending |
@@ -751,10 +751,10 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
-| Arabic language (`ar.json`) | Later | todo | |
-| Right-to-left layouts (Settings, tour, open island pages mirrored) | Later | todo | DirectWrite bidi |
-| Other languages | Later | todo | |
-| Arabic instant-answer phrases | Later | todo | |
+| Arabic language (`ar.json`) | Later | done | shots checked; live check pending |
+| Right-to-left layouts (Settings, tour, open island pages mirrored) | Later | done | `Canvas::turn`; shots checked; live check pending |
+| Other languages (es, fr, de, pt-BR, tr, ru, zh-CN) | Later | done | shots checked |
+| Arabic instant-answer phrases | Later | done | |
 | Language picker with more than English | Later | todo | |
 | Microsoft Store listing (MSIX) | Later | todo | |
 | winget manifests | Later | todo | |

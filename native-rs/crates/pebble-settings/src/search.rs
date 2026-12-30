@@ -23,13 +23,13 @@ fn home(prefix: &str) -> Option<Tab> {
 /// words that are states, not settings (shown only sometimes: nothing to go to), or Pebble-only (M6)
 const NOT_FOUND: &[&str] = &["colors.custom", "colors.revert", "connectors.on", "connectors.off", "connectors.attention", "connectors.starting",
     "general.taken", "general.reset", "size.reset", "advanced.restartNow", "advanced.historyCleared", "advanced.removeAllConfirm", "advanced.remove", "advanced.scene", "advanced.sceneHint",
-    "advanced.sceneOff", "connectors.add", "general.pressKeys"];
+    "advanced.sceneOff", "connectors.add", "general.pressKeys", "guard.first", "guard.in", "guard.out", "guard.back", "guard.anyway", "guard.still"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found { pub tab: Tab, pub label: String, pub hint: Option<String> }
 
 pub fn search(q: &str, v: &View) -> Vec<Found> {
-    let q = q.trim().to_lowercase();
+    let q = fold(q.trim());
     if q.chars().count() < 2 { return vec![] }
     let pip = v.settings.pip.name.as_str();
     let vars = [("pip", pip), ("name", pip), ("count", ""), ("n", ""), ("min", ""), ("max", ""), ("version", ""), ("port", ""), ("error", ""), ("percent", ""), ("keys", ""), ("item", "")];
@@ -43,7 +43,7 @@ pub fn search(q: &str, v: &View) -> Vec<Found> {
         let Some(tab) = key.split('.').next().and_then(home) else { continue };
         if NOT_FOUND.contains(&key) { continue }
         let text = tv(key, &vars);
-        if !text.to_lowercase().contains(&q) { continue }
+        if !fold(&text).contains(&q) { continue }
         // a hint finds its setting: the result names the setting, with the hint under it
         match key.strip_suffix("Hint").filter(|b| pebble_core::i18n::t_or(b).is_some()) {
             Some(base) => add(tab, tv(base, &vars), Some(text)),
@@ -53,10 +53,17 @@ pub fn search(q: &str, v: &View) -> Vec<Found> {
     for c in &v.connectors {
         let name = t_or(&format!("c.{}.name", c.id), &c.name);
         let desc = t_or(&format!("c.{}.desc", c.id), &c.description);
-        if format!("{name} {desc}").to_lowercase().contains(&q) { add(Tab::Connectors, name, Some(desc)); }
+        if fold(&format!("{name} {desc}")).contains(&q) { add(Tab::Connectors, name, Some(desc)); }
     }
     out
 }
+
+/// Lowered for searching: Turkish İ, I and ı are all found by an i.
+fn fold(s: &str) -> String { s.to_lowercase().replace('\u{307}', "").replace('ı', "i") }
+
+#[cfg(test)]
+#[test]
+fn turkish_letters_are_found_by_an_i() { assert_eq!((fold("İzin"), fold("IŞIK"), fold("ışık")), ("izin".into(), "işik".into(), "işik".into())) }
 
 #[cfg(test)]
 mod tests {

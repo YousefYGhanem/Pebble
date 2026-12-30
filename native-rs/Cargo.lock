@@ -612,6 +612,7 @@ version = "0.9.0"
 dependencies = [
  "pebble-core",
  "qrcodegen",
+ "serde_json",
  "tempfile",
  "windows 0.101.0",
 ]
@@ -744,6 +745,7 @@ dependencies = [
 name = "pebble-win"
 version = "0.9.0"
 dependencies = [
+ "pebble-core",
  "windows 0.101.0",
 ]
 

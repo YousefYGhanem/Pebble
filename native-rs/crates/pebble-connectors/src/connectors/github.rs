@@ -47,9 +47,9 @@ fn buttons_for(p: &Pr) -> Vec<Button> {
 /// GitHub's no, in words.
 fn why(status: u16, message: String) -> String {
     match status {
-        401 | 403 | 404 => "Your GitHub token may not do this: give it write access".into(),
-        409 => "New commits came in: look at it again first".into(),
-        _ if message.is_empty() => format!("GitHub answered {status}"),
+        401 | 403 | 404 => t("x.github.token", &[]),
+        409 => t("x.github.moved", &[]),
+        _ if message.is_empty() => t("x.github.answered", &[("n", &status.to_string())]),
         _ => message,
     }
 }
@@ -77,7 +77,6 @@ fn change(cx: &Cx, h: &[(&str, &str)], method: &str, path: &str, body: &Value) -
     Err(why(r.status, std::iter::once(text_of(said.get("message"))).chain(errors).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(": ")))
 }
 
-fn plural(n: usize) -> &'static str { if n == 1 { "" } else { "s" } }
 
 impl Connector for GitHub {
     fn every(&self, _: &Cx) -> Option<Duration> { Some(Duration::from_secs(120)) }
@@ -110,7 +109,7 @@ impl Connector for GitHub {
 
         // live on the island while CI runs (the first one; the card lists the rest)
         if let Some(r) = running.first() {
-            let failed = if r.ci.failed > 0 { format!(" · {} failed", r.ci.failed) } else { String::new() };
+            let failed = if r.ci.failed > 0 { format!(" · {}", t("x.github.failed", &[("n", &r.ci.failed.to_string())])) } else { String::new() };
             cx.show("ci", Widget {
                 progress: Some((r.ci.done as f32 / r.ci.total as f32 * 100.0).round()), link: Some(format!("{}/checks", r.url)),
                 ..widget(Kind::Activity, &name(&r.repo, &r.number), format!("CI {}/{}{failed}", r.ci.done, r.ci.total), "run", if r.ci.failed > 0 { Tone::Error } else { Tone::Info })
@@ -126,15 +125,15 @@ impl Connector for GitHub {
             (format!("{repo}#{number}"), Known { repo, number, sha: String::new() }, i)
         }).filter(|(id, ..)| !self.approved.contains_key(id)).collect();
         let row = |p: &Pr| {
-            let state = if p.ci.failed > 0 { format!(" · {} check{} failed", p.ci.failed, plural(p.ci.failed)) }
-                else if p.ci.running { format!(" · checks {}/{}", p.ci.done, p.ci.total) } else if p.ci.total > 0 { " · checks passed".into() } else { String::new() };
+            let state = if p.ci.failed > 0 { format!(" · {}", count_of("x.github.bad1", "x.github.bad", p.ci.failed)) }
+                else if p.ci.running { format!(" · {}", t("x.github.checks", &[("done", &format!("{}/{}", p.ci.done, p.ci.total))])) } else if p.ci.total > 0 { format!(" · {}", t("x.github.passed", &[])) } else { String::new() };
             Row {
-                id: format!("{}#{}", p.repo, p.number), text: p.title.clone(), sub: format!("{}{}{state}", name(&p.repo, &p.number), if p.draft { " · draft" } else { "" }),
+                id: format!("{}#{}", p.repo, p.number), text: p.title.clone(), sub: format!("{}{}{state}", name(&p.repo, &p.number), if p.draft { format!(" · {}", t("x.github.draft", &[])) } else { String::new() }),
                 tone: if p.ci.failed > 0 { Tone::Error } else if p.ci.running { Tone::Info } else { Tone::Ok }, link: Some(p.url.clone()), buttons: buttons_for(p), ..Default::default()
             }
         };
         let rows: Vec<Row> = asked.iter().take(3).map(|(id, k, i)| Row {
-            id: id.clone(), text: text_of(i.get("title")), sub: format!("{} · waits for your review", name(&k.repo, &k.number)), tone: Tone::Warn, link: Some(text_of(i.get("html_url"))),
+            id: id.clone(), text: text_of(i.get("title")), sub: format!("{} · {}", name(&k.repo, &k.number), t("x.github.waits", &[])), tone: Tone::Warn, link: Some(text_of(i.get("html_url"))),
             buttons: vec![Button { id: "approve".into(), label: "Approve".into(), sure: true }], ..Default::default()
         }).chain(prs.iter().map(row)).collect();
         self.known = prs.iter().map(|p| (format!("{}#{}", p.repo, p.number), Known { repo: p.repo.clone(), number: p.number.clone(), sha: p.sha.clone() }))
@@ -143,11 +142,11 @@ impl Connector for GitHub {
         let n = (reviews["total_count"].as_u64().unwrap_or(0) as usize).saturating_sub(review_items.len() - asked.len());
         let unread = notes.as_ref().and_then(Value::as_array).map_or(0, Vec::len);
         let tone = if !failing.is_empty() { Tone::Error } else if n > 0 { Tone::Warn } else { Tone::Ok };
-        let count = if n > 0 { format!("{n} review{}", plural(n)) } else { "✓".into() };
-        let unread_part = if unread > 0 { format!(" · {unread} unread") } else { String::new() };
+        let count = if n > 0 { count_of("x.github.review1", "x.github.reviews", n) } else { "✓".into() };
+        let unread_part = if unread > 0 { format!(" · {}", t("x.github.unread", &[("n", &unread.to_string())])) } else { String::new() };
         cx.show("count", Widget { value: Some(n.to_string()), ..widget(Kind::Chip, "", format!("{count}{unread_part}"), "", tone) });
-        let items = lines(notes.map(|_| format!("{unread} unread notification{}", plural(unread))));
-        let text = if n > 0 { format!("{n} review{} for you", plural(n)) } else { "No reviews waiting".into() };
+        let items = lines(notes.map(|_| count_of("x.github.note1", "x.github.notes", unread)));
+        let text = if n > 0 { count_of("x.github.forYou1", "x.github.forYou", n) } else { t("x.github.none", &[]) };
         let link = if n > 0 { "https://github.com/pulls/review-requested" } else { "https://github.com/notifications" };
         cx.show("card", Widget { rows, items, link: Some(link.into()), ..widget(Kind::Card, "GitHub", text, "agents", tone) });
 
@@ -155,13 +154,13 @@ impl Connector for GitHub {
         let list = |cx: &Cx, k: &str| cx.stored(k).and_then(Value::as_array).cloned().unwrap_or_default();
         let (seen, was_running) = (list(cx, "seen"), list(cx, "running"));
         for i in &review_items {
-            if !seen.contains(&json!(format!("r{}", text_of(i.get("id"))))) { cx.notify("Review requested", &text_of(i.get("title")), Some(text_of(i.get("html_url")))) }
+            if !seen.contains(&json!(format!("r{}", text_of(i.get("id"))))) { cx.notify(&t("x.github.requested", &[]), &text_of(i.get("title")), Some(text_of(i.get("html_url")))) }
         }
         for f in &failing {
-            if !seen.contains(&json!(format!("f{}", f.sha))) && !f.ci.running { cx.notify("CI failed", &f.title, Some(format!("{}/checks", f.url))) }
+            if !seen.contains(&json!(format!("f{}", f.sha))) && !f.ci.running { cx.notify(&t("x.github.ciFailed", &[]), &f.title, Some(format!("{}/checks", f.url))) }
         }
         for p in &prs {
-            if was_running.contains(&json!(p.sha)) && !p.ci.running && p.ci.failed == 0 { cx.notify("CI passed", &p.title, Some(p.url.clone())) }
+            if was_running.contains(&json!(p.sha)) && !p.ci.running && p.ci.failed == 0 { cx.notify(&t("x.github.ciPassed", &[]), &p.title, Some(p.url.clone())) }
         }
         cx.set_stored("running", json!(running.iter().map(|p| p.sha.clone()).collect::<Vec<_>>()));
         let mut seen: Vec<String> = review_items.iter().map(|i| format!("r{}", text_of(i.get("id"))))
@@ -172,7 +171,7 @@ impl Connector for GitHub {
     }
 
     fn act(&mut self, cx: &mut Cx, row: &str, button: &str) -> Result<(), String> {
-        let pr = self.known.get(row).cloned().ok_or("This pull request is not open any more")?;
+        let pr = self.known.get(row).cloned().ok_or_else(|| t("x.github.closed", &[]))?;
         let (repo, number) = (&pr.repo, &pr.number);
         let auth = format!("Bearer {}", cx.secret("token")?);
         let h = headers(&auth);
@@ -190,7 +189,7 @@ impl Connector for GitHub {
                 let runs = cx.json(&format!("{API}/repos/{repo}/actions/runs?head_sha={}&per_page=50", pr.sha), &h)?;
                 let failed: Vec<String> = runs["workflow_runs"].as_array().into_iter().flatten()
                     .filter(|r| ["failure", "timed_out", "cancelled"].iter().any(|c| r["conclusion"] == *c)).map(|r| text_of(r.get("id"))).collect();
-                if failed.is_empty() { return Err("These checks do not run on GitHub Actions: run them again where they live".into()) }
+                if failed.is_empty() { return Err(t("x.github.elsewhere", &[])) }
                 for id in failed { change(cx, &h, "POST", &format!("{repo}/actions/runs/{id}/rerun-failed-jobs"), &json!({}))?; }
                 if !cfg!(test) { std::thread::sleep(Duration::from_secs(3)) } // GitHub needs a moment to say they run
             }

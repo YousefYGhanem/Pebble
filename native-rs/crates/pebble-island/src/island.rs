@@ -355,7 +355,7 @@ impl Island {
         match mode {
             Mode::Ask => (pal.question, 85.0, None),
             Mode::Open => match self.page_id {
-                PageId::Music if self.day.music_on && self.day.media.is_some() => (song, 40.0, Some(100.0 - w)),
+                PageId::Music if self.day.music_on && self.day.media.is_some() => (song, 40.0, Some(if pebble_core::i18n::rtl() { w - 100.0 } else { 100.0 - w })),
                 PageId::Agents if status != Status::Ready => (pal.status(status), 45.0, None),
                 PageId::Chat => (pal.accent, if self.chat.busy { 100.0 } else { 40.0 }, None),
                 _ => (pal.accent, 30.0, None),
@@ -397,7 +397,7 @@ impl Island {
 
     fn chip_text(&self, k: &str) -> Option<String> {
         match k {
-            "time" => Some(pebble_core::time::clock_time(self.now_ms).trim_end_matches(" AM").trim_end_matches(" PM").to_string()),
+            "time" => Some(pebble_core::time::clock_time(self.now_ms).trim_matches(|c: char| !c.is_ascii_digit()).to_string()),
             "cpu" => Some(format!("{}% {}", self.day.cpu, t("i.home.cpuChip", &[]))),
             "ram" => Some(format!("{}% {}", self.day.ram, t("i.home.ramChip", &[]))),
             "prayer" => self.day.prayer.as_ref().map(|(n, at)| format!("{} {}", t(&format!("prayer.{n}"), &[]), pebble_core::time::clock_time(*at))),
@@ -854,6 +854,7 @@ impl Island {
         let Action::Slider(id) = &hit.action else { return };
         let f = hit.frame;
         let v = ((x - f.x - 4.0) / (f.w - 8.0).max(1.0)).clamp(0.0, 1.0);
+        let v = if hit.turned { 1.0 - v } else { v };
         match id {
             SliderId::Volume => {
                 if let Some((level, _)) = &mut self.day.volume { *level = v; }
@@ -910,7 +911,7 @@ impl Island {
                 let pages = pages::shown_pages(self.page_id, &self.settings.island.hidden_pages);
                 let i = pages.iter().position(|p| *p == self.page_id).unwrap_or(0);
                 let n = pages.len();
-                self.run(Action::Page(pages[if vk == RIGHT { (i + 1) % n } else { (i + n - 1) % n }]));
+                self.run(Action::Page(pages[if (vk == RIGHT) != pebble_core::i18n::rtl() { (i + 1) % n } else { (i + n - 1) % n }]));
                 true
             }
             ESC => { self.open = false; self.focus_field(None); self.effects.push(Effect::Release); self.retarget(); true }
@@ -1365,7 +1366,8 @@ impl Island {
         if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked { self.pip_at = self.pip_place(b, self.has_hat()); }
         // the cover's own colours, over the whole island (behind the page row too)
         if mode == Mode::Open && self.page_id == PageId::Music && self.day.music_on && self.day.media.is_some() && let Some(wash) = &self.wash {
-            c.image_in(wash, &path, (b.x, b.y, b.w, b.h), Affine::IDENTITY, true, 0.42 * opacity)?;
+            let inner = if pebble_core::i18n::rtl() { Affine { a: -1.0, e: 2.0 * b.x + b.w, ..Affine::IDENTITY } } else { Affine::IDENTITY };
+            c.image_in(wash, &path, (b.x, b.y, b.w, b.h), inner, true, 0.42 * opacity)?;
         }
         let mut stage = None;
         if opacity > 0.0 {
@@ -1381,24 +1383,28 @@ impl Island {
                         let key = Some((self.page_id, agents && self.page.history, agents && self.page.usage));
                         if self.views.shown != key { (self.views.shown, self.views.shown_at) = (key, self.t); self.views.moves_until = self.views.moves_until.max(self.t + 1.0); }
                         let badges: Vec<PageId> = if shown.iter().any(|s| s.ask.is_some()) && self.page_id != PageId::Agents { vec![PageId::Agents] } else { vec![] };
-                        pages::nav(&mut ui, &mut self.views, self.t, reduced, ox, oy + 12.0, self.page_id, &badges, &self.settings.island.hidden_pages)?;
-                        let (ox, top) = (ox + slide_x, oy + pages::TOP);
-                        let mut page = |ui: &mut Ui| -> Result<f32> {
-                            Ok(if self.page_id == PageId::Agents {
-                                agents::page(ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked, views: &self.views, week: &self.day.week, t: self.t, reduced },
-                                    ox, top - 10.0, target.w, &shown, &self.usage, &self.history, self.now_ms, &self.settings)? - 10.0
-                            } else {
-                                let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced, chat: &self.chat, page: &mut self.page, usage: &self.usage, album: self.album, stage: None };
-                                let h = pages::draw(ui, &mut cx, self.page_id, ox, top, target.w, &shown)? + 8.0;
-                                stage = cx.stage.map(|y| y - oy);
-                                h
-                            })
+                        let mut open = |ui: &mut Ui| -> Result<f32> {
+                            pages::nav(ui, &mut self.views, self.t, reduced, ox, oy + 12.0, self.page_id, &badges, &self.settings.island.hidden_pages)?;
+                            let (ox, top) = (ox + slide_x, oy + pages::TOP);
+                            let mut page = |ui: &mut Ui| -> Result<f32> {
+                                Ok(if self.page_id == PageId::Agents {
+                                    agents::page(ui, &mut agents::State { page: &mut self.page, fields: &mut self.fields, picked: &self.picked, views: &self.views, week: &self.day.week, t: self.t, reduced },
+                                        ox, top - 10.0, target.w, &shown, &self.usage, &self.history, self.now_ms, &self.settings)? - 10.0
+                                } else {
+                                    let mut cx = pages::Ctx { day: &self.day, views: &mut self.views, fields: &mut self.fields, now: self.now_ms, t: self.t, reduced, chat: &self.chat, page: &mut self.page, usage: &self.usage, album: self.album, stage: None };
+                                    let h = pages::draw(ui, &mut cx, self.page_id, ox, top, target.w, &shown)? + 8.0;
+                                    stage = cx.stage.map(|y| y - oy);
+                                    h
+                                })
+                            };
+                            // the new page fades in while it slides (a layer only then: it costs a little each frame)
+                            Ok(pages::TOP + if slide_a < 1.0 {
+                                let Ui { c, pal, hits, mouse, focus, pressed, glide } = ui;
+                                c.layer(&path, slide_a, |c| page(&mut Ui { c, pal, hits, mouse: *mouse, focus: *focus, pressed: *pressed, glide }))??
+                            } else { page(ui)? })
                         };
-                        // the new page fades in while it slides (a layer only then: it costs a little each frame)
-                        pages::TOP + if slide_a < 1.0 {
-                            let Ui { c, pal, hits, mouse, focus, pressed, glide } = ui;
-                            c.layer(&path, slide_a, |c| page(&mut Ui { c, pal, hits, mouse, focus, pressed, glide }))??
-                        } else { page(&mut ui)? }
+                        // a language written from right to left turns the pages round (Pip keeps his corner)
+                        if pebble_core::i18n::rtl() { ui.turn(ox, target.w, open)? } else { open(&mut ui)? }
                     }
                     _ => content_h,
                 };

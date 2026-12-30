@@ -345,7 +345,7 @@ fn row_button(ui: &mut Ui, w: &Widget, r: &Row, b: &Button, m: &Motion, f: Frame
     let (cx, cy) = (f.x + f.w / 2.0, f.y + r2);
     if busy > 0.01 {
         // (one that is half scrolled away is not drawn: it goes on top of the finished page, past the list's edge)
-        if cy - 7.0 > m.seen.0 && cy + 7.0 < m.seen.1 { m.spins.borrow_mut().push(Spin { x: cx, y: cy, color: color.alpha(busy), rest: pal.s3.alpha(busy) }); }
+        if cy - 7.0 > m.seen.0 && cy + 7.0 < m.seen.1 { m.spins.borrow_mut().push(Spin { x: ui.c.on_screen(cx, 0.0), y: cy, color: color.alpha(busy), rest: pal.s3.alpha(busy) }); }
     }
     if ok > 0.01 { let s = 14.0 * (0.6 + 0.4 * ok); icons::draw(ui.c, "check", cx - s / 2.0, cy - s / 2.0, s, pal.done.alpha(ok))?; }
     let (label, font) = if asked.is_some() { (t("i.act.sure", &[]), pal.font(0.86).semibold()) } else { (button_label(b), pal.font(0.86)) };
