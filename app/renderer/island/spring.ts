@@ -54,8 +54,10 @@ export class RectSpring {
 
   /** speed > 1 is faster (Settings → animation speed). */
   step(dt: number, speed = 1) {
-    const growing = this.h.target > this.h.value || this.w.target > this.w.value
-    const response = (growing ? 0.42 : 0.34) / speed, damping = growing ? 0.86 : 1
+    // decided by the whole move, not where it is now: once past the target it would flip mid-move.
+    // 0.75 gives a visible hint of overshoot (about 2-3%) when opening; shrinking settles without one.
+    const growing = this.h.target > this.from.h || this.w.target > this.from.w
+    const response = (growing ? 0.42 : 0.34) / speed, damping = growing ? 0.75 : 1
     this.w.step(dt, response, damping); this.h.step(dt, response, damping); this.r.step(dt, response, 1)
   }
 

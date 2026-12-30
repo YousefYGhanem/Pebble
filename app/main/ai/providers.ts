@@ -1,8 +1,12 @@
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import Anthropic from '@anthropic-ai/sdk'
 import type { ChatMessage, ProviderId } from '../../shared/chat'
+import { inWords } from '../../shared/i18n'
+import type { Tool } from './actions'
+import { serveTools } from './tool-server'
 
 export interface Ask {
   provider: ProviderId
@@ -14,7 +18,16 @@ export interface Ask {
   sandbox: string
   signal: AbortSignal
   onText(delta: string): void
+  /** what Pip can do (actions.ts); use() does one and says how it went; gone: nobody waits for it any more */
+  tools?: Pick<Tool, 'name' | 'description' | 'schema'>[]
+  use?(name: string, input: unknown, gone?: AbortSignal): Promise<{ text: string; error?: boolean }>
 }
+
+/** a card with no answer counts as no after this long */
+export const CARD_MS = 120_000
+
+/** so many times may the AI act before it has to answer */
+export const MAX_ROUNDS = 8
 
 /** A message as text: a window you showed comes first, with what OCR read on it (models that cannot see images get only this). */
 export function textOf(m: ChatMessage, note = ''): string {
@@ -38,19 +51,51 @@ export function ask(a: Ask): Promise<void> {
   }
 }
 
-async function anthropic(a: Ask) {
-  const client = new Anthropic({ apiKey: a.key })
-  const stream = client.messages.stream({
-    model: a.model, max_tokens: 64000, system: a.system,
-    output_config: { effort: 'low' }, // chat: quick answers
-    messages: a.messages.map(m => ({
-      role: m.role,
-      content: m.look ? [{ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png' as const, data: png(a, m) } }, { type: 'text' as const, text: textOf(m) }] : m.text
-    }))
-  }, { signal: a.signal })
-  for await (const e of stream) if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') a.onText(e.delta.text)
-  const done = await stream.finalMessage()
-  if (done.stop_reason === 'refusal') throw new Error('Claude declined to answer this one.')
+/** What a model takes, from Anthropic's own model list (asked once per model): older ones reject effort or 64k tokens. */
+const limits = new Map<string, Promise<{ maxTokens: number; effort: boolean }>>()
+function limitsOf(client: Anthropic, model: string) {
+  let l = limits.get(model)
+  if (!l) {
+    l = client.models.retrieve(model).then(
+      m => ({ maxTokens: Math.min(64000, m.max_tokens ?? 64000), effort: m.capabilities?.effort?.low?.supported === true }),
+      () => { limits.delete(model); return { maxTokens: 64000, effort: true } } // not known now: as before, and asked again next time
+    )
+    limits.set(model, l)
+  }
+  return l
+}
+
+export async function anthropic(a: Ask, client = new Anthropic({ apiKey: a.key })) {
+  const { maxTokens, effort } = await limitsOf(client, a.model)
+  const messages: Anthropic.MessageParam[] = a.messages.map(m => ({
+    role: m.role,
+    content: m.look ? [{ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png' as const, data: png(a, m) } }, { type: 'text' as const, text: textOf(m) }] : m.text
+  }))
+  const tools = a.tools?.map(t => ({ name: t.name, description: t.description, input_schema: t.schema as Anthropic.Tool.InputSchema }))
+  let said = false
+  for (let round = 0; ; round++) {
+    const stream = client.messages.stream({
+      model: a.model, max_tokens: maxTokens, system: a.system, messages,
+      ...(effort ? { output_config: { effort: 'low' as const } } : {}), // chat: quick answers, where the model takes it
+      ...(tools?.length ? { tools, ...(round >= MAX_ROUNDS ? { tool_choice: { type: 'none' as const } } : {}) } : {})
+    }, { signal: a.signal })
+    let first = true
+    for await (const e of stream) if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') {
+      a.onText((first && said ? '\n\n' : '') + e.delta.text)
+      first = false; said = true
+    }
+    const done = await stream.finalMessage()
+    if (done.stop_reason === 'refusal') throw new Error(inWords('x.chat.declined'))
+    if (done.stop_reason !== 'tool_use' || !a.use || round >= MAX_ROUNDS) return
+    // one after the other: a card may wait for you, and Stop ends the rest
+    const results: Anthropic.ToolResultBlockParam[] = []
+    for (const b of done.content) if (b.type === 'tool_use') {
+      const r = await a.use(b.name, b.input)
+      if (a.signal.aborted) return
+      results.push({ type: 'tool_result', tool_use_id: b.id, content: r.text, is_error: r.error })
+    }
+    messages.push({ role: 'assistant', content: done.content }, { role: 'user', content: results }) // its thinking goes back unchanged
+  }
 }
 
 /** Server-sent events: calls on() with each `data:` payload. */
@@ -64,9 +109,30 @@ async function sse(res: Response, on: (data: string) => void) {
     buf += value
     const lines = buf.split('\n')
     buf = lines.pop()!
-    for (const l of lines) if (l.startsWith('data:')) { const d = l.slice(5).trim(); if (d && d !== '[DONE]') on(d) }
+    try { for (const l of lines) if (l.startsWith('data:')) { const d = l.slice(5).trim(); if (d && d !== '[DONE]') on(d) } }
+    catch (err) { reader.cancel().catch(() => {}); throw err } // an error in the stream ends it
   }
 }
+
+/** An error sent inside a 200 stream (rate limits, quotas: the free AI, DeepSeek, OpenRouter), as the error it is. */
+export function openaiEvent(d: string): string {
+  const j = JSON.parse(d)
+  if (j.error) throw new Error(typeof j.error === 'string' ? j.error : j.error.message ?? JSON.stringify(j.error))
+  return j.choices?.[0]?.delta?.content ?? ''
+}
+
+const BLOCKED = ['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'RECITATION']
+/** Gemini's text in one event; a blocked question or answer is an error, not silence. */
+export function geminiEvent(d: string): string {
+  const j = JSON.parse(d), c = j.candidates?.[0]
+  if (j.error) throw new Error(j.error.message ?? JSON.stringify(j.error))
+  if (j.promptFeedback?.blockReason) throw new Error(inWords('x.chat.geminiNo', { reason: j.promptFeedback.blockReason }))
+  if (BLOCKED.includes(c?.finishReason)) throw new Error(inWords('x.chat.geminiStop', { reason: c.finishReason }))
+  return (c?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('')
+}
+
+/** The free service said no: it is limited (one answer at a time, about one a minute per network) or down; with the way out. */
+export const freeError = (status: number) => (status === 402 || status === 429 ? inWords('x.chat.freeBusy') : inWords('x.chat.freeDown', { n: status }))
 
 const FREE_URL = 'https://text.pollinations.ai/openai'
 
@@ -79,9 +145,8 @@ async function openaiCompatible(a: Ask, base: string, vision: boolean) {
       content: m.look && vision ? [{ type: 'text', text: textOf(m) }, { type: 'image_url', image_url: { url: `data:image/png;base64,${png(a, m)}` } }] : textOf(m)
     }))] })
   })
-  // the free service, busy or limited: say so plainly, with the way out
-  if (base === FREE_URL && (res.status === 402 || res.status === 429 || res.status >= 500)) throw new Error('The free AI is busy right now. Try again in a few seconds, or pick your own Claude, ChatGPT or an API key in Settings → Pip\'s chat.')
-  await sse(res, d => { const t = JSON.parse(d).choices?.[0]?.delta?.content; if (t) a.onText(t) })
+  if (base === FREE_URL && !res.ok) throw new Error(freeError(res.status))
+  await sse(res, d => { const t = openaiEvent(d); if (t) a.onText(t) })
 }
 
 async function gemini(a: Ask) {
@@ -93,7 +158,7 @@ async function gemini(a: Ask) {
       contents: a.messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: m.look ? [{ inlineData: { mimeType: 'image/png', data: png(a, m) } }, { text: textOf(m) }] : [{ text: m.text }] }))
     })
   })
-  await sse(res, d => { for (const p of JSON.parse(d).candidates?.[0]?.content?.parts ?? []) if (p.text) a.onText(p.text) })
+  await sse(res, d => { const t = geminiEvent(d); if (t) a.onText(t) })
 }
 
 /** The CLIs take one prompt: the conversation so far, written out. */
@@ -102,17 +167,31 @@ export function transcript(a: Pick<Ask, 'system' | 'messages'>, note = ''): stri
   return `${a.system}\n\n${turns}\n\nYou:`
 }
 
+/** Why a CLI stopped: its last error line, or that it isn't installed (cmd's 9009, "…is not recognized as…"). */
+export function cliError(cmd: string, code: number | null, err: string): string {
+  if (code === 9009 || /is not recognized as an internal or external command/i.test(err)) return inWords('x.chat.noCommand', { cmd })
+  return err.trim().split('\n').pop() || `${cmd} stopped (${code})`
+}
+
 /** Runs a CLI with the prompt on stdin, handing each stdout line to onLine. */
 function run(a: Ask, cmd: string, args: string[], onLine: (l: string) => void, note = ''): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (a.signal.aborted) return resolve() // stopped while it was being prepared
     // shell: the CLIs are .cmd shims on Windows; the arguments are fixed, the prompt goes through stdin
     const p = spawn(cmd, args, { cwd: a.sandbox, shell: true, windowsHide: true, env: { ...process.env, PEBBLE_CHAT: '1' } })
     let buf = '', err = ''
     p.stdout.setEncoding('utf8').on('data', (c: string) => { buf += c; const ls = buf.split('\n'); buf = ls.pop()!; ls.forEach(l => l.trim() && onLine(l)) })
     p.stderr.setEncoding('utf8').on('data', (c: string) => { err = (err + c).slice(-2000) })
     p.on('error', reject)
-    p.on('close', code => { if (buf.trim()) onLine(buf); code === 0 || a.signal.aborted ? resolve() : reject(new Error(err.trim().split('\n').pop() || `${cmd} stopped (${code})`)) })
-    a.signal.addEventListener('abort', () => p.kill())
+    p.on('close', code => { if (buf.trim()) onLine(buf); code === 0 || a.signal.aborted ? resolve() : reject(new Error(cliError(cmd, code, err))) })
+    // with shell:true p is cmd.exe and the CLI its child: end the whole tree, and stop waiting for its pipe to close
+    a.signal.addEventListener('abort', () => {
+      p.stdout.removeAllListeners('data')
+      if (p.pid) spawn('taskkill', ['/T', '/F', '/PID', String(p.pid)], { windowsHide: true }).on('error', () => p.kill())
+      else p.kill()
+      resolve()
+    })
+    p.stdin.on('error', () => {}) // a CLI that ended before reading: its exit code and stderr say why
     p.stdin.end(transcript(a, note))
   })
 }
@@ -122,14 +201,25 @@ async function claudeCli(a: Ask) {
   const settings = path.join(a.sandbox, 'pebble-chat-settings.json')
   fs.writeFileSync(settings, JSON.stringify({ disableAllHooks: true, permissions: { deny: ['Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch'] } }))
   let streamed = false, failed = ''
-  await run(a, 'claude', ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--settings', `"${settings}"`,
-    ...(a.model ? ['--model', a.model] : [])], l => {
-    let e: Record<string, any>
-    try { e = JSON.parse(l) } catch { return }
-    if (e.type === 'stream_event' && e.event?.type === 'content_block_delta' && e.event.delta?.type === 'text_delta') { streamed = true; a.onText(e.event.delta.text) }
-    else if (e.type === 'result' && e.is_error) failed = `Claude Code: ${e.result ?? 'failed'}` // e.g. "Not logged in · Please run /login"
-    else if (e.type === 'result' && !streamed && typeof e.result === 'string') a.onText(e.result)
-  }, ' A screenshot of it is the file {file} in the current folder: look at it.').catch(err => { throw failed ? new Error(failed) : err })
+  const server = a.tools?.length && a.use ? await serveTools(a) : null
+  const mcp = path.join(a.sandbox, `tools-${randomUUID()}.json`)
+  try {
+    // timeout: a card may wait for you longer than the minute Claude Code gives a tool by itself
+    if (server) fs.writeFileSync(mcp, JSON.stringify({ mcpServers: { pebble: { type: 'http', url: server.url, headers: { Authorization: `Bearer ${server.key}` }, timeout: CARD_MS + 60_000 } } }), { mode: 0o600 })
+    // of its own tools only Read, for the picture of a window you show
+    await run(a, 'claude', ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--settings', `"${settings}"`,
+      '--tools', 'Read', ...(server ? ['--mcp-config', `"${mcp}"`, '--allowedTools', 'mcp__pebble'] : []), ...(a.model ? ['--model', a.model] : [])], l => {
+      let e: Record<string, any>
+      try { e = JSON.parse(l) } catch { return }
+      if (e.type === 'stream_event' && e.event?.type === 'content_block_start' && e.event.content_block?.type === 'text' && streamed) a.onText('\n\n') // more words after it did something
+      else if (e.type === 'stream_event' && e.event?.type === 'content_block_delta' && e.event.delta?.type === 'text_delta') { streamed = true; a.onText(e.event.delta.text) }
+      else if (e.type === 'result' && e.is_error) failed = `Claude Code: ${e.result ?? 'failed'}` // e.g. "Not logged in · Please run /login"
+      else if (e.type === 'result' && !streamed && typeof e.result === 'string') a.onText(e.result)
+    }, ' A screenshot of it is the file {file} in the current folder: look at it.').catch(err => { throw failed ? new Error(failed) : err })
+  } finally {
+    server?.close()
+    fs.rmSync(mcp, { force: true })
+  }
   if (failed) throw new Error(failed)
 }
 

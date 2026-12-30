@@ -1,5 +1,8 @@
-import { afterEach, test, expect } from 'vitest'
+import { afterEach, test, expect, vi } from 'vitest'
 import { Hub, keyAnswer } from '../app/main/agents/hub'
+/** Waits (up to 2 s) until ok() holds: no fixed sleeps that pass or fail by timing. */
+const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise(r => setTimeout(r, 10)) }
+
 
 const TOKEN = 'c'.repeat(48)
 // a fresh port per test: fetch keeps sockets alive, and a POST on a socket the last server closed is not retried
@@ -76,14 +79,14 @@ test('reply: the Stop hook waits; your text wakes it; typing in the terminal end
   await post('/hook', { session_id: 'r', hook_event_name: 'Stop', last_assistant_message: 'All done.' })
   expect(h.sessions.get('r')?.message).toBe('All done.')
   let wait = fetch(url('/wait?session=r'), { headers: { 'X-Pebble-Token': TOKEN } })
-  await new Promise(res => setTimeout(res, 50))
+  await until(() => h.waiting('r'))
   expect(h.sessions.get('r')?.replyable).toBe(true)
   expect(h.reply('r', 'now add tests')).toBe(true)
   expect(await (await wait).json()).toEqual({ reply: 'now add tests' })
   expect(h.sessions.get('r')?.status).toBe('running')
 
   wait = fetch(url('/wait?session=r'), { headers: { 'X-Pebble-Token': TOKEN } })
-  await new Promise(res => setTimeout(res, 50))
+  await until(() => h.waiting('r'))
   await post('/hook', { session_id: 'r', hook_event_name: 'UserPromptSubmit', prompt: 'typed here' })
   expect(await (await wait).json()).toEqual({})
   expect(h.sessions.get('r')?.replyable).toBe(false)
@@ -93,7 +96,7 @@ test('reply typed into the terminal by Pebble: the Stop hook lets go with nothin
   const h = await start()
   await post('/hook', { session_id: 'y', hook_event_name: 'Stop', last_assistant_message: 'Shall I start?' })
   const wait = fetch(url('/wait?session=y'), { headers: { 'X-Pebble-Token': TOKEN } })
-  await new Promise(res => setTimeout(res, 50))
+  await until(() => h.waiting('y'))
   expect(h.waiting('y')).toBe(true)
   expect(h.reply('y', 'yes, start it', true)).toBe(true)
   expect(await (await wait).json()).toEqual({ reply: '' })
@@ -142,4 +145,43 @@ test('Ctrl+Alt+Y / N answer the newest permission or plan, never a question with
   expect(keyAnswer([permission, question], false)).toEqual({ id: 'old', answer: { kind: 'permission', choice: 'deny' } })
   expect(keyAnswer([question], true)).toBeNull()
   expect(keyAnswer([], true)).toBeNull()
+})
+
+test('a malformed address is refused, not a crash', async () => {
+  await start()
+  const net = await import('node:net')
+  const answer = await new Promise<string>(r => { const s = net.connect(PORT, '127.0.0.1', () => s.write('GET // HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n')); let b = ''; s.on('data', d => { b += d }).on('close', () => r(b)) })
+  expect(answer).toContain('400')
+})
+
+test('another tool that ends meanwhile (a helper agent) leaves the question open; the asked one closes it', async () => {
+  const h = await start(), q = asked(h)
+  const input = { questions: [{ question: 'Which?', options: [{ label: 'A' }] }] }
+  const reply = post('/hook', { session_id: 's', hook_event_name: 'PermissionRequest', tool_name: 'AskUserQuestion', tool_input: input })
+  await q
+  await post('/hook', { session_id: 's', hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: 'a' } })
+  await post('/hook', { session_id: 's', hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: 'a' } })
+  expect(h.sessions.get('s')).toMatchObject({ status: 'question', detail: expect.stringContaining('AskUserQuestion'), ask: { kind: 'question' } })
+  await post('/hook', { session_id: 's', hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: { ...input, answers: { 'Which?': 'A' } } })
+  expect(await (await reply).json()).toEqual({})
+  expect(h.sessions.get('s')?.ask).toBeUndefined()
+  // a permission: the same tool with another input is not the one that was asked
+  const q2 = asked(h)
+  const second = post('/hook', { session_id: 's', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'b' } })
+  await q2
+  await post('/hook', { session_id: 's', hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'a' } })
+  expect(h.sessions.get('s')?.ask?.kind).toBe('permission')
+  await post('/hook', { session_id: 's', hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'b' } })
+  expect(await (await second).json()).toEqual({})
+})
+
+test('a script question nobody answered goes away with its wait', async () => {
+  const h = await start(), q = asked(h)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    void post('/ask', { question: 'Ship?' }).catch(() => {})
+    const id = await q
+    vi.advanceTimersByTime(600_000)
+    expect(h.sessions.has(id)).toBe(false)
+  } finally { vi.useRealTimers() }
 })

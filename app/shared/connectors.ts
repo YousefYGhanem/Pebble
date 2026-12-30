@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { inWords } from './i18n'
 
 // Connectors: small plugins that bring other apps and web services into the island (GitHub, weather, scores…).
 // A plugin is a folder with plugin.json (this schema) and a script (main). See docs/PLUGINS.md.
@@ -17,7 +18,9 @@ export const manifestSchema = z.object({
     notify: z.boolean().default(false),
     webhook: z.boolean().default(false),
     /** the titles and programs of open windows */
-    windows: z.boolean().default(false)
+    windows: z.boolean().default(false),
+    /** end the program that answers on a local port; built-in connectors only (optional: no default, so what you allowed before still counts) */
+    stopServers: z.boolean().optional()
   }).default({ net: [], secrets: [], notify: false, webhook: false, windows: false }),
   settings: z.array(z.object({
     key: z.string().regex(/^\w{1,40}$/),
@@ -32,6 +35,20 @@ export const manifestSchema = z.object({
 
 export type Manifest = z.infer<typeof manifestSchema>
 
+/** A line of a card with its own link and buttons (a pull request, a server). */
+export interface WidgetRow {
+  id: string
+  text: string
+  sub?: string
+  tone?: Widget['tone']
+  link?: string
+  /** sure: asks for a second press first (it cannot be taken back) */
+  buttons?: { id: string; label: string; sure?: boolean }[]
+  /** set by Pebble: the button that is being carried out, or why it did not work */
+  busy?: string
+  note?: string
+}
+
 /** What a plugin shows. chip: next to Pip; activity: the island while it is live; card: Home and the Widgets page. */
 export interface Widget {
   plugin: string
@@ -44,6 +61,10 @@ export interface Widget {
   tone?: 'ok' | 'warn' | 'error' | 'info'
   /** a card's extra lines */
   lines?: string[]
+  /** a card's lines with buttons */
+  rows?: WidgetRow[]
+  /** things with a time today (ms since 1970): they show on Home's day line */
+  events?: { title: string; at: number }[]
   /** 0–100: a progress line under an activity */
   progress?: number
   /** since when (ms since 1970): the island counts the time next to an activity (a call) */
@@ -68,13 +89,13 @@ export interface ConnectorInfo {
 /** The manifest's permissions as sentences, for the "allow this plugin?" question. */
 export function describePermissions(m: Manifest): string[] {
   const p = m.permissions, out: string[] = []
-  if (p.net.includes('*')) out.push('Connect to any website')
-  else if (p.net.length) out.push(`Connect to: ${p.net.join(', ')}`)
-  if (p.secrets.length) out.push(`Keep a secret for it: ${p.secrets.join(', ')} (stored encrypted)`)
-  if (p.notify) out.push('Show notifications')
-  if (p.webhook) out.push('Receive messages at its own local web address')
-  if (p.windows) out.push('See the titles and programs of your open windows')
-  if (!out.length) out.push('Nothing beyond showing its widgets')
+  if (p.net.includes('*')) out.push(inWords('allow.any'))
+  else if (p.net.length) out.push(inWords('allow.net', { hosts: p.net.join(', ') }))
+  if (p.secrets.length) out.push(inWords('allow.secrets', { list: p.secrets.join(', ') }))
+  if (p.notify) out.push(inWords('allow.notify'))
+  if (p.webhook) out.push(inWords('allow.webhook'))
+  if (p.windows) out.push(inWords('allow.windows'))
+  if (!out.length) out.push(inWords('allow.nothing'))
   return out
 }
 

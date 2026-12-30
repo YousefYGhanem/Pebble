@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Next to the downloads: goes to the Pebble Native section (the experimental Rust build), not to a download.
+  // Next to the downloads: goes to the Pebble Native section (the Rust beta), not to a download.
   import { site } from '../lib/i18n.svelte'
   const n = $derived(site.c.hero.native)
 </script>

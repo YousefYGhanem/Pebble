@@ -68,8 +68,10 @@ export class FocusGuard {
     })
     this.win.setAlwaysOnTop(true, 'screen-saver')
     const p = this.page()
-    if (p.url) this.win.loadURL(`${p.url}/guard/index.html#${encodeURIComponent(this.site)}`)
-    else this.win.loadFile(p.file, { hash: encodeURIComponent(this.site) })
+    // the site and the app's language (the screen speaks it)
+    const hash = `${encodeURIComponent(this.site)}&${this.settings().general.language}`
+    if (p.url) this.win.loadURL(`${p.url}/guard/index.html#${hash}`)
+    else this.win.loadFile(p.file, { hash })
     this.win.once('ready-to-show', () => { this.win?.show(); this.win?.focus() })
     this.win.on('closed', () => { this.win = undefined })
     log.info(`guard: ${this.site}`)

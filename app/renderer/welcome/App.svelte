@@ -138,33 +138,29 @@
   :global(html), :global(body) { margin: 0; height: 100%; background: var(--background); color: var(--text); font: 14px var(--font); user-select: none; }
   :global(*) { box-sizing: border-box; }
   main { height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 28px 40px 22px; text-align: center; }
-  .step { flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; animation: in 0.28s cubic-bezier(.2, .9, .3, 1.2); }
+  .step { flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; animation: in var(--fast) var(--ease); }
   h1:focus { outline: none; }
   h1 { font-size: 21px; font-weight: 600; margin: 10px 0 6px; }
   p { color: var(--muted); margin: 0 0 18px; line-height: 1.5; max-width: 420px; }
   .muted { color: var(--muted); }
   .field { display: flex; flex-direction: column; gap: 8px; align-items: center; }
-  .list { width: 100%; max-width: 380px; background: color-mix(in srgb, var(--text) 5%, transparent); border-radius: 12px; padding: 4px 16px; text-align: start; }
+  .list { width: 100%; max-width: 380px; background: var(--sheet); box-shadow: var(--edge), var(--lift); border-radius: var(--r-xl); padding: 4px 16px; text-align: start; }
   .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; }
   .row > span { min-width: 0; }
-  .row + .row { border-top: 1px solid color-mix(in srgb, var(--text) 7%, transparent); }
+  .row + .row { border-top: 0.5px solid var(--stroke); }
   .row small { display: block; color: var(--muted); font-size: 0.85em; margin-top: 2px; }
-  select, .name { font: inherit; color: inherit; background: color-mix(in srgb, var(--text) 7%, var(--background)); border: 1px solid color-mix(in srgb, var(--text) 12%, transparent); border-radius: 10px; padding: 8px 12px; min-width: 220px; }
+  select, .name { font: inherit; color: inherit; background: color-mix(in srgb, var(--text) 7%, var(--background)); border: 1px solid transparent; box-shadow: var(--edge); border-radius: 10px; padding: 8px 12px; min-width: 220px; }
   .name { font-size: 16px; text-align: center; }
+  .name:focus { outline: 0; box-shadow: var(--focus); }
   .file { display: block; font-size: 11px; color: var(--muted); direction: ltr; text-align: start; overflow-wrap: anywhere; }
-  .switch { appearance: none; width: 40px; height: 22px; border-radius: 11px; background: color-mix(in srgb, var(--text) 20%, transparent); position: relative; cursor: pointer; transition: background 0.15s; }
-  .switch::after { content: ''; position: absolute; top: 3px; inset-inline-start: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); transition: translate 0.18s cubic-bezier(.3, 1.4, .6, 1); }
-  .switch:checked { background: var(--accent); }
-  .switch:checked::after { translate: 18px; background: var(--on-accent); }
-  :global([dir='rtl']) .switch:checked::after { translate: -18px; }
   footer { width: 100%; display: flex; align-items: center; gap: 8px; }
   .dots { display: flex; gap: 6px; margin-inline-end: auto; }
-  .dots i { width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--text) 22%, transparent); transition: width 0.2s, background 0.2s; }
+  .dots i { width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--text) 22%, transparent); transition: width var(--fast) var(--ease), background var(--fast); }
   .dots i.on { width: 20px; border-radius: 4px; background: var(--accent); }
   button { font: inherit; color: inherit; border: 0; border-radius: var(--r-m); padding: 9px 18px; cursor: pointer; }
   .ghost { background: none; color: var(--muted); }
   .ghost:hover { color: var(--text); }
-  .go { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .go { background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: var(--raise); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @keyframes in { from { opacity: 0; transform: translateY(8px); } }
   @media (prefers-reduced-motion: reduce) { .step { animation: none; } }

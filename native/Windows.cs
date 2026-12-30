@@ -9,7 +9,8 @@ static class Windows
 {
     public static JsonObject Rect(nint hwnd)
     {
-        GetWindowRect(hwnd, out var r);
+        // what you see: without the invisible resize border, and for a maximised window without the 8 px past the screen
+        if (DwmGetWindowRect(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out var r, System.Runtime.InteropServices.Marshal.SizeOf<RECT>()) != 0) GetWindowRect(hwnd, out r);
         return new JsonObject { ["x"] = r.Left, ["y"] = r.Top, ["w"] = r.Right - r.Left, ["h"] = r.Bottom - r.Top };
     }
 
@@ -104,8 +105,10 @@ static class Windows
     public static JsonArray List()
     {
         var list = new JsonArray();
+        var front = GetForegroundWindow();
         foreach (var h in TopWindows())
-            if (IsAppWindow(h) && Title(h) is { Length: > 0 } t) list.Add((JsonNode)new JsonObject { ["title"] = t, ["process"] = NameOf(Pid(h)), ["hwnd"] = (long)h, ["pid"] = Pid(h) });
+            if (IsAppWindow(h) && Title(h) is { Length: > 0 } t)
+                list.Add((JsonNode)new JsonObject { ["title"] = t, ["process"] = NameOf(Pid(h)), ["hwnd"] = (long)h, ["pid"] = Pid(h), ["front"] = h == front, ["min"] = IsIconic(h) });
         return list;
     }
 

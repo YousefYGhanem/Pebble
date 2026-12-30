@@ -3,6 +3,7 @@ import path from 'node:path'
 import { app, BrowserWindow, clipboard, ipcMain, shell } from 'electron'
 import { validSettingsAction, type SettingsAction, type SettingsView } from '../shared/settings-ui'
 import type { Scene } from '../shared/island'
+import { inWords } from '../shared/i18n'
 import { report, type Check } from './diagnostics'
 import { findValuesAt } from './connectors/pick'
 import { problemUrl, recentLog } from './report'
@@ -18,13 +19,15 @@ export interface SettingsDeps {
   findCity(name: string): Promise<string | undefined>
   /** your own colours (themes/custom.json); the problem in words when refused */
   editTheme(tokens: Record<string, string | number>): string | undefined
-  toggleAgent(id: string): void
+  toggleAgent(id: string): string | undefined
   toggleTerminal(id: string): void
   toggleConnector(id: string): Promise<void>
   setConnector(id: string, key: string, value: unknown): Promise<void>
   webhook(id: string): string | null
   paths: Record<'settings' | 'themes' | 'log' | 'connectors' | 'plugins' | 'outfits' | 'extension', string>
   clearHistory(): void
+  /** takes Pebble out of every agent and shell, and keeps them off (before removing the Store version) */
+  removeEverywhere(): void
   playScene(scene: Scene | null): void
   setChatKey(provider: string, key: string): void
   diagnose(): Promise<Check[]>
@@ -72,7 +75,7 @@ export class SettingsWindow {
   openWelcome(offscreen = false) {
     if (this.welcome && !this.welcome.isDestroyed()) { this.welcome.focus(); return this.welcome }
     this.welcome = new BrowserWindow({
-      width: 600, height: 560, resizable: false, maximizable: false, minimizable: false, title: 'Welcome to Pebble', show: false, alwaysOnTop: true, icon: this.d.icon(),
+      width: 600, height: 560, resizable: false, maximizable: false, minimizable: false, title: inWords('title.welcome', { app: 'Pebble' }), show: false, alwaysOnTop: true, icon: this.d.icon(),
       backgroundColor: this.d.view().theme.tokens.background,
       webPreferences: { preload: path.join(__dirname, '../preload/settings.js'), contextIsolation: true, sandbox: true, offscreen }
     })
@@ -90,7 +93,7 @@ export class SettingsWindow {
     if (tab) { this.openTab = { tab, n: (this.openTab?.n ?? 0) + 1 }; this.push() }
     if (this.win && !this.win.isDestroyed()) { if (this.win.isMinimized()) this.win.restore(); this.win.focus(); return this.win }
     this.win = new BrowserWindow({
-      width: 940, height: 680, minWidth: 760, minHeight: 520, title: 'Pebble Settings', show: false, autoHideMenuBar: true, icon: this.d.icon(),
+      width: 940, height: 680, minWidth: 760, minHeight: 520, title: inWords('title.settings', { app: 'Pebble' }), show: false, autoHideMenuBar: true, icon: this.d.icon(),
       backgroundColor: this.d.view().theme.tokens.background,
       webPreferences: { preload: path.join(__dirname, '../preload/settings.js'), contextIsolation: true, sandbox: true, offscreen }
     })
@@ -117,7 +120,7 @@ export class SettingsWindow {
       switch (a.do) {
         case 'update': this.error = this.d.update(a.patch); break
         case 'theme.edit': this.error = this.d.editTheme(a.tokens); break
-        case 'agent': this.d.toggleAgent(a.id); break
+        case 'agent': this.error = this.d.toggleAgent(a.id); break
         case 'terminal': this.d.toggleTerminal(a.id); break
         case 'connector': await this.d.toggleConnector(a.id); break
         case 'connector.set': await this.d.setConnector(a.id, a.key, a.value); if (this.pick?.id === a.id && this.pick.key === a.key) this.pick = undefined; break
@@ -150,6 +153,7 @@ export class SettingsWindow {
           break
         }
         case 'history.clear': this.d.clearHistory(); break
+        case 'removeEverywhere': this.d.removeEverywhere(); break
         case 'scene': this.d.playScene(a.scene); break
         case 'copyExtensionKey': clipboard.writeText(this.d.view().extension.key); break
         case 'chat.key': this.d.setChatKey(a.provider, a.value); this.models = undefined; break // a new key: list its models again

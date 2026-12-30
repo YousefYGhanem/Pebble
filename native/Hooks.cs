@@ -117,11 +117,12 @@ static class Hooks
         psi.CreateNoWindow = true;
         psi.StandardOutputEncoding = Encoding.UTF8;
         using var p = Process.Start(psi)!;
-        await p.StandardInput.WriteAsync(input);
-        p.StandardInput.Close();
-        var output = await p.StandardOutput.ReadToEndAsync();
+        // read while writing: a command that never reads its stdin would otherwise block a big JSON (and its output)
+        var output = p.StandardOutput.ReadToEndAsync();
+        try { await p.StandardInput.WriteAsync(input); p.StandardInput.Close(); } catch (IOException) { /* it didn't want it */ }
+        await output;
         await p.WaitForExitAsync();
-        return output;
+        return output.Result;
     }
 
     static async Task Relay(string input, Dictionary<string, string> o)
@@ -188,14 +189,14 @@ static class Hooks
     }
 
     /// <summary>Asks in the island and waits up to 10 minutes; null when nobody answered.</summary>
-    public static async Task<string?> Ask(int port, string token, string question, IEnumerable<string> options, string title)
+    public static async Task<string?> Ask(int port, string token, string question, IEnumerable<string> options, string title, CancellationToken ct = default)
     {
         using var wait = Client(token, TimeSpan.FromSeconds(600));
         var list = new JsonArray();
         foreach (var x in options) list.Add((JsonNode)JsonValue.Create(x));
         var ask = new JsonObject { ["question"] = question, ["options"] = list, ["title"] = title };
-        var res = await wait.PostAsync($"http://127.0.0.1:{port}/ask", new StringContent(ask.ToJsonString(), Encoding.UTF8, "application/json"));
-        var answer = JsonNode.Parse(await res.Content.ReadAsStringAsync())?["answer"]?.GetValue<string>();
+        var res = await wait.PostAsync($"http://127.0.0.1:{port}/ask", new StringContent(ask.ToJsonString(), Encoding.UTF8, "application/json"), ct);
+        var answer = JsonNode.Parse(await res.Content.ReadAsStringAsync(ct))?["answer"]?.GetValue<string>();
         return string.IsNullOrEmpty(answer) ? null : answer;
     }
 

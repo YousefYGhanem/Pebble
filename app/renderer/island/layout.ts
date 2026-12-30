@@ -43,7 +43,7 @@ export function sizeFor(mode: Mode, island: Settings['island'], contentHeight: n
     case 'tucked': return { w: 120, h: 4, r: 2 }
     case 'resting': return { w: island.restingWidth, h: island.restingHeight, r: island.restingHeight / 2 }
     case 'medium': return { w: island.width, h: island.height, r: island.height / 2 }
-    case 'ask': return { w: island.askWidth, h: Math.max(island.height, contentHeight), r: 22 }
+    case 'ask': return { w: island.askWidth, h: Math.max(island.height, contentHeight), r: 28 }
     case 'open': return { w: island.openWidth, h: Math.min(MAX_OPEN_HEIGHT, Math.max(120, contentHeight)), r: 30 }
   }
 }

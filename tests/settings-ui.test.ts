@@ -22,6 +22,8 @@ test('the Settings window shows every option', () => {
   }
   walk(DEFAULTS, '')
   // a control names its option as 'a.b' (set), s.a.b (shows it), or a template like `island.${key}` with the key listed
-  const shown = (l: string) => src.includes(`'${l}'`) || src.includes(`s.${l}`) || src.includes(`'${l.split('.').at(-1)}'`)
+  // (the template's prefix must be there too: a bare 'key' elsewhere doesn't count)
+  const template = (l: string) => { const i = l.lastIndexOf('.'); return src.includes(`'${l.slice(i + 1)}'`) && src.includes(`${l.slice(0, i)}.\${`) }
+  const shown = (l: string) => src.includes(`'${l}'`) || src.includes(`s.${l}`) || template(l)
   expect(leaves.filter(l => !NOT_SHOWN.includes(l) && !AUTOMATIC.includes(l) && !BY_ACTION.test(l) && !shown(l))).toEqual([])
 })

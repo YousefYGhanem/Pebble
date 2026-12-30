@@ -43,20 +43,27 @@ static partial class Sensors
                 Thread.Sleep(100);
             }
             PdhCollectQueryData(query);
-            var gpu = Values(gpuCounter);
+            // per graphics adapter (an integrated and a dedicated GPU each have their own 3D engines): the busiest one
+            var gpu = Named(gpuCounter).GroupBy(x => AdapterOf(x.name)).Select(g => g.Sum(x => x.value)).ToList();
             var zones = Values(thermalCounter).Select(k => k - 273.15).Where(c => c is >= 30 and <= 110).ToList();
             return new JsonObject
             {
-                ["gpu"] = gpu.Count > 0 ? Math.Round(Math.Min(100, gpu.Sum())) : null,
+                ["gpu"] = gpu.Count > 0 ? Math.Round(Math.Min(100, gpu.Max())) : null,
                 ["gpuTemp"] = GpuTemperature(),
                 ["cpuTemp"] = zones.Count > 0 ? Math.Round(zones.Max()) : null
             };
         }
     }
 
-    static unsafe List<double> Values(nint counter)
+    /// <summary>The adapter part of a GPU engine instance ("pid_1_luid_0x0_0xC3E4_phys_0_eng_0_engtype_3D" → "luid_0x0_0xC3E4_phys_0").</summary>
+    public static string AdapterOf(string instance) =>
+        System.Text.RegularExpressions.Regex.Match(instance, @"luid_0x[0-9a-fA-F]+_0x[0-9a-fA-F]+_phys_\d+").Value;
+
+    static List<double> Values(nint counter) => Named(counter).Select(x => x.value).ToList();
+
+    static unsafe List<(string name, double value)> Named(nint counter)
     {
-        var list = new List<double>();
+        var list = new List<(string name, double value)>();
         if (counter == 0) return list;
         uint size = 0;
         PdhGetFormattedCounterArray(counter, PDH_FMT_DOUBLE, ref size, out _, 0);
@@ -68,7 +75,7 @@ static partial class Sensors
             for (var i = 0; i < count; i++)
             {
                 var item = buffer + i * 24; // PDH_FMT_COUNTERVALUE_ITEM_W: name pointer, then { status, pad, double }
-                if (Marshal.ReadInt32(item + 8) == 0) list.Add(BitConverter.Int64BitsToDouble(Marshal.ReadInt64(item + 16)));
+                if (Marshal.ReadInt32(item + 8) == 0) list.Add((Marshal.PtrToStringUni(Marshal.ReadIntPtr(item)) ?? "", BitConverter.Int64BitsToDouble(Marshal.ReadInt64(item + 16))));
             }
         }
         finally { Marshal.FreeHGlobal(buffer); }

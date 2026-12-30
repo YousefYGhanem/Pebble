@@ -11,6 +11,7 @@ export const windowWidth = (island: Settings['island']) => Math.max(island.openW
 /** Demo scenes for test mode (tray → Test mode): every state without a real session. */
 export const SCENES = {
   resting: 'Resting',
+  peek: 'Resting, the mouse on it',
   working: 'Working',
   ask: 'Asks permission',
   question: 'Asks a question',
@@ -43,7 +44,12 @@ export const SCENES = {
   'page-notes': 'Page: Notes',
   'page-focus': 'Page: Focus',
   'page-widgets': 'Page: Widgets (connectors)',
+  'page-actions': 'Page: Widgets with buttons',
+  'page-usage': 'Page: Agents → Usage',
+  'page-week': 'Page: Agents → History (the week)',
   'page-pip': "Page: Pip's chat",
+  'pip-thinks': 'Page: Pip thinks',
+  'pip-acts': 'Page: Pip did things',
   strip: 'Game strip',
   activity: 'A live activity (score)',
   hello: 'Hello (startup)',

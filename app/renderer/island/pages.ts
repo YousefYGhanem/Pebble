@@ -28,7 +28,7 @@ export function clock(ms: number): string {
 /** "just now", "4 min ago", "2 h ago" */
 export function ago(at: number, now: number): string {
   const m = Math.round((now - at) / 60000)
-  return m < 1 ? t('i.time.justNow') : m < 60 ? t('i.time.minAgo', { n: m }) : m < 1440 ? t('i.time.hAgo', { n: Math.round(m / 60) }) : new Date(at).toLocaleDateString()
+  return m < 1 ? t('i.time.justNow') : m < 60 ? t('i.time.minAgo', { n: m }) : m < 1440 ? t('i.time.hAgo', { n: Math.round(m / 60) }) : new Date(at).toLocaleDateString(locale())
 }
 
 /** "read 3 · edited 2 · ran 1" for this turn, in your language. */
@@ -48,7 +48,14 @@ export function detailText(d: string): string {
   if ((m = /^Done: ([\s\S]*)$/.exec(d))) return t('i.detail.doneWith', { text: m[1]! })
   if ((m = /^Sent: ([\s\S]*)$/.exec(d))) return t('i.detail.sent', { text: m[1]! })
   if ((m = /^(\S+) failed$/.exec(d))) return t('i.detail.failed', { tool: m[1]! })
-  return d
+  if ((m = /^Answered: ([\s\S]*)$/.exec(d))) return t('x.agent.answered', { text: m[1]! })
+  const fixed = STATES[d]
+  return fixed ? t(fixed) : d
+}
+const STATES: Record<string, string> = {
+  Allowed: 'x.agent.allowed', Denied: 'x.agent.denied',
+  'Not signed in: run /login in Claude Code': 'x.agent.signIn', 'A billing problem with your Claude account': 'x.agent.billing', 'Usage limit reached': 'x.agent.limit',
+  'Claude refused the request': 'x.agent.refused', "Claude's servers had a problem": 'x.agent.server', 'The answer was too long': 'x.agent.long'
 }
 
 /** The album's main colour (average of the cover, kept bright enough to glow on black), as "r, g, b". */

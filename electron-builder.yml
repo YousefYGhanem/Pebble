@@ -1,8 +1,8 @@
 # The Windows installer (npm run dist → dist/). Per-user, no admin rights. Updates come from GitHub Releases.
 appId: dev.pebble.app
 productName: Pebble
-# Chromium's own words (its menus, errors) only in Pebble's languages: the other 50 cost about 45 MB
-electronLanguages: [en-US, ar]
+# Chromium's own words (its menus, errors) only in Pebble's languages: the other 40 or so cost tens of MB
+electronLanguages: [en-US, ar, es, fr, de, pt-BR, tr, ru, zh-CN]
 copyright: Copyright © 2026 Yousef Ghanem
 directories:
   output: dist
@@ -63,6 +63,6 @@ appx:
   displayName: Pebble Pet # the name reserved in Partner Center ("Pebble" was taken); the Store requires an exact match
   applicationId: Pebble
   backgroundColor: transparent
-  languages: [en-US, ar]
+  languages: [en-US, ar, es, fr, de, pt-BR, tr, ru, zh-CN]
   # Settings → Start with Windows (a packaged app cannot add itself to the Run key)
   addAutoLaunchExtension: true

@@ -4,19 +4,24 @@
 
 1. Create the GitHub repository **YousefYGhanem/Pebble** (public) and push this folder to it. The owner and name are
    also in `electron-builder.yml` (`publish`) and `package.json` (`repository`); change both if the repo moves.
-2. Nothing else: the release workflow uses GitHub's built-in token.
+2. The update key: the repository secret `PEBBLE_UPDATE_SIGNING_KEY` holds the secret half of `build/update-key.pub`
+   (made with `node build/update-sign.cjs keygen <file>`; keep a copy of that file somewhere safe). The release
+   workflow signs each installer with it (`Pebble-Setup-<version>.exe.sig2`: the version and the installer's
+   SHA-256), and installed copies install an update only when that signature matches. Without the secret, the release
+   fails before anything is published. If the key is ever lost, the next release needs a new key, and copies installed
+   before it can't update to it by themselves.
 
 ## Every release
 
 1. Raise `"version"` in `package.json` (for example `0.2.0`).
 2. Commit, then tag and push: `git tag v0.2.0 && git push --tags`.
 3. The **Release** workflow (`.github/workflows/release.yml`) tests, builds the native helper and the installer, and
-   publishes `Pebble Setup 0.2.0.exe`, `latest.yml` and the browser extension zip as a GitHub Release (a draft until
+   publishes `Pebble-Setup-0.2.0.exe`, `latest.yml` and the browser extension zip as a GitHub Release (a draft until
    everything is uploaded).
 4. Installed copies check a minute after they start and every 6 hours, download the new version in the background and
    install it when Pebble restarts (tray → *Restart to update*, or Settings → General → Updates).
 
-To build an installer on this PC without publishing: `npm run dist` → `dist/Pebble Setup <version>.exe`.
+To build an installer on this PC without publishing: `npm run dist` → `dist/Pebble-Setup-<version>.exe`.
 
 ## Installing and removing
 

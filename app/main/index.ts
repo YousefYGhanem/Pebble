@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { execFile, spawn } from 'node:child_process'
 import path from 'node:path'
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, Notification, powerMonitor, safeStorage, screen, shell, utilityProcess } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, nativeTheme, Notification, powerMonitor, powerSaveBlocker, safeStorage, screen, shell, utilityProcess } from 'electron'
 import { CH, type Answer, type IslandState, type Usage } from '../shared/ipc'
 import { SCENES, type Scene } from '../shared/island'
 import { AGENT_NAMES, type Agent, type Session } from '../shared/state'
@@ -18,7 +18,7 @@ import { Native, nativeExe } from './native'
 import { History } from './history'
 import { Today } from './today'
 import { restLevel, type RestLevel } from './rest'
-import { emptyDay, usageAlerts } from '../shared/today'
+import { emptyDay, forecast, usageAlerts, type UsageWindow } from '../shared/today'
 import { freshWellness, wellnessAnswer, wellnessCheck } from '../shared/wellness'
 import { appName, countTime, freshScreen, topApps, type ScreenDay } from '../shared/screentime'
 import { LANG_NAMES } from '../shared/quick'
@@ -29,15 +29,17 @@ import { PipStore } from './pip'
 import { ACHIEVEMENTS, wearable } from '../shared/pip'
 import { buildTray, trayStatus } from './tray'
 import { SettingsWindow } from './settings-window'
+import { pipTools } from './ai/actions'
 import { Extras, validAction } from './extras'
 import { DropServer } from './extras/drop'
 import { allowInFirewall, checkReach } from './extras/reach'
 import { FocusGuard, guardPage, guardPreload } from './extras/guard'
 import { diskLow, emptyExtras } from '../shared/extras'
+import { stopPort } from './connectors/ports'
 import { sharedSpawner, type Child } from './connectors/shared'
 import { ConnectorHost } from './connectors/host'
 import { describePermissions } from '../shared/connectors'
-import { translate, translateOr } from '../shared/i18n'
+import { languageFor, speak, spoken, translate, translateOr } from '../shared/i18n'
 import { Chat } from './ai/chat'
 import { diagnose } from './diagnostics'
 import { Updater } from './updater'
@@ -72,13 +74,51 @@ if (process.argv.includes('--remove-hooks')) {
   app.exit(0)
 }
 
+// the made-up state the capture and record modes show (no real sessions, usage or files)
+const sampleState = (): IslandState => ({ sessions: [], settings: store.settings, theme: store.theme, usage: { claude: { fiveHour: { used: 64, resetsAt: 0 }, sevenDay: { used: 22, resetsAt: 0 } } }, widgets: [], connectors: [], history: [], pip: { done: 12, achievements: [], custom: [], sleepy: false, playing: false }, extras: emptyExtras(), chat: { provider: 'Claude Code', ready: true, messages: [], busy: false }, update: null, day: { today: { ...emptyDay(Date.now()), tasks: 6, seconds: 5400, files: 14, agents: { claude: { tasks: 6, seconds: 5400 } }, spent: { claude: { unit: '%', base: 20, prev: 31, acc: 0 } } }, yesterday: null } })
+
+// `electron . --record=<folder>`: plays <folder>/timeline.json ([["scene", ms], ...]) in an off-screen island and
+// saves 30 fps frames to <folder>/frames/00000.png..., then quits (clips for the site and posts; like --capture).
+const recordDir = process.argv.find(a => a.startsWith('--record='))?.slice(9)
+if (recordDir) {
+  app.whenReady().then(async () => {
+    const timeline = JSON.parse(fs.readFileSync(path.join(recordDir, 'timeline.json'), 'utf8')) as [Scene, number][]
+    const win = createIsland(store.settings, true)
+    ipcMain.on(CH.ready, () => win.webContents.send(CH.state, sampleState()))
+    await new Promise<void>(r => win.webContents.once('did-finish-load', () => r()))
+    const agent = process.argv.find(a => a.startsWith('--record-agent='))?.slice(15)
+    if (agent) { const u = new URL(win.webContents.getURL()); u.searchParams.set('agent', agent); await win.loadURL(u.toString()) }
+    await new Promise(r => setTimeout(r, 1500)) // hello
+    win.webContents.setFrameRate(60)
+    let last: Electron.NativeImage | null = null
+    win.webContents.on('paint', (_e, _dirty, img) => { last = img })
+    win.webContents.invalidate()
+    const out = path.join(recordDir, 'frames'); fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true })
+    const frames: Buffer[] = []
+    const total = timeline.reduce((a, [, ms]) => a + ms, 0)
+    const start = Date.now()
+    let at = 0, next = 0
+    // one frame per 1/30 s of wall time: a frame with no new paint repeats the last one
+    const tick = setInterval(() => {
+      const t = Date.now() - start
+      while (next < timeline.length && t >= at) { win.webContents.send(CH.scene, timeline[next]![0]); at += timeline[next]![1]; next++ }
+      const want = Math.floor(t / (1000 / 30))
+      while (last && frames.length <= want) frames.push(last.toPNG())
+    }, 10)
+    await new Promise(r => setTimeout(r, total + 200))
+    clearInterval(tick)
+    frames.forEach((f, i) => fs.writeFileSync(path.join(out, `${String(i).padStart(5, '0')}.png`), f))
+    app.exit(0)
+  })
+}
+
 // `electron . --capture=<folder>`: renders every test scene off-screen into <folder>/<scene>.png and quits.
 // Nothing shows on screen, no hooks are installed and no server starts (screenshot checks, docs).
 const captureDir = process.argv.find(a => a.startsWith('--capture='))?.slice(10)
 if (captureDir) {
   app.whenReady().then(async () => {
     const win = createIsland(store.settings, true)
-    ipcMain.on(CH.ready, () => win.webContents.send(CH.state, { sessions: [], settings: store.settings, theme: store.theme, usage: { claude: { fiveHour: { used: 64, resetsAt: 0 }, sevenDay: { used: 22, resetsAt: 0 } } }, widgets: [], connectors: [], history: [], pip: { done: 12, achievements: [], custom: [], sleepy: false, playing: false }, extras: emptyExtras(), chat: { provider: 'Claude Code', ready: true, messages: [], busy: false }, update: null, day: { today: { ...emptyDay(Date.now()), tasks: 6, seconds: 5400, files: 14, agents: { claude: { tasks: 6, seconds: 5400 } }, spent: { claude: { unit: '%', base: 20, prev: 31, acc: 0 } } }, yesterday: null } } satisfies IslandState))
+    ipcMain.on(CH.ready, () => win.webContents.send(CH.state, sampleState()))
     await new Promise<void>(r => win.webContents.once('did-finish-load', () => r()))
     await new Promise(r => setTimeout(r, 1500)) // hello
     fs.mkdirSync(captureDir, { recursive: true })
@@ -100,7 +140,7 @@ if (captureDir) {
     fs.writeFileSync(path.join(captureDir, 'welcome.png'), (await welcome.webContents.capturePage()).toPNG())
     app.exit(0)
   })
-} else if (!app.requestSingleInstanceLock()) app.exit(0)
+} else if (recordDir) { /* recording, above */ } else if (!app.requestSingleInstanceLock()) app.exit(0)
 else {
   // a run that doesn't end through Quit leaves this file behind: the log says so (for Settings → Report a problem)
   if (fs.existsSync(RUNNING)) log.error('the last run did not quit normally (a crash, a killed process, or Windows shutting down)')
@@ -122,6 +162,19 @@ const store = new Store(userData)
 // theme "auto": Windows' light or dark mode, also when it changes
 store.prefersDark = () => nativeTheme.shouldUseDarkColors
 store.load()
+// a new install starts in Windows' own language, when Pebble speaks it
+try {
+  const file = path.join(userData, 'settings.json')
+  const mine = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) as { general?: { welcomed?: boolean; language?: string } } : {}
+  const language = languageFor(app.getPreferredSystemLanguages())
+  if (!mine.general?.welcomed && !mine.general?.language && language !== 'en') store.update({ general: { language } })
+} catch (err) { log.warn('language not chosen:', (err as Error).message) }
+speak(store.settings.general.language)
+/** A change from a click (tray, shortcut, island): settings.json that fails its checks can't take it, so say so instead of throwing. */
+function save(patch: unknown) {
+  try { store.update(patch) }
+  catch (err) { log.warn('setting not saved:', (err as Error).message); toast(tr('m.settingsBroken'), (err as Error).message, undefined, undefined, { settings: 'advanced' }) }
+}
 // 0.5.0: the chat's default became the free AI. Someone who already used Pebble keeps Claude Code (the old default),
 // so nothing they type starts going to a new service without them choosing it.
 try {
@@ -130,7 +183,8 @@ try {
 } catch { /* a new install: nothing to keep */ }
 nativeTheme.on('updated', () => { if (store.settings.theme === 'auto') { store.load(); store.emit('change') } })
 const token = loadToken(userData)
-const chat = new Chat(userData, vault, () => ({ ...store.settings.chat, name: store.settings.pip.name }))
+const chat = new Chat(userData, vault, () => ({ ...store.settings.chat, name: store.settings.pip.name }), undefined,
+  () => (store.settings.chat.actions ? pipTools({ state: () => extras.state, act: a => extras.act(a), sessions: () => hub.list(), widgets: () => [...connectors.widgets.values()] }) : []))
 const hub = new Hub(token, {
   answerPermissions: () => store.settings.agents.claude.answerPermissions,
   webhook: (plugin, key, body) => connectors.deliver(plugin, key, body),
@@ -144,13 +198,14 @@ const connectors = new ConnectorHost({
   vault,
   approve: async m => {
     const r = await dialog.showMessageBox({
-      type: 'question', title: 'Pebble', buttons: ['Allow', 'Do not allow'], defaultId: 1, cancelId: 1, noLink: true,
-      message: `Allow the connector "${m.name}"?`,
-      detail: `${m.description}\n\nIt may:\n• ${describePermissions(m).join('\n• ')}\n\nOnly allow connectors you trust: a connector runs code on this PC with your rights, so the list above is what it says it does, not a limit.`
+      type: 'question', title: 'Pebble', buttons: [tr('i.ask.allow'), tr('allow.no')], defaultId: 1, cancelId: 1, noLink: true,
+      message: tr('allow.title', { name: m.name }),
+      detail: `${m.description}\n\n${tr('allow.may')}\n• ${describePermissions(m).join('\n• ')}\n\n${tr('allow.warn')}`
     })
     return r.response === 0
   },
   windows: () => native.request('windows.list'),
+  stopPort,
   city: () => store.settings.prayer.city
 })
 const history = new History(userData)
@@ -180,6 +235,8 @@ function hookExe(): string {
   try { if (!fs.existsSync(copy)) { fs.mkdirSync(path.dirname(copy), { recursive: true }); fs.copyFileSync(exe, copy) } return (hookExePath = copy) }
   catch (err) { log.warn('helper copy for hooks:', (err as Error).message); return exe }
 }
+// the Translate and Fix in Word questions still running (a newer one, or closing the panel, ends them)
+let translateJob: AbortController | undefined, wordJob: AbortController | undefined
 const agents = () => adapters({ port: store.settings.server.port, token, nativeExe: hookExe() })
 const documents = () => app.getPath('documents')
 let shownAnyway = false // you opened the island yourself while a game runs: it stays until the game ends
@@ -198,7 +255,8 @@ function sendState() {
   pushTimer = undefined
   const state: IslandState = { sessions: hub.list(), settings: store.settings, theme: store.theme, usage: hub.usage, history: history.items,
     pip: { done: pip.stats.done, achievements: pip.stats.achievements, custom: pip.custom, sleepy, playing: !!extras.state.media?.playing && rest !== 'off' },
-    extras: { ...extras.state, drop: drop.state },
+    // a long copy is kept whole here; the list shows its start
+    extras: { ...extras.state, clipboard: extras.state.clipboard.map(c => (c.text.length > 300 ? { ...c, text: c.text.slice(0, 300) } : c)), drop: drop.state },
     widgets: [...connectors.widgets.values()], connectors: connectors.list(), chat: chat.state(), day: today.view(),
     update: updater.status.state === 'ready' ? updater.status.version : null }
   const json = JSON.stringify(state)
@@ -353,14 +411,22 @@ function connected(a: Adapter) {
   try { return a.installed() } catch (err) { log.error(a.name, err); return false }
 }
 
-function setConnected(a: Adapter, on: boolean) {
+/** Connects or disconnects an agent; a config file that can't be read or written comes back as the message to show. */
+/** Terminals added earlier, rewritten when their block is out of date (Pebble moved, or 'Notify after' changed). */
+function refreshTerminals() {
+  const docs = documents(), hook = { nativeExe: hookExe(), minSeconds: store.settings.terminals.minSeconds }
+  for (const sh of terminals.shells(docs)) try { if (terminals.refresh(sh, hook, docs)) log.info(`terminal ${sh}: brought up to date`) } catch (err) { log.warn(`terminal ${sh}:`, (err as Error).message) }
+}
+
+function setConnected(a: Adapter, on: boolean): string | undefined {
   try {
     if (!on) a.remove()
     else if (a.install() === false) log.info(`${a.name}: you set this up yourself, Pebble leaves it alone`)
     log.info(`${a.name} ${on ? 'connected' : 'disconnected'}`)
-  } catch (err) { log.error(`${a.name}:`, err) }
-  store.update({ agents: { [a.id]: { enabled: on } } }) // remembered: an agent you switched off stays off
+  } catch (err) { log.error(`${a.name}:`, err); return `${a.name}: ${(err as Error).message}` }
+  save({ agents: { [a.id]: { enabled: on } } }) // remembered: an agent you switched off stays off
   refreshTray()
+  return undefined
 }
 
 function setTerminal(sh: terminals.Shell, on: boolean) {
@@ -379,12 +445,16 @@ function answerByKey(yes: boolean) {
   if (k) hub.answer(k.id, k.answer)
 }
 
-function bindShortcut(name: string, keys: string, fn: () => void) {
-  if (shortcuts[name] === keys) return
-  if (shortcuts[name]) globalShortcut.unregister(shortcuts[name]!)
-  shortcuts[name] = keys
-  takenShortcuts.delete(name)
-  if (keys && !globalShortcut.register(keys, fn)) { takenShortcuts.add(name); log.warn(`shortcut ${keys} is taken by another app`) }
+/** All of them each time: those that changed are let go first, so two can swap their keys. */
+function bindShortcuts(list: [name: string, keys: string, fn: () => void][]) {
+  // one that was taken is tried again (what held it may have let go), and is never ours to unregister
+  const todo = list.filter(([name, keys]) => shortcuts[name] !== keys || takenShortcuts.has(name))
+  for (const [name] of todo) if (shortcuts[name] && !takenShortcuts.has(name)) globalShortcut.unregister(shortcuts[name]!)
+  for (const [name, keys, fn] of todo) {
+    shortcuts[name] = keys
+    takenShortcuts.delete(name)
+    if (keys && !globalShortcut.register(keys, fn)) { takenShortcuts.add(name); log.warn(`shortcut ${keys} is taken by another app`) }
+  }
 }
 
 function applySettings() {
@@ -394,16 +464,18 @@ function applySettings() {
     // during development Pebble runs as "electron.exe <folder>": pass the folder along
     args: app.isPackaged ? [] : [app.getAppPath()]
   })
-  bindShortcut('toggle', s.general.toggleShortcut, toggleIsland)
-  bindShortcut('tuck', s.general.tuckShortcut, toggleTuck)
-  bindShortcut('buddy', s.general.buddyShortcut, () => void buddy())
-  bindShortcut('voice', s.general.voiceShortcut, () => showPage('chat', true))
-  bindShortcut('strip', s.general.stripShortcut, () => store.update({ island: { gameStrip: !store.settings.island.gameStrip } })) // the game strip on or off
-  bindShortcut('quick', s.general.quickShortcut, () => showPage('chat')) // Pip's page, ready to type
-  bindShortcut('mic', s.general.micShortcut, toggleMic)
-  // answer an agent from anywhere, without the mouse
-  bindShortcut('allow', s.general.allowShortcut, () => answerByKey(true))
-  bindShortcut('deny', s.general.denyShortcut, () => answerByKey(false))
+  bindShortcuts([
+    ['toggle', s.general.toggleShortcut, toggleIsland],
+    ['tuck', s.general.tuckShortcut, toggleTuck],
+    ['buddy', s.general.buddyShortcut, () => void buddy()],
+    ['voice', s.general.voiceShortcut, () => showPage('chat', true)],
+    ['strip', s.general.stripShortcut, () => save({ island: { gameStrip: !store.settings.island.gameStrip } })], // the game strip on or off
+    ['quick', s.general.quickShortcut, () => showPage('chat')], // Pip's page, ready to type
+    ['mic', s.general.micShortcut, toggleMic],
+    // answer an agent from anywhere, without the mouse
+    ['allow', s.general.allowShortcut, () => answerByKey(true)],
+    ['deny', s.general.denyShortcut, () => answerByKey(false)]
+  ])
   chatApps.apply()
   updater.apply()
   if (island) placeIsland(island, s)
@@ -412,6 +484,7 @@ function applySettings() {
   guard.apply()
   updateVisibility()
   applyRest()
+  applyAwake()
 }
 
 // ---------- resting: away, a full-screen game, on battery (settings: features.rest) ----------
@@ -427,7 +500,39 @@ function applyRest() {
   applyScreen()
 }
 
-// ---------- usage alerts: 80% and 95% of a CLI's session or week ----------
+// ---------- the PC stays awake while an agent works (Settings → Notifications; plugged in only) ----------
+let awakeId: number | undefined
+function applyAwake() {
+  const want = store.settings.features.keepAwake && !onBattery && hub.list().some(s => s.status === 'running' && s.agent !== 'cli' && s.agent !== 'web')
+  if (want === (awakeId !== undefined)) return
+  if (want) awakeId = powerSaveBlocker.start('prevent-app-suspension') // the screen may still turn off
+  else { powerSaveBlocker.stop(awakeId!); awakeId = undefined }
+  log.info(want ? 'the PC stays awake: an agent works' : 'the PC may sleep again')
+}
+
+// ---------- usage alerts: 75%, 90% and 100% of a CLI's session or week, and when a nearly full one starts over ----------
+/** A time as people say it: the hour within a day, the weekday with it further away. */
+const whenText = (at: number) => at - Date.now() < 20 * 3_600_000 ? new Date(at).toLocaleTimeString(store.settings.general.language, { hour: '2-digit', minute: '2-digit' })
+  : new Date(at).toLocaleString(store.settings.general.language, { weekday: 'long', hour: '2-digit', minute: '2-digit' })
+const resets = new Map<string, { at: number; timer: NodeJS.Timeout }>()
+/** A limit at 90% or more: you hear when it starts over. */
+function waitForReset(agent: Agent, u: Usage) {
+  for (const w of ['fiveHour', 'sevenDay', 'spend'] as UsageWindow[]) {
+    const l = u[w], key = `${agent}:${w}`, known = resets.get(key)
+    if (!l || l.used < 90 || l.resetsAt <= Date.now() || Math.abs((known?.at ?? 0) - l.resetsAt) < 60_000) continue
+    clearTimeout(known?.timer)
+    // a month's limit is further away than a timer can count (24.8 days): the next report plans it
+    if (l.resetsAt - Date.now() > 24 * 86_400_000) continue
+    const timer = setTimeout(() => {
+      resets.delete(key)
+      if (!store.settings.features.usageAlerts) return
+      toast(tr('m.usageFresh', { agent: AGENT_NAMES[agent], window: tr(`m.window.${w}`) }), tr('m.usageFreshBody'))
+      send(CH.notice, { kind: 'usageReset', agent: AGENT_NAMES[agent], window: w })
+      push(true)
+    }, l.resetsAt - Date.now() + 1000)
+    resets.set(key, { at: l.resetsAt, timer })
+  }
+}
 const alerted = new Map<string, number>()
 function usageAlert(agent: Agent, prev: Usage | undefined, next: Usage) {
   if (!store.settings.features.usageAlerts) return
@@ -441,10 +546,12 @@ function usageAlert(agent: Agent, prev: Usage | undefined, next: Usage) {
     const when = a.window === 'fiveHour' ? at.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })
       : at.toLocaleString(lang, { weekday: 'long', hour: '2-digit', minute: '2-digit' })
     const key = a.level >= 100 ? 'm.usageReached' : a.window === 'fiveHour' ? 'm.usageSession' : a.window === 'sevenDay' ? 'm.usageWeek' : 'm.usageSpend'
-    toast(tr(key, { agent: AGENT_NAMES[agent], n: a.level, window: tr(`m.window.${a.window}`) }), a.resetsAt ? tr('m.usageResets', { when }) : '')
+    const fullAt = a.level < 100 ? forecast(next[a.window], a.window, Date.now())?.fullAt : null
+    const full = fullAt ? whenText(fullAt) : undefined
+    toast(tr(key, { agent: AGENT_NAMES[agent], n: a.level, window: tr(`m.window.${a.window}`) }), [full && tr('m.usageFull', { when: full }), a.resetsAt && tr('m.usageResets', { when })].filter(Boolean).join(' · '))
     send(CH.worry)
     // and a peek on the island: a ring as full as the limit is used
-    send(CH.notice, { kind: 'usage', agent: AGENT_NAMES[agent], window: a.window, level: a.level, when: a.resetsAt ? when : '' })
+    send(CH.notice, { kind: 'usage', agent: AGENT_NAMES[agent], window: a.window, level: a.level, when: a.resetsAt ? when : '', full })
   }
 }
 
@@ -465,7 +572,7 @@ const settingsWin = new SettingsWindow({
     settings: store.settings,
     theme: store.theme,
     themes: Object.entries(store.themes()).map(([id, t]) => ({ id, name: t.name })),
-    displays: screen.getAllDisplays().map((d, i) => ({ id: d.id, label: d.label || `Screen ${i + 1} (${d.size.width}×${d.size.height})` })),
+    displays: screen.getAllDisplays().map((d, i) => ({ id: d.id, label: d.label || tr('island.screenN', { n: i + 1, size: `${d.size.width}×${d.size.height}` }) })),
     agents: agents().map(a => ({ id: a.id, name: a.name, available: a.available(), connected: connected(a) })),
     terminals: terminals.shells(documents()).map(sh => ({ id: sh, on: terminals.installed(sh, documents()), file: terminals.profileFile(sh, documents()) })),
     connectors: connectors.list().map(c => ({ ...c, webhook: connectors.webhookUrl(c.id, store.settings.server.port), fields: connectors.fields(c.id) })),
@@ -480,16 +587,22 @@ const settingsWin = new SettingsWindow({
   findCity: async name => {
     const c = await findCity(name, store.settings.general.language).catch(() => null)
     if (!c) return tr('prayer.notFound', { name })
-    store.update({ prayer: { city: c.city, lat: c.lat, lng: c.lng } })
+    save({ prayer: { city: c.city, lat: c.lat, lng: c.lng } })
   },
   editTheme: tokens => { try { store.editTheme(tokens) } catch (err) { return (err as Error).message } },
-  toggleAgent: id => { const a = agents().find(x => x.id === id); if (a) setConnected(a, !connected(a)) },
+  toggleAgent: id => { const a = agents().find(x => x.id === id); return a && setConnected(a, !connected(a)) },
   toggleTerminal: id => { const sh = terminals.shells(documents()).find(x => x === id); if (sh) setTerminal(sh, !terminals.installed(sh, documents())) },
   toggleConnector: id => connectors.setEnabled(id, !connectors.list().find(c => c.id === id)?.enabled),
   setConnector: (id, key, value) => connectors.setSetting(id, key, value),
   webhook: id => connectors.webhookUrl(id, store.settings.server.port),
   paths: { settings: store.file, themes: store.themesDir, log: logFile, connectors: connectors.configFile, plugins: connectors.userDir, outfits: pip.outfitsDir, extension: extensionDir },
   clearHistory: () => { history.clear(); push() },
+  // what the NSIS uninstaller does with --remove-hooks; the Store's uninstall runs nothing of Pebble's, so it is a button
+  removeEverywhere: () => {
+    for (const a of agents()) if (connected(a)) setConnected(a, false)
+    for (const sh of terminals.shells(documents())) if (terminals.installed(sh, documents())) setTerminal(sh, false)
+    log.info('Pebble removed from every agent and shell (Settings)')
+  },
   playScene,
   setChatKey: (p, key) => chat.setKey(p as ProviderId, key),
   icon: () => iconFile(`${store.settings.general.icon}.ico`),
@@ -518,8 +631,8 @@ function refreshTray() {
     toggleIsland, toggleTuck, openSettings: () => settingsWin.open(), reportProblem: () => settingsWin.open(false, 'report'), t: tr, tucked,
     update: u.state === 'ready' ? { version: u.version, install: () => updater.install() } : undefined,
     switches: [
-      { label: tr('m.tray.notifications'), checked: f.toasts, click: () => store.update({ features: { toasts: !f.toasts } }) },
-      { label: tr('m.tray.sounds'), checked: f.sound, click: () => store.update({ features: { sound: !f.sound } }) }
+      { label: tr('m.tray.notifications'), checked: f.toasts, click: () => save({ features: { toasts: !f.toasts } }) },
+      { label: tr('m.tray.sounds'), checked: f.sound, click: () => save({ features: { sound: !f.sound } }) }
     ]
   }, iconFile(`${store.settings.general.icon}-tray.ico`))
   updateTrayStatus()
@@ -677,12 +790,15 @@ ipcMain.on(CH.act, (e, a: unknown) => {
   if (a.do === 'settings.open') { settingsWin.open(false, a.tab); return }
   if (a.do === 'quick.translate') {
     // Pip's chat provider, as one question; only the latest one is shown
-    const job = { key: `${a.to}|${a.text}`, system: `Translate the user's text into ${LANG_NAMES[a.to] ?? a.to}. Reply with the translation only: no quotes, notes or explanations.`, text: a.text }
+    const job = { key: `${a.to}|${a.text}`, system: `Translate the user's text into ${LANG_NAMES[a.to] ?? a.to}${a.to === 'en' ? '' : ' (into English when it is that language already)'}. Reply with the translation only: no quotes, notes or explanations.`, text: a.text }
     if (!job.text.trim()) return
     if (extras.state.translated?.key === job.key && extras.state.translated.text) return
     extras.state.translated = { key: job.key }
     push()
-    chat.complete(job.system, job.text)
+    // a newer text to translate ends the one still running
+    translateJob?.abort()
+    const ctl = (translateJob = new AbortController())
+    chat.complete(job.system, job.text, ctl.signal)
       .then(text => ({ key: job.key, text: text.trim() }), (err: Error) => ({ key: job.key, error: err.message }))
       .then(r => { if (extras.state.translated?.key === job.key) { extras.state.translated = r; push() } })
     return
@@ -691,9 +807,11 @@ ipcMain.on(CH.act, (e, a: unknown) => {
   if (a.do === 'wellness') { wellnessAnswerHandler(a.what, a.done); return }
   if (a.do === 'mic.toggle') { toggleMic(); return }
   if (a.do === 'power') { native.request('power.set', { mode: a.mode }).then(() => extras.readPower()).catch(err => log.warn('power:', err.message)); return }
-  if (a.do === 'focus.sound') { store.update({ music: { focusSound: a.sound } }); return }
-  if (a.do === 'tip.seen') { const seen = store.settings.general.tipsSeen; if (!seen.includes(a.id)) store.update({ general: { tipsSeen: [...seen, a.id] } }); return }
+  if (a.do === 'focus.sound') { save({ music: { focusSound: a.sound } }); return }
+  if (a.do === 'tip.seen') { const seen = store.settings.general.tipsSeen; if (!seen.includes(a.id)) save({ general: { tipsSeen: [...seen, a.id] } }); return }
   if (a.do === 'chat.send') { void chat.send(a.text); return }
+  if (a.do === 'chat.undo') { void chat.undo(a.id); return }
+  if (a.do === 'chat.answer') { chat.answer(a.id, a.yes); return }
   if (a.do === 'chat.stop') { chat.stop(); return }
   if (a.do === 'chat.clear') { chat.clear(); return }
   if (a.do === 'chat.signIn') {
@@ -714,15 +832,19 @@ ipcMain.on(CH.act, (e, a: unknown) => {
       .then(ws => look(ws.find(w => w.hwnd === a.hwnd) ?? null)).then(() => showPage('chat')).catch(() => {})
     return
   }
-  if (a.do === 'word.close') { chat.setWord(undefined); return }
+  // closing the panel, or checking again, ends the check still running (its CLI or request too)
+  if (a.do === 'word.close') { wordJob?.abort(); chat.setWord(undefined); return }
   if (a.do === 'word.check') {
+    wordJob?.abort()
+    const ctl = (wordJob = new AbortController())
     chat.setWord({ doc: '', fixes: [], busy: true })
     void (async () => {
       try {
         const d = await readWord()
+        if (ctl.signal.aborted) return
         chat.setWord({ doc: d.name, fixes: [], busy: true })
-        chat.setWord({ doc: d.name, fixes: parseFixes(await chat.complete(FIX_PROMPT, d.text), d.text), busy: false })
-      } catch (err) { chat.setWord({ doc: chat.word?.doc ?? '', fixes: [], busy: false, error: (err as Error).message }) }
+        chat.setWord({ doc: d.name, fixes: parseFixes(await chat.complete(FIX_PROMPT, d.text, ctl.signal), d.text), busy: false })
+      } catch (err) { if (!ctl.signal.aborted) chat.setWord({ doc: chat.word?.doc ?? '', fixes: [], busy: false, error: (err as Error).message }) }
     })()
     return
   }
@@ -732,14 +854,16 @@ ipcMain.on(CH.act, (e, a: unknown) => {
     const picked = a.picks.map(i => w.fixes[i]).filter(f => !!f)
     chat.setWord({ ...w, busy: true })
     applyWord(picked)
-      .then(r => chat.setWord({ ...w, busy: false, fixes: [], done: `${r.applied} put in as tracked changes${r.missed ? `, ${r.missed} not found (the text changed)` : ''}` }))
+      .then(r => chat.setWord({ ...w, busy: false, fixes: [], done: tr(r.missed ? 'x.word.doneMissed' : 'x.word.done', { n: r.applied, missed: r.missed }) }))
       .catch(err => chat.setWord({ ...w, busy: false, error: (err as Error).message }))
     return
   }
   if (a.do === 'chat.dictate') { native.request('input.dictate').catch(err => log.warn('dictate:', err.message)); return }
   if (a.do === 'chat.say') { const m = chat.messages.find(x => x.at === a.at && x.role === 'assistant'); if (m) void say(m.text); else send(CH.play, null); return }
+  if (a.do === 'awake') { save({ features: { keepAwake: a.on } }); return }
+  if (a.do === 'widget.act') { connectors.act(a.plugin, a.id, a.row, a.button); return }
   if (a.do === 'widget.open') {
-    const link = connectors.widgets.get(`${a.plugin}/${a.id}`)?.link
+    const w = connectors.widgets.get(`${a.plugin}/${a.id}`), link = a.row === undefined ? w?.link : w?.rows?.find(r => r.id === a.row)?.link
     if (link && /^https?:\/\//.test(link)) void shell.openExternal(link)
     return
   }
@@ -807,7 +931,7 @@ app.on('web-contents-created', (_e, wc) => {
 })
 
 app.whenReady().then(async () => {
-  if (captureDir) return
+  if (captureDir || recordDir) return
   native.start()
   // Pip dances while music plays, and falls asleep when you are away
   extras.start()
@@ -826,7 +950,7 @@ app.whenReady().then(async () => {
     }
     else if (store.settings.features.peeks) send(CH.notice, n)
   })
-  extras.on('focus-done', (seconds: number) => toast(tr('m.focusOver'), tr('m.focusOverBody', { n: Math.round(seconds / 60) }), undefined, undefined, { kind: 'extras' }))
+  extras.on('focus-done', (seconds: number, wasBreak: boolean) => toast(tr(wasBreak ? 'i.focus.breakOver' : 'm.focusOver'), wasBreak ? '' : tr('m.focusOverBody', { n: Math.round(seconds / 60) }), undefined, undefined, { kind: 'extras' }))
   drop.on('change', push)
   chat.on('answered', (text: string) => { if (store.settings.chat.readAloud) void say(text) })
   // an answer streams in many small pieces: only the chat goes over, at most ~20 times a second; the whole state (and
@@ -857,6 +981,13 @@ app.whenReady().then(async () => {
   catch (err) { log.error(`port ${store.settings.server.port} is in use; agents cannot reach Pebble`, err) }
   // connect every agent found on this PC that you have not switched off (and bring older installs up to date)
   for (const a of agents()) if (store.settings.agents[a.id].enabled && a.available() && !connected(a)) setConnected(a, true)
+  // terminals added earlier run the helper from where Pebble is now (it may have moved, or the Store copy changed version)
+  refreshTerminals()
+  // the Store keeps one helper copy per version: older ones go once the terminals point at this one
+  if (process.windowsStore) try {
+    const dir = path.join(userData, 'native')
+    for (const v of fs.readdirSync(dir)) if (v !== app.getVersion()) fs.rmSync(path.join(dir, v), { recursive: true, force: true })
+  } catch {}
 
   island = createIsland(store.settings)
   island.once('ready-to-show', () => { placeIsland(island!, store.settings); island!.showInactive() })
@@ -866,6 +997,7 @@ app.whenReady().then(async () => {
   }
   hub.on('change', () => {
     push()
+    applyAwake()
     checkBackground()
     // the question that peeked into the game is answered: out of the way again
     if (peeking && !hub.list().some(s => s.ask)) { peeking = false; send(CH.peek, false); updateVisibility() }
@@ -999,11 +1131,12 @@ app.whenReady().then(async () => {
     if (seen) setTimeout(notify, 20_000).unref()
     else notify()
   })
-  hub.on('usage', (agent: Agent, prev: Usage | undefined, next: Usage) => { today.usage(agent, next); usageAlert(agent, prev, next) })
+  hub.on('usage', (agent: Agent, prev: Usage | undefined, next: Usage) => { today.usage(agent, next); usageAlert(agent, prev, next); waitForReset(agent, next) })
   onBattery = powerMonitor.isOnBatteryPower()
   powerMonitor.on('resume', () => schedulePrayer())
-  powerMonitor.on('on-battery', () => { onBattery = true; applyRest() })
-  powerMonitor.on('on-ac', () => { onBattery = false; applyRest() })
+  powerMonitor.on('on-battery', () => { onBattery = true; applyRest(); applyAwake() })
+  powerMonitor.on('on-ac', () => { onBattery = false; applyRest(); applyAwake() })
+  hub.on('cost', (agent: Agent, session: string, total: number) => today.cost(agent, session, total))
   hub.on('finished', (s: Session) => {
     history.add(s)
     if (s.agent !== 'cli' && s.prompt) {
@@ -1023,9 +1156,14 @@ app.whenReady().then(async () => {
     updateVisibility()
     applyRest()
   })
+  let voice = store.settings.chat.voice, minSeconds = store.settings.terminals.minSeconds
   store.on('change', () => {
+    if (spoken() !== store.settings.general.language) { speak(store.settings.general.language); void connectors.retell() }
     applySettings(); refreshTray(); schedulePrayer(); applyScreen(); push()
-    if (store.settings.chat.voice === 'natural' && (voices.state === 'missing' || voices.state === 'failed')) void voices.install() // you chose them: they download
+    if (store.settings.terminals.minSeconds !== minSeconds) { minSeconds = store.settings.terminals.minSeconds; refreshTerminals() }
+    // you just chose them: they download (a failed download is retried when you choose them again, not at every change)
+    if (store.settings.chat.voice !== voice && store.settings.chat.voice === 'natural' && (voices.state === 'missing' || voices.state === 'failed')) void voices.install()
+    voice = store.settings.chat.voice
   })
   updater.on('change', (s: { state: string; version?: string }) => {
     refreshTray()

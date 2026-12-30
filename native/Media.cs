@@ -73,22 +73,31 @@ static class Media
         };
     }
 
-    /// <summary>Calls changed() whenever the song, the player or play/pause changes.</summary>
+    // the latest watch's callback: Windows' handlers are added once for the helper's life and call whichever watch is current,
+    // so turning the watch off and on (tucking the island) never leaves them pointing at a stopped one
+    static volatile Action? onChange;
+    static bool hooked;
+
+    /// <summary>Calls changed() whenever the song, the player or play/pause changes (replaces the previous watch's callback).</summary>
     public static async Task Watch(Action changed)
     {
+        onChange = changed;
+        if (hooked) return;
+        hooked = true;
         var m = await Manager();
+        void Changed() => onChange?.Invoke();
         void Attach()
         {
             foreach (var s in m.GetSessions())
             {
                 if (!watched.Add(s)) continue;
-                s.MediaPropertiesChanged += (_, _) => changed();
-                s.PlaybackInfoChanged += (_, _) => changed();
-                s.TimelinePropertiesChanged += (_, _) => changed();
+                s.MediaPropertiesChanged += (_, _) => Changed();
+                s.PlaybackInfoChanged += (_, _) => Changed();
+                s.TimelinePropertiesChanged += (_, _) => Changed();
             }
         }
-        m.SessionsChanged += (_, _) => { Attach(); changed(); };
-        m.CurrentSessionChanged += (_, _) => changed();
+        m.SessionsChanged += (_, _) => { Attach(); Changed(); };
+        m.CurrentSessionChanged += (_, _) => Changed();
         Attach();
     }
 }

@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, test, expect } from 'vitest'
 import { batteryAlerts, diskLow, focusFinished, focusLeft, nextDue, noticesFor, todayProgress, toggleTodo, trimClips, looksSecret, lyricIndex, maskSecret, positionNow, type Media } from '../app/shared/extras'
-import { Lyrics, parseLrc, plainTitle } from '../app/main/extras/lyrics'
+import { Lyrics, parseLrc, plainTitle, pruneLyrics } from '../app/main/extras/lyrics'
 import { guardActive, matchSite } from '../app/main/extras/guard'
 import { DropServer, lanAddress, safeName } from '../app/main/extras/drop'
 import { validAction } from '../app/main/extras'
@@ -49,6 +49,24 @@ test('lyrics are asked once per song and cached on disk (also "none")', async ()
   expect(asked.at(-2)).toContain('track_name=Hit&artist_name=Other+Band')
 })
 
+test('"no lyrics" is asked again after a month, and lyrics older than half a year are pruned', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-lyrics-'))
+  const song = { title: 'Rare', artist: 'Band', album: 'A', durationMs: 0 } as Parameters<Lyrics['get']>[0]
+  let asked = 0
+  const l = new Lyrics(dir, async () => { asked++; return null })
+  expect(await l.get(song)).toBeNull()
+  const [file] = fs.readdirSync(path.join(dir, 'lyrics')).map(f => path.join(dir, 'lyrics', f))
+  expect(await l.get(song)).toBeNull()
+  expect(asked).toBe(2) // the exact song and a search, once
+  const old = new Date(Date.now() - 40 * 86_400_000)
+  fs.utimesSync(file!, old, old)
+  await l.get(song)
+  expect(asked).toBe(4)
+  fs.utimesSync(file!, new Date(0), new Date(0))
+  pruneLyrics(path.join(dir, 'lyrics'))
+  expect(fs.existsSync(file!)).toBe(false)
+})
+
 test('a failed lookup is not cached, so it is asked again later', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-lyrics-'))
   let calls = 0
@@ -84,6 +102,10 @@ test('phone drop helpers: the LAN address, safe file names', () => {
   expect(lanAddress({ 'Ethernet': net('8.8.8.8') })).toBeNull()
   expect(safeName('..\\..\\Windows\\evil.exe')).toBe('evil.exe')
   expect(safeName('a:b?.png')).toBe('a_b_.png')
+  expect(safeName('evil.exe. ')).toBe('evil.exe')
+  expect(safeName('CON.txt')).toBe('_CON.txt')
+  expect(safeName('nul')).toBe('_nul')
+  expect(safeName('console.log')).toBe('console.log')
   expect(safeName('')).toBe('file')
 })
 
@@ -100,10 +122,15 @@ describe.skipIf(!lanAddress())('phone drop server', () => {
       const base = `${u.origin}${u.pathname}`
       expect(drop.state!.qr.startsWith('data:image/svg+xml;base64,')).toBe(true)
       expect((await fetch(`${u.origin}/wrongkey`)).status).toBe(404)
+      const net = await import('node:net')
+      expect(await new Promise<string>(r => { const s = net.connect(Number(u.port), u.hostname, () => s.write('GET // HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n')); let b = ''; s.on('data', d => { b += d }).on('close', () => r(b)) })).toContain('400')
       const page = await (await fetch(base)).text()
       expect(page).toContain('report.txt')
       expect(drop.state!.connected).toBe(true)
-      expect(await (await fetch(`${base}/file/0`)).text()).toBe('hello phone')
+      // links name the file, not its place on the shelf (a file added meanwhile must not change what a link gets)
+      const link = page.match(/href="[^"]*\/file\/([0-9a-f]+)"/)![1]
+      expect(await (await fetch(`${base}/file/${link}`)).text()).toBe('hello phone')
+      expect((await fetch(`${base}/file/0`)).status).toBe(404)
       const received = new Promise<string[]>(r => drop.once('received', r))
       expect((await fetch(`${base}/upload?name=${encodeURIComponent('../photo.jpg')}`, { method: 'PUT', body: 'jpegbytes' })).status).toBe(200)
       const [saved] = await received

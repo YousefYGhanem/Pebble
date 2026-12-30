@@ -19,7 +19,7 @@
   import Wave from './Wave.svelte'
   import { fly } from 'svelte/transition'
   import { emitPeak } from './peak'
-  import { PAGES, albumColor, clock, hhmm, type Page } from './pages'
+  import { PAGES, albumColor, clock, detailText, hhmm, type Page } from './pages'
   import { BATTERY_LOW, focusLeft, lyricIndex, positionNow, type Action, type ExtrasState } from '../../shared/extras'
   import type { Widget } from '../../shared/connectors'
   import type { ChatState } from '../../shared/chat'
@@ -27,8 +27,10 @@
   import { playNoise } from './noise'
   import { RectSpring, Spring, contentOpacity, jelly, type Rect } from './spring'
   import { modeFor, rank, sizeFor, type Mode } from './layout'
-  import { drawIsland, drawSplitPill, islandPath } from './draw'
+  import { drawIsland, drawSplitPill, islandLength, islandPath } from './draw'
   import { dayStart, drawSkin, skinFor } from './skins'
+  import { Light, drawLap, drawLight, lapWait, rgbOf } from './light'
+  import Words from './Words.svelte'
   import Icon from './Icon.svelte'
   import StatusMark from './StatusMark.svelte'
   import { undo } from './undo.svelte'
@@ -36,7 +38,7 @@
   import { pipColors, restingEyes } from '../../shared/pip'
   import { confetti, hearts, particlesAlive, stepParticles } from './particles'
   import { moodFor, outfitFor, type Mood } from '../../shared/pip'
-  import { sceneSetup } from './scenes'
+  import { sceneSetup, type SceneSetup } from './scenes'
 
   // ---------- state (Svelte) ----------
   let view = $state<IslandState | null>(null)
@@ -50,17 +52,22 @@
   let now = $state(Date.now())
   let contentHeight = $state(0)
   let systemReduced = $state(matchMedia('(prefers-reduced-motion: reduce)').matches)
-  let canvas = $state<HTMLCanvasElement>()
+  let canvas = $state<HTMLCanvasElement>(), lapCanvas = $state<HTMLCanvasElement>()
   let clip = $state<HTMLDivElement>()
   let content = $state<HTMLDivElement>()
   let selected = $state<string>() // the session shown on the Agents page
   let page = $state<Page>('home')
   const started = dayStart() // living skins: how long today has been
+  let hover = $state(false) // the mouse is on the island
+  let stage = $state<{ x: number; y: number } | null>(null) // Pip thinks: the place his chat page keeps for him
   let dropping = $state(false) // a file is being dragged over the island
   let album = $state<string | null>(null) // the album's colour, "r, g, b"
   let sceneExtras = $state<Partial<ExtrasState>>({})
   let sceneWidgets = $state<Widget[] | null>(null)
   let sceneChat = $state<ChatState | null>(null)
+  let sceneUsage = $state<SceneSetup['usage']>()
+  let sceneDays = $state<SceneSetup['days']>()
+  let sceneTab = $state<SceneSetup['tab']>()
 
   const sessions = $derived(scene ? sceneSessions : (view?.sessions ?? []))
   // when each session stopped (an error, a usage limit), as the island first saw it: a stop goes quiet after a while
@@ -88,7 +95,7 @@
   function remindDone(how: 'done' | 'snooze') {
     if (!reminder) return
     if (reminder.wellness) act({ do: 'wellness', what: reminder.wellness, done: how === 'done' })
-    else act(how === 'done' ? { do: 'todo.toggle', id: reminder.id } : { do: 'todo.snooze', id: reminder.id, minutes: 10 })
+    else act(how === 'done' ? { do: 'todo.done', id: reminder.id } : { do: 'todo.snooze', id: reminder.id, minutes: 10 })
     reminder = null
   }
   let noticeN = 0
@@ -115,13 +122,53 @@
   const medium = $derived<'strip' | 'drop' | 'reminder' | 'notice' | 'music' | 'agent' | 'activity' | 'focus' | 'timer'>(extras?.strip ? 'strip' : dropping ? 'drop' : reminder ? 'reminder' : notice ? 'notice' : extras?.timers.length && !busy ? 'timer' : music && !(busy && busy.status === 'error') ? 'music' : busy ? 'agent' : activity ? 'activity' : focusOn ? 'focus' : 'agent')
   const chips = $derived(view ? [view.settings.island.chips.left, view.settings.island.chips.right] : ['none', 'none'])
   const chipCount = $derived(chips.filter(c => c !== 'none').length)
-  const lyric = $derived(extras?.lyrics && extras.media ? extras.lyrics[lyricIndex(extras.lyrics, positionNow(extras.media, now) + 250)]?.text ?? '' : '')
+  const lyricAt = $derived(extras?.lyrics && extras.media ? lyricIndex(extras.lyrics, positionNow(extras.media, now) + 250) : -1)
+  const lyric = $derived(extras?.lyrics && extras.media ? extras.lyrics[lyricAt]?.text ?? '' : '')
   let battery = $state<{ level: number; charging: boolean } | null>(null)
   const reduced = $derived(view ? (view.settings.motion.mode === 'system' ? systemReduced : view.settings.motion.mode === 'reduced') : false)
+  /** resting, the mouse on it: a peek at the time and the weather (chips, if you chose any, already say something) */
+  const peeking = $derived(phase === 'normal' && mode === 'resting' && hover && !chipCount)
+  const sky = $derived(widgets.find(w => w.plugin === 'weather' && w.kind === 'chip')?.text)
+  /** the small island is about an agent: Pip stands in front, on the left */
+  const agentLine = $derived(mode === 'medium' && medium === 'agent' && !!top)
+  /** a task just finished: a bigger line for a moment */
+  const bigDone = $derived(agentLine && top!.status === 'done' && now - top!.at < 6000 && view?.settings.island.compact === 'detailed')
+  /** the ask card has room for a big Pip */
+  const bigAsk = $derived(mode === 'ask' && (view?.settings.island.askWidth ?? 0) >= 380)
+  const chatBusy = $derived(mode === 'open' && page === 'chat' && !!(sceneChat ?? view?.chat)?.busy)
+  const rtl = $derived(WORDS[locale()]?.['language.dir'] === 'rtl')
+
+  /** Pip's light: its colour, how strong (0–100), and where it comes from when that is not Pip (from the centre) */
+  const lit = $derived.by((): { color: string; power: number; x?: number } => {
+    if (!view) return { color: '#fff', power: 0 }
+    const tok = view.theme.tokens, status = top?.status ?? 'ready'
+    const song = album ? `rgb(${album})` : tok.accent
+    if (mode === 'ask') return { color: tok.question, power: 85 }
+    if (mode === 'open') {
+      if (page === 'music' && extras?.media) return { color: song, power: 40, x: (rtl ? 1 : -1) * (target.w / 2 - 100) }
+      if (page === 'agents' && status !== 'ready') return { color: tok[status], power: 45 }
+      if (page === 'chat') return { color: tok.accent, power: chatBusy ? 100 : 40 }
+      return { color: tok.accent, power: 30 }
+    }
+    if (mode === 'medium') {
+      if (medium === 'strip' || medium === 'drop') return { color: tok.text, power: 0 }
+      if (medium === 'music') return { color: song, power: 60, x: -(target.w / 2 - 26) }
+      if (medium === 'notice') return { color: notice?.tone === 'warn' ? tok.question : notice?.tone === 'ok' ? tok.done : tok.running, power: 40 }
+      if (medium === 'reminder') return { color: tok.question, power: 45 }
+      if (medium === 'agent' && status !== 'ready') return { color: tok[status], power: status === 'running' ? 55 : 75 }
+      return { color: tok.accent, power: 35 }
+    }
+    return { color: tok.text, power: mode === 'tucked' ? 0 : peeking ? 18 : 10 }
+  })
+  /** someone works on what you see: a light runs round the edge */
+  const lapping = $derived((agentLine && top!.status === 'running') || chatBusy)
+
   const target = $derived.by(() => {
     if (!view) return { w: 0, h: 0, r: 0 }
     const t0 = sizeFor(mode, view.settings.island, contentHeight)
-    const t = mode === 'medium' && medium === 'notice' && notice ? { w: Math.max(t0.w, 340), h: Math.max(t0.h, 52), r: 26 }
+    const t = peeking ? { w: Math.max(t0.w, 264), h: Math.max(t0.h, 42), r: Math.max(t0.h, 42) / 2 }
+      : bigDone ? { w: Math.max(t0.w, 380), h: Math.max(t0.h, 56), r: 28 }
+      : mode === 'medium' && medium === 'notice' && notice ? { w: Math.max(t0.w, 340), h: Math.max(t0.h, 52), r: 26 }
       : mode === 'medium' && medium === 'strip' ? { w: Math.min(640, 50 + 66 * stripCount), h: 24, r: 12 }
       : mode === 'medium' && view.settings.island.compact === 'minimal' ? { ...t0, w: Math.min(t0.w, 200) } : t0
     const room = chips.reduce((n, c) => n + (c === 'none' ? 0 : c.startsWith('widget:') ? 110 : 52), 0)
@@ -139,6 +186,8 @@
   const eyes = new Spring(0) // 0 closed … 100 open
   const eyeDx = new Spring(0) // eyes relative to the island's centre / top
   const eyeY = new Spring(16)
+  const pipS = new Spring(20) // Pip's size
+  const light = new Light()
   let kickAt = -1, running = false, last = 0, byeThen: (() => void) | null = null
 
   // ---------- Pip ----------
@@ -182,11 +231,14 @@
     top0.target = s.style === 'floating' && mode !== 'tucked' ? s.offsetTop : 0
     splitW.target = (split || (medium === 'music' && !!busy)) && phase === 'normal' && (mode === 'medium' || mode === 'resting') ? 36 : 0
     // open: in the top right corner (every page header keeps that room free: .pip-room)
-    eyeDx.target = mode === 'medium' ? target.w / 2 - 26 : mode === 'ask' ? target.w / 2 - 30 : mode === 'open' ? target.w / 2 - 50 : 0
-    eyeY.target = mode === 'ask' ? 20 : mode === 'open' ? 22 : target.h / 2
-    if (reduced) for (const sp of [top0, splitW, eyeDx, eyeY]) { sp.value = sp.target; sp.velocity = 0 }
+    // an agent's line and question: in front, on the left; thinking: in the middle of his page
+    eyeDx.target = agentLine ? -(target.w / 2 - 28) : mode === 'medium' ? target.w / 2 - 26 : bigAsk ? -(target.w / 2 - 62) : mode === 'ask' ? target.w / 2 - 30
+      : mode === 'open' ? (stage ? stage.x : target.w / 2 - 44) : 0
+    eyeY.target = mode === 'open' ? (stage ? stage.y : 28) : mode === 'ask' && !bigAsk ? 20 : target.h / 2
+    pipS.target = bigAsk ? 54 : mode === 'open' ? (stage ? 40 : 28) : bigDone ? 32 : Math.min(26, Math.max(10, target.h * 0.62))
+    if (reduced) for (const sp of [top0, splitW, eyeDx, eyeY, pipS]) { sp.value = sp.target; sp.velocity = 0 }
     if (reduced && phase === 'normal') rect.snap(target)
-    void top?.status, view.theme // a colour change needs a frame too
+    void lit, lapping, view.theme // a colour change needs a frame too
     wake()
   })
 
@@ -203,7 +255,7 @@
         cheer('done')
         if (x.startedAt && Date.now() - x.startedAt > 120_000) celebrate() // a long task
       }
-      if (x.ask && before !== 'question') { alerted = t('i.sr.asks', { project: x.project, text: x.ask.kind === 'permission' ? x.ask.summary : x.detail }); kick(); say('question') }
+      if (x.ask && before !== 'question') { alerted = t('i.sr.asks', { project: x.project, text: x.ask.kind === 'permission' ? x.ask.summary : detailText(x.detail) }); kick(); say('question') }
       if (x.status === 'error' && before && before !== 'error') said = t('i.sr.stopped', { project: x.project })
     }
     lastStatus = Object.fromEntries(list.map(x => [x.id, x.status]))
@@ -231,7 +283,9 @@
     if (s.extras.art !== lastArt) { lastArt = s.extras.art; album = null; if (lastArt) albumColor(lastArt).then(c => (album = c)) }
   })
   let prevFocus: ExtrasState['focus'] = null, lastArt: string | null = null, prevSleepy = false, lastUpdate: string | null = null
-  window.pebble.onPeak(emitPeak)
+  // while frames run (Pip dances to the music) the wave moves with them: two clocks would paint the window twice as often
+  let level: number | null = null
+  window.pebble.onPeak(p => { if (running) level = p; else emitPeak(p) })
   ;(navigator as Navigator & { getBattery?: () => Promise<{ level: number; charging: boolean; addEventListener(e: string, f: () => void): void }> }).getBattery?.().then(b => {
     const read = () => (battery = { level: Math.round(b.level * 100), charging: b.charging })
     read(); b.addEventListener('levelchange', read)
@@ -270,8 +324,8 @@
   const act = (a: Action) => { if (!scene) window.pebble.act(a) }
   window.pebble.onExpand(id => { tucked = false; open = true; if (id) { selected = id; queueMicrotask(() => (page = 'agents')) } })
   // a shortcut opened a page (voice: start listening in the chat's message box)
-  let listen = $state(0)
-  window.pebble.onPage((p, l) => { tucked = false; open = true; queueMicrotask(() => (page = p as Page)); if (l) listen++ })
+  let listen = $state(false)
+  window.pebble.onPage((p, l) => { tucked = false; open = true; queueMicrotask(() => (page = p as Page)); if (l) listen = true })
   let voice: HTMLAudioElement | undefined
   window.pebble.onWorry(() => { worriedAt = Date.now(); kick(); say('question'); later(4100) })
   window.pebble.onPlay(url => { voice?.pause(); voice = url ? new Audio(url) : undefined; void voice?.play() })
@@ -306,7 +360,8 @@
     else if (n.kind === 'timer') { peek({ icon: 'focus', title: t('i.timer.done'), sub: n.text || t('i.timer.name'), tone: 'ok' }); say('done') }
     else if (n.kind === 'prayer') { peek({ icon: 'moon', title: t(`prayer.${n.name}`), sub: t('i.prayer.now'), tone: 'ok' }); say('done') }
     else if (n.kind === 'usage') peek({ icon: 'agents', title: t(n.level >= 100 ? 'i.peek.usageReached' : 'i.peek.usageTitle', { agent: n.agent, n: n.level }),
-      sub: `${t(`i.usage.${n.window}`)}${n.when ? ` · ${t('i.usage.resets', { when: n.when })}` : ''}`, value: `${n.level}%`, ring: n.level / 100, tone: 'warn' })
+      sub: `${t(`i.usage.${n.window}`)}${n.when ? ` · ${t('i.usage.resets', { when: n.when })}` : ''}${n.full ? ` · ${t('i.usage.full', { when: n.full })}` : ''}`, value: `${n.level}%`, ring: n.level / 100, tone: 'warn' })
+    else if (n.kind === 'usageReset') { peek({ icon: 'agents', title: t('i.peek.usageFresh', { agent: n.agent }), sub: t(`i.usage.${n.window}`), value: '0%', ring: 0, tone: 'ok' }); cheer('done') }
     else if (n.kind === 'device') peek({ icon: 'speaker', title: /\(([^)]+)\)/.exec(n.name)?.[1] ?? n.name, sub: t('i.peek.deviceSub') })
     else if (n.kind === 'caps') peek({ icon: 'keyboard', title: 'Caps Lock', value: t(n.on ? 'i.peek.on' : 'i.peek.off'), tone: n.on ? 'warn' : 'info' })
     else if (n.kind === 'keyboard') peek({ icon: 'keyboard', title: t('i.peek.keyboardTitle'), value: languageName(n.lang) })
@@ -325,8 +380,11 @@
     sceneExtras = setup.extras ?? {}
     sceneWidgets = setup.widgets ?? null
     sceneChat = setup.chat ?? null
+    sceneUsage = setup.usage
+    sceneDays = setup.days
+    sceneTab = setup.tab
     dropping = !!setup.dropping
-    open = !!setup.open; tucked = !!setup.tucked; split = !!setup.split
+    open = !!setup.open; tucked = !!setup.tucked; hover = !!setup.hover; split = !!setup.split
     if (setup.page) { const p = setup.page; queueMicrotask(() => (page = p)) }
     lastStatus = {}
     if (phase === 'gone' && s !== 'bye') phase = 'normal' // another scene after the goodbye scene
@@ -390,26 +448,59 @@
       if (rect.h.target === 0 && rect.h.value < 0.6) { const then = byeThen; byeThen = null; phase = 'gone'; rect.snap(DOT); then?.() }
     }
     rect.step(dt, speed)
-    for (const [sp, response] of [[top0, 0.38], [splitW, 0.38], [eyes, 0.2], [eyeDx, 0.38], [eyeY, 0.38], [lookX, 0.25], [lookY, 0.25]] as const) sp.step(dt, response / speed, 1)
+    for (const [sp, response] of [[top0, 0.38], [splitW, 0.38], [eyes, 0.2], [eyeDx, 0.38], [eyeY, 0.38], [pipS, 0.4], [lookX, 0.25], [lookY, 0.25]] as const) sp.step(dt, response / speed, 1)
+    light.step(dt, speed)
     if (kickAt >= 0 && t - kickAt > 1200) kickAt = -1
 
     let mood: Mood = 'idle'
     try { mood = draw(t, dt) } catch (err) { console.error('island frame:', err) } // one bad frame must never stop the island
+    if (level !== null) { emitPeak(level); level = null }
 
-    const moving = !rect.settled || [top0, splitW, eyes, eyeDx, eyeY, lookX, lookY].some(sp => !sp.settled)
+    const moving = !rect.settled || !light.settled || [top0, splitW, eyes, eyeDx, eyeY, pipS, lookX, lookY].some(sp => !sp.settled)
     const blinking = t - blinkAt < 160
     // what moves by itself: some moods and the split pill's running line (held still with reduced motion), particles
-    const lively = !reduced && (mood === 'dizzy' || mood === 'dancing' || (splitW.value > 0.5 && top?.status !== 'done')) || particlesAlive()
-    if (moving || blinking || lively || kickAt >= 0 || phase === 'hello' || phase === 'bye') next()
+    const lively = !reduced && (mood === 'dizzy' || mood === 'dancing' || (splitW.value > 0.5 && top?.status !== 'done'))
+    if (moving || blinking || particlesAlive() || kickAt >= 0 || phase === 'hello' || phase === 'bye') next()
+    // only the dance or the running line moves: 20 fps is enough for them, for hours of music or a long agent run
+    else if (lively) setTimeout(() => requestAnimationFrame(frame), 50)
     else running = false
   }
 
+  // the light that runs round the edge while someone works: smooth, on a canvas of its own as big as the island, so the
+  // rest of the island is not drawn again for it
+  let lapBox: { x: number; y: number; w: number; h: number; r: number } | null = null
+  $effect(() => {
+    const c = lapCanvas
+    if (!c) return
+    let id = 0, timer: ReturnType<typeof setTimeout>, from = 0
+    const EAR = 10 // the notch's curves reach past its sides
+    const step = (t: number) => {
+      const period = chatBusy ? 3000 : 3600, notch = view?.settings.island.style === 'notch'
+      timer = setTimeout(() => (id = requestAnimationFrame(step)), lapBox ? lapWait(islandLength(lapBox, notch), period) : 22)
+      if (!lapBox || !view) return
+      from ||= t
+      const b = lapBox, dpr = devicePixelRatio, W = Math.ceil((b.w + 2 * EAR) * dpr), H = Math.ceil(b.h * dpr)
+      if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.width = `${W / dpr}px`; c.style.height = `${H / dpr}px` }
+      c.style.transform = `translate(${b.x - EAR}px, ${b.y}px)`
+      const ctx = c.getContext('2d')!
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, W, H)
+      const fade = Math.min(1, (t - from) / 400)
+      drawLap(ctx, { ...b, x: EAR, y: 0 }, light, notch, (t / period) % 1, fade * (view.theme.tokens.light ?? 1))
+    }
+    id = requestAnimationFrame(step)
+    return () => { clearTimeout(timer); cancelAnimationFrame(id) }
+  })
+
   function draw(t: number, dt: number): Mood {
     const ctx = canvas!.getContext('2d')!
-    const W = innerWidth, H = innerHeight, dpr = devicePixelRatio
+    // a small island at rest needs only the top of the window (its shadow counted): every frame uploads the whole canvas
+    const small = mode !== 'open' && mode !== 'ask' && rect.settled && top0.settled && kickAt < 0 && phase === 'normal' && !particlesAlive()
+    const W = innerWidth, H = small ? Math.min(innerHeight, Math.ceil((top0.value + rect.value.h + 24) / 64) * 64) : innerHeight, dpr = devicePixelRatio
     if (canvas!.width !== Math.round(W * dpr) || canvas!.height !== Math.round(H * dpr)) {
       canvas!.width = Math.round(W * dpr)
       canvas!.height = Math.round(H * dpr)
+      canvas!.style.height = `${H}px`
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, W, H)
@@ -433,6 +524,10 @@
       // the album's colour while music plays, else a neutral light
       edge: thin ? undefined : music && album ? album : '255, 255, 255'
     })
+    light.aim(rgbOf(ctx, lit.color), lit.power, lit.x ?? eyeDx.target)
+    if (reduced) light.snap()
+    drawLight(ctx, box, light, { notch: s.island.style === 'notch', y: eyeY.value, strength: tok.light ?? 1 })
+    lapBox = box
     // tucked, the line's pattern says the state without its colour: dashed = stopped, dotted = needs you
     if (thin && (status === 'error' || status === 'question')) {
       const step = status === 'error' ? 14 : 7, gap = status === 'error' ? 5 : 3
@@ -471,9 +566,10 @@
     if (openness > 0.02 && h > 14 && mode !== 'tucked') {
       const hat = !!outfit && (HATS.has(outfit) || images.has(outfit))
       // a hat needs room in the small island: Pip gets a little smaller and sits a little lower
-      const size = Math.min(24, Math.max(10, h * 0.62)) * (hat && h < 44 ? 0.8 : 1)
+      const size = Math.min(pipS.value, h * 0.8) * (hat && h < 60 ? 0.8 : 1)
       const x = W / 2 + eyeDx.value * (w / Math.max(1, rect.target.w))
-      const y = box.y + Math.min(eyeY.value, h / 2) + (hat && h < 44 ? size * 0.22 : 0)
+      const mid = Math.min(eyeY.value, Math.max(h / 2, h - size * 0.8))
+      const y = box.y + (!hat ? mid : h < 60 ? mid + size * 0.22 : Math.max(mid, size * 1.22))
       const bt = (t - blinkAt) / 140
       const blink = bt >= 0 && bt < 1 && (mood === 'idle' || mood === 'curious' || mood === 'focused')
       const look = pipColors(s.pip, tok)
@@ -546,15 +642,15 @@
 
   function setHover(on: boolean) {
     if (on === hovering) return
-    hovering = on
+    hovering = hover = on
     window.pebble.catchMouse(catching())
     clearTimeout(hoverTimer)
     if (on) {
       clearTimeout(leaveTimer)
       if (mode === 'tucked') hoverTimer = setTimeout(() => (tucked = false), 500)
-      else if (view?.settings.island.openOn === 'hover' && (mode === 'resting' || mode === 'medium') && !holding()) hoverTimer = setTimeout(openIfResting, 350)
+      else if (view?.settings.island.openOn === 'hover' && (mode === 'resting' || mode === 'medium') && !holding()) hoverTimer = setTimeout(openIfResting, peeking ? 800 : 350) // resting, the peek comes first
     } else if (open) {
-      leaveTimer = setTimeout(() => { if (!hovering && !shown.some(x => x.ask) && !typing()) open = false }, 700)
+      leaveTimer = setTimeout(() => { if (!hovering && !shown.some(x => x.ask) && !typing() && !view?.chat?.messages.at(-1)?.actions?.some(d => d.state === 'waiting')) open = false }, 700)
     }
   }
 
@@ -644,6 +740,7 @@
 </script>
 
 <canvas bind:this={canvas}></canvas>
+{#if lapping && !reduced}<canvas class="lap" bind:this={lapCanvas}></canvas>{/if}
 
 {#if view}
   <div class="sr-only" role="status">{said}</div>
@@ -651,7 +748,7 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <div class="clip" class:reduced bind:this={clip} role="region" aria-label={t('i.island.name')} onclick={onClick} oncontextmenu={onRightClick}
     title={mode === 'resting' || mode === 'medium' ? t('i.island.hint') : mode === 'tucked' ? t('i.island.tuckedHint') : undefined}>
-    <div class="content mode-{mode}" dir={mode === 'open' && WORDS[locale()]?.['language.dir'] === 'rtl' ? 'rtl' : 'ltr'} class:micmuted={!!extras?.mic} class:minimal={view.settings.island.compact === 'minimal'} bind:this={content} bind:offsetHeight={contentHeight} style:width="{target.w}px">
+    <div class="content mode-{mode}" dir={mode === 'open' && rtl ? 'rtl' : 'ltr'} class:micmuted={!!extras?.mic} class:agentic={agentLine} class:minimal={view.settings.island.compact === 'minimal'} bind:this={content} bind:offsetHeight={contentHeight} style:width="{target.w}px">
       {#if (mode === 'resting' || mode === 'medium') && extras?.mic}
         <!-- the microphone is muted for every app: a reminder while it is -->
         <div class="micoff" title={t('i.peek.micOff')} style:height="{mode === 'resting' ? view.settings.island.restingHeight : view.settings.island.height}px"><Icon name="micoff" size={12} /></div>
@@ -669,6 +766,11 @@
               {:else if c.startsWith('widget:')}<span class="wchip">{chipText(c)}</span>{/if}
             </span>
           {/each}
+        </div>
+      {:else if peeking}
+        <div class="chips peektime" style:height="{target.h}px">
+          <span class="chip">{new Date(now).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' })}</span>
+          <span class="chip right quiet">{sky ?? new Date(now).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric' })}</span>
         </div>
       {:else if mode === 'medium' && medium === 'strip' && extras}
         <!-- in a full-screen game: the time and the PC's load, small, clicks go to the game -->
@@ -706,7 +808,10 @@
           {#if extras.art}<img class="mini-cover" src={extras.art} alt="" />{:else}<Icon name="music" size={14} />{/if}
           <span class="title lyric">
             {#key lyric || extras.media.title}
-              <span class="roll" in:fly={{ y: reduced ? 0 : 12, duration: reduced ? 0 : 260 }}>{lyric || extras.media.title}</span>
+              <span class="roll" in:fly={{ y: reduced ? 0 : 12, duration: reduced ? 0 : 260 }}>
+                {#if lyric && !reduced}{@const l = extras.lyrics![lyricAt]!}<Words text={lyric} elapsed={positionNow(extras.media, Date.now()) + 250 - l.t} length={(extras.lyrics![lyricAt + 1]?.t ?? l.t + 5000) - l.t} playing={extras.media.playing} />
+                {:else}{lyric || extras.media.title}{/if}
+              </span>
             {/key}
           </span>
           <Wave color={album ? `rgb(${album})` : 'var(--text)'} />
@@ -726,23 +831,30 @@
       {:else if mode === 'medium' && medium === 'focus' && extras?.focus}
         <div class="line" style:height="{view.settings.island.height}px"><Icon name="focus" size={14} /><span class="title">{t('i.island.focus', { time: clock(focusLeft(extras.focus, now) * 1000), state: extras.focus.left !== undefined ? t('i.home.paused') : t('i.home.left') })}</span></div>
       {:else if mode === 'medium' && top}
-        <div class="line" style:height="{view.settings.island.height}px">
-          <StatusMark status={top.status} />
-          <span class="title">{top.project} · {top.detail || t(`i.status.${top.status}`)}</span>
-          {#if shown.length > 1}<span class="count">+{shown.length - 1}</span>{/if}
+        <div class="line agent" class:big={bigDone} style:height="{target.h}px">
+          {#if bigDone}
+            <span class="ptext"><b>{top.project}</b><small>{detailText(top.detail) || t('i.status.done')}</small></span>
+            <svg class="tick" viewBox="0 0 32 32" role="img" aria-label={t('i.status.done')}><circle cx="16" cy="16" r="13" pathLength="100" /><path d="M10 16.5l4.2 4.2L22.5 12" pathLength="100" /></svg>
+          {:else}
+            <b class="project">{top.project}</b>
+            <span class="title">{detailText(top.detail) || t(`i.status.${top.status}`)}</span>
+            {#if shown.length > 1}<span class="count">+{shown.length - 1}</span>{/if}
+            {#if top.status === 'running' && top.startedAt}<span class="count since">{clock(now - top.startedAt)}</span>{/if}
+            <StatusMark status={top.status} />
+          {/if}
         </div>
       {:else if mode === 'ask' && asking?.ask}
         {@const s = asking}
         {@const ask = asking.ask}
         {@const waitingCount = shown.filter(x => x.ask).length}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <div class="ask" onclick={e => e.stopPropagation()}>
+        <div class="ask" class:big={bigAsk} onclick={e => e.stopPropagation()}>
           {#if tip === 'ask'}<div class="who tipline">{t('i.tip.ask', { keys: view.settings.general.toggleShortcut.replace('Control', 'Ctrl') })}</div>{/if}
           <div class="who">{AGENT_NAMES[s.agent]}{#if waitingCount > 1} · {t('i.ask.queue', { n: 1, total: waitingCount })}{/if}</div>
           {#if ask.kind === 'permission'}
-            <div class="ask-text">{t('i.ask.wantsToUse', { project: s.project, tool: ask.tool })}<div class="detail">{ask.summary}</div></div>
+            <div class="ask-text">{t('i.ask.wantsToUse', { project: s.project, tool: ask.tool })}<div class="detail code">{ask.summary}</div></div>
             <div class="buttons">
-              <button class:likely={!risky(ask.tool)} onclick={() => armed() && answer(s.id, { kind: 'permission', choice: 'allow' })}>{t('i.ask.allow')}</button>
+              <button class="yes" class:likely={!risky(ask.tool)} onclick={() => armed() && answer(s.id, { kind: 'permission', choice: 'allow' })}>{t('i.ask.allow')}</button>
               <button onclick={() => armed() && answer(s.id, { kind: 'permission', choice: 'deny' })}>{t('i.ask.deny')}</button>
             </div>
           {:else if ask.kind === 'question' && quick}
@@ -762,19 +874,19 @@
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="pages" onclick={e => e.stopPropagation()}>
           <!-- the page tabs on top, where the pointer comes in; the page you are on shows its name -->
-          <PageNav bind:page hidden={view.settings.island.hiddenPages} badges={{ agents: shown.some(x => x.ask || x.status === 'error') }} />
-          {#key page}
+          <PageNav bind:page name={view.settings.pip.name} hidden={view.settings.island.hiddenPages} badges={{ agents: shown.some(x => x.ask || x.status === 'error') }} />
+          {#key page + (sceneTab ?? '')}
             <div in:fly={{ x: reduced ? 0 : 24 * pageDir, duration: reduced ? 0 : 240, opacity: 0.15 }}>
               {#if page === 'agents'}
-                <AgentsPage sessions={shown} usage={view.usage} history={view.history} {now} bind:selected keys={{ allow: view.settings.general.allowShortcut, deny: view.settings.general.denyShortcut }}
+                <AgentsPage sessions={shown} usage={sceneUsage ?? view.usage} day={sceneDays ?? view.day} history={view.history} tab={sceneTab} awake={view.settings.features.keepAwake} onawake={on => act({ do: 'awake', on })} {now} bind:selected keys={{ allow: view.settings.general.allowShortcut, deny: view.settings.general.denyShortcut }}
                   onanswer={answer} onreply={reply} onjump={jump} ondismiss={dismiss} onseen={seen} />
-              {:else if page === 'home' && extras}<HomePage sessions={shown} {extras} {widgets} day={view.day} update={view.update} {now} {act} go={p => (page = p)} />
+              {:else if page === 'home' && extras}<HomePage sessions={shown} {extras} {widgets} day={view.day} usage={view.usage} update={view.update} {now} {act} go={p => (page = p)} />
               {:else if page === 'music' && extras}<MusicPage {extras} {now} {act} {reduced} color={album} />
               {:else if page === 'files' && extras}<FilesPage {extras} {now} {act} {reduced} />
               {:else if page === 'clipboard' && extras}<ClipboardPage {extras} {now} {act} enabled={view.settings.clipboard.enabled} />
               {:else if page === 'notes' && extras}<NotesPage notes={extras.notes} todos={extras.todos} {now} {act} />
               {:else if page === 'focus' && extras}<FocusPage focus={extras.focus} done={extras.focusDone} sound={view.settings.music.focusSound} {now} {act} />
-              {:else if page === 'chat' && (sceneChat ?? view.chat)}<ChatPage chat={(sceneChat ?? view.chat)!} {act} {listen} name={view.settings.pip.name} {extras} quick={view.settings.quick} />
+              {:else if page === 'chat' && (sceneChat ?? view.chat)}<ChatPage chat={(sceneChat ?? view.chat)!} {act} {listen} heard={() => (listen = false)} sendVoice={view.settings.chat.voiceSend} name={view.settings.pip.name} {extras} quick={view.settings.quick} {reduced} onstage={at => (stage = at && content ? { x: at.x - content.getBoundingClientRect().left - target.w / 2, y: at.y - content.getBoundingClientRect().top } : null)} />
               {:else if page === 'widgets'}<WidgetsPage {widgets} connectors={view.connectors} {now} {act} />
               {/if}
             </div>
@@ -789,12 +901,13 @@
 
 <style>
   canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
+  canvas.lap { inset: 0 auto auto 0; z-index: 1; }
   .clip { position: fixed; left: 0; top: 0; overflow: hidden; cursor: default; will-change: transform; }
   .content { position: absolute; left: 0; top: 0; }
   .reduced .content { transition: opacity 0.15s ease-out; }
 
   .micoff { position: absolute; inset-inline-start: 12px; top: 0; z-index: 1; display: flex; align-items: center; color: var(--error); }
-  .content.micmuted .line { padding-inline-start: 30px; } /* room for the muted mic */
+  .content.micmuted:not(.agentic) .line { padding-inline-start: 30px; } /* room for the muted mic */
   /* a peek: icon in a ring · title over a line · value */
   .peek { gap: 10px; }
   .peek .ring { --c: var(--running); width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center;
@@ -816,15 +929,36 @@
   .who { font-size: 0.78em; color: var(--muted); margin-bottom: 2px; }
   .who.tipline { color: var(--accent-text); }
   .tip, .undo { display: flex; align-items: center; gap: 12px; align-self: center; width: fit-content; margin: 0 auto 6px; padding: 5px 6px 5px 14px; border-radius: var(--r-pill); }
-  .tip { background: color-mix(in srgb, var(--accent) 22%, transparent); font-size: 0.86em; }
-  .undo { background: var(--surface2); font-size: 0.88em; }
+  .tip { box-shadow: var(--edge); background: color-mix(in srgb, var(--accent) 22%, transparent); font-size: 0.86em; }
+  .undo { background: var(--sheet) var(--surface1); box-shadow: var(--edge), var(--lift); font-size: 0.88em; }
   .tip button, .undo button { padding: 3px 12px; }
   .line { display: flex; align-items: center; gap: 10px; padding: 0 56px 0 16px; }
   .title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .count { color: var(--muted); font-size: 0.85em; }
+  .since { font-variant-numeric: tabular-nums; }
+  /* an agent's line: Pip in front, the project, what it does, how long */
+  .line.agent { padding: 0 16px 0 54px; gap: 8px; }
+  .line.agent.big { padding-left: 62px; font-size: 1.08em; }
+  .line.agent .title { color: color-mix(in srgb, var(--text) 78%, transparent); }
+  .project { font-weight: 600; flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .content.minimal .project { display: none; }
+  .content.minimal .line.agent { justify-content: flex-end; }
+  .content.agentic .micoff { inset-inline-start: auto; right: 14px; }
+  .content.agentic.micmuted .line { padding-right: 36px; }
+  /* done: the ring draws itself, then the tick */
+  .tick { width: 30px; height: 30px; flex: none; fill: none; stroke: var(--done); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  .tick * { stroke-dasharray: 100; }
+  .tick circle { animation: draw 0.7s 0.2s var(--ease) backwards; }
+  .tick path { animation: draw 0.35s 0.65s ease-out backwards; }
+  @keyframes draw { from { stroke-dashoffset: 100; opacity: 0; } }
 
   .ask { padding: 12px 16px 14px; }
-  .ask-text { padding-right: 52px; line-height: 1.35; }
+  .ask.big { padding: 18px 20px 18px 116px; min-height: 124px; }
+  .ask.big .ask-text { padding-right: 0; font-size: 1.16em; font-weight: 600; }
+  .ask.big .detail { font-size: 0.88em; font-weight: 400; margin-top: 4px; }
+  .ask.big .who { color: color-mix(in srgb, var(--question) 75%, var(--text)); }
+  .detail.code { font-family: 'Cascadia Mono', Consolas, monospace; }
+  .ask-text { padding-right: 52px; line-height: 1.35; text-align: left; } /* Arabic lines too: the card keeps its shape */
   .detail { color: var(--muted); overflow-wrap: anywhere; max-height: 4.1em; overflow: hidden; }
   .detail.strong { color: var(--text); }
   .chips { display: flex; justify-content: space-between; align-items: center; padding: 0 14px; font-size: 0.92em; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -840,6 +974,9 @@
   .act-progress { width: 60px; height: 4px; border-radius: 2px; background: var(--surface3); overflow: hidden; flex: none; }
   .act-progress i { display: block; height: 100%; background: var(--accent); }
   .roll { position: absolute; inset: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .buttons { display: flex; gap: 8px; margin-top: 10px; }
-  .buttons button { flex: 1; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .buttons button { flex: 1; min-height: 34px; }
+  .buttons button:not(:global(.likely, .yes)), .tip button, .undo button, .reminder button:not(:global(.likely)) { box-shadow: var(--edge); }
+  .chip.quiet { color: var(--muted); font-weight: 400; }
+  .peektime { padding: 0 20px; font-size: 1.04em; }
 </style>

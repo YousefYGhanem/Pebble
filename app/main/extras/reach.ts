@@ -27,7 +27,17 @@ export async function checkReach(exe: string): Promise<Reach> {
  * (administrator prompt); nothing changes if you say no.
  */
 export function allowInFirewall(exe: string) {
-  const rule = `New-NetFirewallRule -DisplayName 'Pebble phone drop' -Direction Inbound -Action Allow -Profile Private -Program '${exe.replace(/'/g, "''")}'`
-  spawn('powershell.exe', ['-NoProfile', '-Command', `Start-Process powershell -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',"${rule.replace(/"/g, '`"')}"`],
+  spawn('powershell.exe', ['-NoProfile', '-Command', `Start-Process powershell -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-EncodedCommand','${Buffer.from(firewallScript(exe), 'utf16le').toString('base64')}'`],
     { windowsHide: true, detached: true, stdio: 'ignore' }).unref()
+}
+
+/**
+ * The elevated script (sent encoded, so the path can't break out of its quotes): first the rules this name holds for
+ * this exe or for one that is gone (an older Store version, an uninstalled copy), so Allow twice never piles up rules
+ * (Pebble Native's own rule, of the same name, stays), then the new one.
+ */
+export function firewallScript(exe: string): string {
+  const q = `'${exe.replace(/'/g, "''")}'`
+  return `Get-NetFirewallRule -DisplayName 'Pebble phone drop' -ErrorAction SilentlyContinue | Where-Object { $p = ($_ | Get-NetFirewallApplicationFilter).Program; $p -ieq ${q} -or -not (Test-Path -LiteralPath $p) } | Remove-NetFirewallRule
+New-NetFirewallRule -DisplayName 'Pebble phone drop' -Direction Inbound -Action Allow -Profile Private -Program ${q}`
 }

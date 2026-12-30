@@ -151,7 +151,7 @@ export type Action =
   | { do: 'wellness'; what: 'water' | 'stand'; done: boolean }
   | { do: 'power'; mode: 'efficiency' | 'balanced' | 'performance' }
   | { do: 'todo.add'; text: string; due?: number; daily?: boolean }
-  | { do: 'todo.toggle' | 'todo.remove'; id: string }
+  | { do: 'todo.toggle' | 'todo.done' | 'todo.remove'; id: string }
   | { do: 'todo.snooze'; id: string; minutes: number }
   | { do: 'tip.seen'; id: 'ask' | 'tuck' | 'drop' }
   | { do: 'notes.save'; notes: Note[] }
@@ -165,10 +165,14 @@ export type Action =
   | { do: 'chat.signIn' }
   | { do: 'chat.stop' | 'chat.clear' | 'chat.windows' | 'chat.dictate' }
   | { do: 'chat.look'; hwnd: number }
+  | { do: 'chat.undo'; id: string }
+  | { do: 'chat.answer'; id: string; yes: boolean }
   | { do: 'chat.say'; at: number | null }
   | { do: 'word.check' | 'word.close' }
   | { do: 'word.apply'; picks: number[] }
-  | { do: 'widget.open'; plugin: string; id: string }
+  | { do: 'widget.open'; plugin: string; id: string; /** a row's own link */ row?: string }
+  | { do: 'widget.act'; plugin: string; id: string; row: string; button: string }
+  | { do: 'awake'; on: boolean }
 
 /** The lyric line sung at positionMs (index into lines), or -1 before the first. */
 export function lyricIndex(lines: LyricLine[], positionMs: number): number {
@@ -212,6 +216,15 @@ export function focusFinished(prev: FocusDone | null, f: FocusTimer, now: number
   return { at: now, wasBreak: !!f.break, round: f.break ? (prev?.round ?? 25 * 60) : f.seconds, today: before + (f.break ? 0 : 1), day }
 }
 
+export const MAX_NOTES = 50, MAX_NOTE_TEXT = 20_000, MAX_TODOS = 100
+
+/** A new task on top. A full list gives up its oldest finished task; one of open tasks only takes no more (null). */
+export function addTodo(list: Todo[], t: Todo, max: number): Todo[] | null {
+  if (list.length < max) return [t, ...list]
+  const i = list.findLastIndex(x => x.done)
+  return i < 0 ? null : [t, ...list.slice(0, i), ...list.slice(i + 1)]
+}
+
 /** The clipboard list: pinned ones first and always kept, then the newest others up to max. */
 export function trimClips(list: ClipItem[], max: number): ClipItem[] {
   return [...list.filter(c => c.pinned), ...list.filter(c => !c.pinned).slice(0, max)]
@@ -234,7 +247,8 @@ export type Notice =
   | { kind: 'connected'; name: string; device: Accessory['kind']; level?: number; charging?: boolean }
   | { kind: 'wellness'; what: 'water' | 'stand' }
   | { kind: 'prayer'; name: string }
-  | { kind: 'usage'; agent: string; window: 'fiveHour' | 'sevenDay' | 'spend'; level: number; when: string }
+  | { kind: 'usage'; agent: string; window: 'fiveHour' | 'sevenDay' | 'spend'; level: number; when: string; /** at this pace, full at… */ full?: string }
+  | { kind: 'usageReset'; agent: string; window: 'fiveHour' | 'sevenDay' | 'spend' }
 
 export interface PcState { muted: boolean; device: string; mic: boolean | null; caps: boolean; keyboard: string }
 

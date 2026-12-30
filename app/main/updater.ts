@@ -4,6 +4,7 @@ import path from 'node:path'
 import { app } from 'electron'
 import electronUpdater from 'electron-updater'
 import { logger } from './log'
+import { verifyRelease } from './update-signature'
 
 const log = logger('update')
 
@@ -31,13 +32,32 @@ export class Updater extends EventEmitter {
     const u = electronUpdater.autoUpdater
     u.logger = { info: (m: unknown) => log.info(String(m)), warn: (m: unknown) => log.warn(String(m)), error: (m: unknown) => log.error(String(m)), debug: () => {} }
     u.autoDownload = true
-    u.autoInstallOnAppQuit = true
+    // only once the installer's signature is checked (verified())
+    u.autoInstallOnAppQuit = false
     u.on('checking-for-update', () => this.set({ state: 'checking' }))
     u.on('update-not-available', () => this.set({ state: 'latest' }))
     u.on('update-available', info => this.set({ state: 'downloading', version: info.version, percent: 0 }))
     u.on('download-progress', p => { if (this.status.state === 'downloading') this.set({ ...this.status, percent: Math.round(p.percent) }) })
-    u.on('update-downloaded', info => this.set({ state: 'ready', version: info.version }))
+    u.on('update-downloaded', info => { void this.verified(info.version, info.downloadedFile) })
     u.on('error', err => this.set({ state: 'error', error: err.message.split('\n')[0]!.slice(0, 200) }))
+  }
+
+  /** Ready to install only when the release's .sig2 is our key's signature of this file as this version; else the
+   * file goes and nothing is installed (latest.yml's checksum alone is in the same release it checks). */
+  private async verified(version: string, file: string) {
+    const name = `Pebble-Setup-${version}.exe`
+    try {
+      const res = await fetch(`https://github.com/YousefYGhanem/Pebble/releases/download/v${version}/${name}.sig2`, { signal: AbortSignal.timeout(30_000) })
+      if (!res.ok) throw new Error(`no signature (${res.status})`)
+      if (!verifyRelease(await fs.promises.readFile(file), version, await res.text())) throw new Error('the signature does not match')
+    } catch (e) {
+      log.warn(`update ${version} not installed: ${(e as Error).message}`)
+      fs.promises.rm(file, { force: true }).catch(() => {})
+      this.set({ state: 'error', error: `Pebble ${version} could not be checked (${(e as Error).message}), so it was not installed.` })
+      return
+    }
+    electronUpdater.autoUpdater.autoInstallOnAppQuit = true
+    this.set({ state: 'ready', version })
   }
 
   private set(s: UpdateState) { this.status = s; this.emit('change', s) }

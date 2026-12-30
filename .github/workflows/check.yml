@@ -14,7 +14,12 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # the helper's own tests (hook replies, status line, notify/ask CLI) need it built; they skip without it
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
       - run: npm ci
+      - run: npm run build:native
       - run: npm run typecheck
       - run: npm test
       - run: npx electron-vite build

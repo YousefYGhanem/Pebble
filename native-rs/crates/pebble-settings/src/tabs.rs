@@ -333,7 +333,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             ui.switch_row(&t("extras.clipboard"), Some(&t("extras.clipboardHint")), b("clipboard.enabled"), toggle("clipboard.enabled"))?;
             ui.switch_row(&t("extras.screenTime"), Some(&t("extras.screenTimeHint")), b("screenTime.enabled"), toggle("screenTime.enabled"))?;
             ui.end()?;
-            ui.h2(&t("guard.title"), None)?;
+            ui.h2(&t("guard.heading"), None)?;
             ui.card()?;
             ui.switch_row(&t("guard.enabled"), None, b("focusGuard.enabled"), toggle("focusGuard.enabled"))?;
             let f = ui.col(&t("guard.sites"), Some(&t("guard.sitesHint")), 110.0)?;
@@ -481,7 +481,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             let sure = ui.st.local.contains("removing");
             let (label, on) = if sure { ("advanced.removeAllConfirm", On::Act(Act::RemoveEverywhere)) } else { ("advanced.remove", On::Local("removing".into())) };
             let w = ui.button_size(&t(label))?;
-            let f = ui.row(&t("advanced.removeAll"), Some(&t("advanced.removeAllHint")), None, w, 30.0)?;
+            let f = ui.row(&t("advanced.removeAll"), Some(&t("nat.removeAllHint")), None, w, 30.0)?;
             ui.button(f.x, f.y, &t(label), on, sure, false)?;
             ui.end()?;
 

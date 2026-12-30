@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { inWords } from '../../shared/i18n'
 
 // "Fix in Word": the open Word document is read, the AI proposes fixes, you pick, and the ones you picked go in as
 // tracked changes (Review → Track Changes), so you accept or reject each in Word. Word's own automation does the work,
@@ -8,7 +9,7 @@ export interface Fix { find: string; replace: string; why: string }
 
 const ENCODING = '[Console]::OutputEncoding = [Text.Encoding]::UTF8\n'
 const WORD = "$w = try { [Runtime.InteropServices.Marshal]::GetActiveObject('Word.Application') } catch { $null }\n" +
-  "if (-not $w -or $w.Documents.Count -eq 0) { Write-Output '{\"error\":\"Open the document in Word first.\"}'; exit }\n" +
+  "if (-not $w -or $w.Documents.Count -eq 0) { Write-Output '{\"error\":\"x.word.open\"}'; exit }\n" +
   '$doc = $w.ActiveDocument\n'
 
 function ps(script: string, data?: unknown): Promise<Record<string, unknown>> {
@@ -22,8 +23,8 @@ function ps(script: string, data?: unknown): Promise<Record<string, unknown>> {
     p.on('close', () => {
       try {
         const r = JSON.parse(out.trim().split('\n').at(-1) ?? '')
-        r.error ? reject(new Error(r.error)) : resolve(r)
-      } catch { reject(new Error(err.trim().split('\n')[0] || 'Word did not answer')) }
+        r.error ? reject(new Error(inWords(r.error))) : resolve(r)
+      } catch { reject(new Error(err.trim().split('\n')[0] || inWords('x.word.silent'))) }
     })
     p.stdin.end(ENCODING + script)
   })
@@ -41,14 +42,30 @@ export const FIX_PROMPT = 'You proofread documents. Find spelling, grammar and c
   '"find" must be copied exactly from the document, within one paragraph, short (a few words, at most 200 characters) and unique enough to locate. ' +
   'At most 25 fixes. Keep the author\'s meaning and voice. Answer [] when nothing needs fixing.'
 
-/** The fixes in an AI answer that can really be made: valid, found in the text, actually changing something. */
+// curly and straight quotes are the same letter here (an AI often writes ' where Word has ’); one character each, so places match
+const plain = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+
+/**
+ * The fixes in an AI answer that can really be made: valid, found in the text (quotes matched loosely, then the
+ * document's own spelling of them used), actually changing something. Throws when the answer can't be read, or when
+ * every fix it proposed was left out, so that is never shown as "nothing to fix".
+ */
 export function parseFixes(answer: string, text: string): Fix[] {
   const json = answer.slice(answer.indexOf('['), answer.lastIndexOf(']') + 1)
   let list: unknown
-  try { list = JSON.parse(json) } catch { return [] }
-  if (!Array.isArray(list)) return []
-  return list.filter((f): f is Fix => !!f && typeof f.find === 'string' && typeof f.replace === 'string' && typeof f.why === 'string'
-    && f.find.length > 0 && f.find.length <= 250 && !/[\r\n]/.test(f.find + f.replace) && f.replace.length <= 250 && f.find !== f.replace && text.includes(f.find)).slice(0, 25)
+  try { list = JSON.parse(json) } catch { throw new Error(inWords('x.word.unreadable')) }
+  if (!Array.isArray(list)) throw new Error(inWords('x.word.unreadable'))
+  const flat = plain(text)
+  const found = (f: Fix): Fix | null => {
+    if (text.includes(f.find)) return f
+    const at = flat.indexOf(plain(f.find))
+    return at >= 0 ? { ...f, find: text.slice(at, at + f.find.length) } : null
+  }
+  const fixes = list.filter((f): f is Fix => !!f && typeof f.find === 'string' && typeof f.replace === 'string' && typeof f.why === 'string'
+    && f.find.length > 0 && f.find.length <= 250 && !/[\r\n]/.test(f.find + f.replace) && f.replace.length <= 250 && f.find !== f.replace)
+    .map(found).filter((f): f is Fix => !!f).slice(0, 25)
+  if (list.length && !fixes.length) throw new Error(inWords('x.word.mismatch'))
+  return fixes
 }
 
 /** Puts the fixes in as tracked changes (the document's own Track Changes setting is restored after). */

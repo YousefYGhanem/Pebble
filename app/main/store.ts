@@ -9,6 +9,7 @@ import graphite from '../../themes/graphite.json'
 import midnight from '../../themes/midnight.json'
 import mist from '../../themes/mist.json'
 import { logger } from './log'
+import { replaceFile } from './replace'
 
 const log = logger('store')
 const BUILT_IN: Record<string, Theme> = {
@@ -19,7 +20,7 @@ const BUILT_IN: Record<string, Theme> = {
 export function writeJsonAtomic(file: string, value: unknown) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file + '.tmp', JSON.stringify(value, null, 2))
-  fs.renameSync(file + '.tmp', file)
+  replaceFile(file + '.tmp', file)
 }
 
 /**
@@ -35,6 +36,8 @@ export class Store extends EventEmitter {
   /** Windows is in dark mode (theme "auto" follows it: Default when dark, Mist when light); index.ts sets it */
   prefersDark = () => true
   private timer?: NodeJS.Timeout
+  /** the file's contents the last time it parsed and passed: update() builds on these when a hand edit broke the file */
+  private lastUser: unknown = {}
 
   constructor(dir: string) {
     super()
@@ -64,6 +67,7 @@ export class Store extends EventEmitter {
     const r = parseSettings(user)
     if (!r.ok) { log.warn('settings.json has problems, keeping the last good settings:', r.problems.join('; ')); return }
     this.settings = r.value
+    this.lastUser = user
     const themes = this.themes()
     const id = r.value.theme === 'auto' ? (this.prefersDark() ? 'default' : 'mist') : r.value.theme
     this.theme = themes[id] ?? BUILT_IN.default!
@@ -73,14 +77,26 @@ export class Store extends EventEmitter {
   /** Saves a partial change (only what differs from the defaults is kept on disk). */
   update(patch: unknown) {
     let user: unknown = {}
-    try { user = JSON.parse(fs.readFileSync(this.file, 'utf8')) } catch {}
+    try { user = JSON.parse(fs.readFileSync(this.file, 'utf8')) }
+    catch (err) {
+      // a broken hand edit: keep it aside and build on the last good settings, never on {} (that would save only the patch)
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        try { fs.copyFileSync(this.file, this.file + '.broken') } catch {}
+        log.warn('settings.json unreadable; saved it as settings.json.broken and kept the last good settings')
+        user = this.lastUser
+      }
+    }
     const next = merge(user, patch)
     const r = parseSettings(next)
     if (!r.ok) throw new Error(r.problems.join('; '))
     writeJsonAtomic(this.file, next)
+    try { this.wrote = fs.readFileSync(this.file, 'utf8') } catch {}
     this.load()
     this.emit('change')
   }
+
+  /** settings.json as update() last wrote it: the watcher skips that change (it was already applied). */
+  private wrote = ''
 
   /**
    * Your own colours (Settings → Look): themes/custom.json, started from the theme in use, and selected.
@@ -97,7 +113,11 @@ export class Store extends EventEmitter {
   /** Watches settings.json and the themes folder (Windows fires several events per save: settle for 150 ms). */
   watch() {
     const reload = () => { clearTimeout(this.timer); this.timer = setTimeout(() => { this.load(); this.emit('change') }, 150) }
-    fs.watch(path.dirname(this.file), (_e, name) => { if (name === 'settings.json') reload() })
+    fs.watch(path.dirname(this.file), (_e, name) => {
+      if (name !== 'settings.json') return
+      try { if (fs.readFileSync(this.file, 'utf8') === this.wrote) return } catch {}
+      reload()
+    })
     fs.watch(this.themesDir, reload)
   }
 }

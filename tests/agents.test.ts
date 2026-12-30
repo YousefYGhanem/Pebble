@@ -9,7 +9,7 @@ import * as cursor from '../app/main/agents/cursor'
 import * as opencode from '../app/main/agents/opencode'
 import * as aider from '../app/main/agents/aider'
 import * as terminals from '../app/main/agents/terminals'
-import { readBlock, setBlock } from '../app/main/agents/config'
+import { readBlock, readConfig, setBlock, stripGroups, writeConfig } from '../app/main/agents/config'
 import { apply, providerOf } from '../app/shared/state'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-agents-'))
@@ -111,6 +111,21 @@ describe('installers keep your own config exactly', () => {
     setBlock(file, null, 'n')
     expect(fs.readFileSync(file, 'utf8')).toBe('Set-Alias ll ls\r\n')
   })
+
+  test('a file that is not UTF-8 (a UTF-16 profile, ANSI accents) is never rewritten', () => {
+    for (const bytes of [Buffer.from('\ufeffSet-Alias ll ls', 'utf16le'), Buffer.from([0x23, 0x20, 0x63, 0x61, 0x66, 0xe9, 0x0a])]) {
+      const file = path.join(tmp(), 'profile.ps1')
+      fs.writeFileSync(file, bytes)
+      expect(() => setBlock(file, 'one', 'n')).toThrow(/UTF-8/)
+      setBlock(file, null, 'n')
+      expect(fs.readFileSync(file).equals(bytes)).toBe(true)
+    }
+  })
+
+  test("Gemini's hooks.disabled list and enabled flag survive removing Pebble's hooks", () => {
+    const hooks = { disabled: ['x'], enabled: true, Stop: [{ hooks: [{ command: 'pebble' }, { command: 'mine' }] }] } as never
+    expect(stripGroups(hooks, h => h.command === 'pebble')).toEqual({ disabled: ['x'], enabled: true, Stop: [{ hooks: [{ command: 'mine' }] }] })
+  })
 })
 
 describe.skipIf(process.platform !== 'win32')('shell snippets are valid code', () => {
@@ -165,4 +180,21 @@ test("Claude's stop codes read as words, other agents' words stay", () => {
   expect(apply(undefined, { ...base, error: 'authentication_failed' })?.detail).toBe('Not signed in: run /login in Claude Code')
   expect(apply(undefined, { ...base, error: 'Insufficient Balance' })?.detail).toBe('Insufficient Balance')
   expect(apply(undefined, { ...base })?.detail).toBe('Stopped with an error')
+})
+
+test("a config keeps its own style (tabs, CRLF, BOM), and an unchanged one isn't written", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-cfg-')), 'settings.json')
+  const original = '\uFEFF{\r\n\t"theme": "dark",\r\n\t"hooks": {}\r\n}\r\n'
+  fs.writeFileSync(file, original)
+  const v = readConfig<Record<string, unknown>>(file)
+  expect(v.theme).toBe('dark')
+  writeConfig(file, { ...v, hooks: { Stop: [] } })
+  expect(fs.readFileSync(file, 'utf8')).toBe('\uFEFF{\r\n\t"theme": "dark",\r\n\t"hooks": {\r\n\t\t"Stop": []\r\n\t}\r\n}\r\n')
+  writeConfig(file, v)
+  expect(fs.readFileSync(file, 'utf8')).toBe(original)
+  const at = fs.statSync(file).mtimeMs
+  fs.utimesSync(file, new Date(0), new Date(0))
+  writeConfig(file, v) // nothing to change: untouched
+  expect(fs.statSync(file).mtimeMs).not.toBe(at)
+  expect(fs.statSync(file).mtimeMs).toBe(0)
 })

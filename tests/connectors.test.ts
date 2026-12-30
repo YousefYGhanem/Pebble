@@ -1,11 +1,14 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, test, expect } from 'vitest'
+import { describe, test, expect, vi } from 'vitest'
 import { interval, loadPlugin, makeApi, startPlugin, type FromMain, type ToMain } from '../app/main/connectors/runner'
 import { ConnectorHost, type Spawner } from '../app/main/connectors/host'
 import { describePermissions, hostAllowed, manifestSchema, type Manifest } from '../app/shared/connectors'
 import { Hub } from '../app/main/agents/hub'
+/** Waits (up to 2 s) until ok() holds: no fixed sleeps that pass or fail by timing. */
+const until = async (ok: () => boolean) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise(r => setTimeout(r, 10)) }
+
 
 const ROOT = path.join(__dirname, '..')
 const manifest = (p: Partial<Manifest['permissions']> = {}): Manifest => manifestSchema.parse({ id: 'test', name: 'Test', permissions: p })
@@ -40,6 +43,15 @@ describe('the plugin context', () => {
     expect(() => loadPlugin('eval("1+1")', 'x.js', pebble)).toThrow(/Code generation from strings disallowed/)
     expect(() => loadPlugin('new Function("return 1")', 'x.js', pebble)).toThrow(/Code generation from strings disallowed/)
     expect(() => loadPlugin('while (true) {}', 'x.js', pebble)).toThrow(/timed out/)
+  })
+
+  test('the weather card opens a forecast site at your city, in your unit', async () => {
+    const { forecast } = loadPlugin(fs.readFileSync(path.join(ROOT, 'plugins/weather/index.js'), 'utf8'), 'weather', pebble) as { forecast: (name: string, lat: number, lon: number, unit: string) => string }
+    const u = new URL(forecast('Zürich', 47.36667, 8.55, 'celsius'))
+    expect(u.host + decodeURIComponent(u.pathname)).toBe('www.msn.com/en-us/weather/forecast/in-Zürich')
+    expect(JSON.parse(Buffer.from(u.searchParams.get('loc')!, 'base64').toString())).toEqual({ l: 'Zürich', x: '8.55', y: '47.36667' })
+    expect(u.searchParams.get('weadegreetype')).toBe('C')
+    expect(new URL(forecast('New York', 40.7, -74, 'fahrenheit')).searchParams.get('weadegreetype')).toBe('F')
   })
 
   test('a plugin must export a function', async () => {
@@ -129,6 +141,7 @@ describe('built-in connectors', () => {
       .toEqual([{ title: 'A & B', link: 'https://x.io/1', id: 'g1' }])
     expect(parseFeed('<feed><entry><title>Atom one</title><link href="https://y.io/a"/><id>urn:1</id></entry></feed>'))
       .toEqual([{ title: 'Atom one', link: 'https://y.io/a', id: 'urn:1' }])
+    expect((parseFeed('<item><title>It&#8217;s &#038; &#x2014; &amp;#38;</title><guid>n</guid></item>') as { title: string }[])[0]!.title).toBe('It’s & — &#38;')
   })
 
   test('iCal parsing: UTC, local and all-day starts, folded lines', () => {
@@ -137,6 +150,23 @@ describe('built-in connectors', () => {
     expect(ev[0]!.title).toBe('Design review')
     expect(ev[0]!.start.toISOString()).toBe('2026-11-03T09:00:00.000Z')
     expect(ev[1]).toMatchObject({ title: 'Holiday', allDay: true })
+    // Outlook quotes a zone name with a colon in it
+    const outlook = parseIcs('BEGIN:VEVENT\nSUMMARY:Sync\nDTSTART;TZID="(UTC+01:00) Amsterdam, Berlin":20261103T143000\nEND:VEVENT') as { start: Date }[]
+    expect(outlook[0]!.start.getTime()).toBe(new Date(2026, 10, 3, 14, 30).getTime())
+  })
+
+  test('iCal: a repeating meeting shows its next time (daily, weekly by day, every 2 weeks, COUNT, UNTIL, EXDATE)', () => {
+    const { parseIcs } = exportsOf('calendar')
+    // first on Monday 5 Jan 2026 at 9:00; now is Wednesday 21 Jan at noon
+    const next = (rule: string, extra = '') => (parseIcs(`BEGIN:VEVENT\nSUMMARY:Stand-up\nDTSTART:20260105T090000\nRRULE:${rule}\n${extra}END:VEVENT`, new Date(2026, 0, 21, 12).getTime()) as { start: Date }[])[0]?.start.getTime()
+    expect(next('FREQ=DAILY')).toBe(new Date(2026, 0, 22, 9).getTime())
+    expect(next('FREQ=WEEKLY')).toBe(new Date(2026, 0, 26, 9).getTime())
+    expect(next('FREQ=WEEKLY;BYDAY=MO,WE,FR')).toBe(new Date(2026, 0, 23, 9).getTime())
+    expect(next('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO')).toBe(new Date(2026, 1, 2, 9).getTime())
+    expect(next('FREQ=DAILY', 'EXDATE:20260122T090000\n')).toBe(new Date(2026, 0, 23, 9).getTime())
+    expect(next('FREQ=MONTHLY')).toBe(new Date(2026, 1, 5, 9).getTime())
+    expect(next('FREQ=WEEKLY;COUNT=2')).toBeUndefined() // ended
+    expect(next('FREQ=DAILY;UNTIL=20260110T000000Z')).toBeUndefined()
   })
 
   test("iCal: an online meeting's address becomes its Join link (Teams, Zoom, Meet)", () => {
@@ -195,7 +225,7 @@ describe('the connector host', () => {
     expect(fs.readFileSync(path.join(data, 'connectors.secrets'), 'utf8')).toMatch(/^enc:/)
 
     await host.startAll()
-    await new Promise(r => setTimeout(r, 30))
+    await until(() => host.widgets.get('echo/w')?.text === 'hi')
     expect(host.widgets.get('echo/w')?.text).toBe('hi') // the secret was not in its settings
     expect(asked).toEqual(['mine'])
     expect(host.list().find(c => c.id === 'mine')).toMatchObject({ enabled: false, running: false, problem: 'Not allowed' })
@@ -204,14 +234,33 @@ describe('the connector host', () => {
     const key = new URL(url).searchParams.get('k')!
     expect(host.deliver('echo', 'wrong', { n: 1 })).toBe(false)
     expect(host.deliver('echo', key, { n: 7 })).toBe(true)
-    await new Promise(r => setTimeout(r, 20))
+    await until(() => host.widgets.get('echo/w')?.text === 'got 7')
     expect(host.widgets.get('echo/w')?.text).toBe('got 7')
 
     allow = true
     await host.setEnabled('mine', true)
-    await new Promise(r => setTimeout(r, 30))
+    await until(() => host.widgets.has('mine/x'))
     expect(host.widgets.get('mine/x')?.text).toBe('mine')
     host.stopAll()
+  })
+
+  test('one that crashed and was switched off stays off', async () => {
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-conn-'))
+    fs.mkdirSync(path.join(data, 'builtin', 'echo'), { recursive: true })
+    fs.writeFileSync(path.join(data, 'builtin', 'echo', 'plugin.json'), JSON.stringify({ id: 'echo', name: 'Echo' }))
+    let starts = 0, crash = (_code: number) => {}
+    const spawn = (() => { starts++; return { post: () => {}, on: (e: string, f: (x: number) => void) => { if (e === 'exit') crash = f }, kill: () => {} } }) as unknown as Spawner
+    const host = new ConnectorHost({ dataDir: data, builtInDir: path.join(data, 'builtin'), spawn, vault, approve: async () => true, windows: async () => [] })
+    host.discover()
+    host.loadConfig()
+    await host.setEnabled('echo', true)
+    vi.useFakeTimers()
+    try {
+      crash(1)
+      await host.setEnabled('echo', false)
+      vi.advanceTimersByTime(60_000)
+      expect(starts).toBe(1)
+    } finally { vi.useRealTimers() }
   })
 
   test('a required setting that is missing keeps it off, with the reason', async () => {
@@ -239,7 +288,7 @@ describe('the connector host', () => {
     await host.setSetting('echo', 'n', 5)
     expect(host.fields('echo')).toMatchObject([{ key: 'key', set: true, value: '' }, { key: 'n', value: 5 }])
     expect(fs.readFileSync(host.configFile, 'utf8')).not.toContain('top-secret')
-    await expect(host.setSetting('echo', 'n', 'five')).rejects.toThrow(/number/)
+    await expect(host.setSetting('echo', 'n', 'five')).rejects.toThrow(/N: not a valid/)
     await expect(host.setSetting('echo', 'nope', 1)).rejects.toThrow()
   })
 })
@@ -284,4 +333,34 @@ test('built-in connectors share one process; yours get their own; it ends with i
   expect(forks.length).toBe(3) // a fresh shared process
   mine.kill()
   expect(forks[1]!.killed).toBe(true)
+})
+
+test('a row\'s button: only one the card shows, once at a time, and what went wrong shows under it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-act-')), plug = path.join(dir, 'builtin', 'x')
+  fs.mkdirSync(plug, { recursive: true })
+  fs.writeFileSync(path.join(plug, 'plugin.json'), JSON.stringify({ id: 'x', name: 'X' }))
+  const posted: FromMain[] = []
+  let say: (m: ToMain) => void = () => {}
+  const spawn = (() => ({ post: (m: FromMain) => posted.push(m), on: (e: string, f: (m: ToMain) => void) => { if (e === 'message') say = f }, kill() {} })) as unknown as Spawner
+  const stopPort = vi.fn(async () => {})
+  const host = new ConnectorHost({ dataDir: dir, builtInDir: path.join(dir, 'builtin'), spawn, vault: { encrypt: s => s, decrypt: s => s }, approve: async () => true, windows: async () => [], stopPort })
+  host.discover(); host.loadConfig()
+  await host.setEnabled('x', true)
+  const card = { type: 'widget', widget: { id: 'c', kind: 'card', text: '', rows: [{ id: 'r', text: 'R', buttons: [{ id: 'go', label: 'Go' }] }] } } as ToMain
+  const row = () => host.widgets.get('x/c')!.rows![0]!
+  say(card)
+  host.act('x', 'c', 'r', 'other'); host.act('x', 'c', 'nope', 'go')
+  host.act('x', 'c', 'r', 'go'); host.act('x', 'c', 'r', 'go')
+  expect(posted.filter(m => m.type === 'action')).toHaveLength(1)
+  say(card)
+  expect(row().busy).toBe('go') // a newer card in the meantime
+  say({ type: 'acted', id: 'c', row: 'r', error: 'no' })
+  expect(row()).toMatchObject({ busy: undefined, note: 'no' })
+  say({ type: 'log', level: 'error', text: 'offline' })
+  expect(host.list()[0]!.problem).toBe('offline')
+  say({ type: 'worked' }) // the next look went well
+  expect(host.list()[0]!.problem).toBeUndefined()
+  say({ type: 'stopPort', port: 3000 }) // not in its permissions
+  expect(stopPort).not.toHaveBeenCalled()
+  host.stopAll()
 })

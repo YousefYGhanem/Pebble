@@ -13,7 +13,9 @@ export function wellnessCheck(st: WellnessState, now: number, idle: number, c: W
   // away (or asleep, or resting: no looks meanwhile): that was a break; water waits at least 15 minutes after it
   if (idle >= AWAY || now - (st.seen ?? now) >= AWAY * 1000) return { due: null, st: { ...s, sittingSince: now, lastWater: Math.max(s.lastWater, now - (c.waterMinutes - 15) * 60_000) } }
   const hour = new Date(now).getHours()
-  if (hour < c.from || hour >= c.to) return { due: null, st: s }
+  // hours may cross midnight (22 to 2: from 22:00 until 02:00)
+  const inside = c.from < c.to ? hour >= c.from && hour < c.to : hour >= c.from || hour < c.to
+  if (!inside) return { due: null, st: s }
   if (c.stand && now - s.sittingSince >= c.standMinutes * 60_000) return { due: 'stand', st: { ...s, sittingSince: now } }
   if (c.water && now - s.lastWater >= c.waterMinutes * 60_000) return { due: 'water', st: { ...s, lastWater: now } }
   return { due: null, st: s }

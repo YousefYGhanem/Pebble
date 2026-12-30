@@ -1,6 +1,8 @@
 // The quick bar's answers, worked out as you type (pure, so it is tested): a calculator, unit and currency
 // conversion, time zones, and what to translate (main asks Pip's chat provider for that).
 
+import { translate as say, WORDS } from './i18n'
+
 export type Answer =
   | { kind: 'calc' | 'unit' | 'currency' | 'time' | 'tool'; text: string; sub: string }
   | { kind: 'color'; text: string; sub: string; color: string }
@@ -29,15 +31,22 @@ export interface Ctx {
 }
 
 export function answer(q: string, c: Ctx): Answer | null {
-  const s = natural(q.trim())
+  const s = natural(points(q.trim(), c.locale))
   if (!s) return null
   return tool(s, c) ?? color(s) ?? translate(s, c) ?? zones(s, c) ?? currency(s, c) ?? units(s, c) ?? stamp(s, c) ?? calc(s, c)
 }
 
+/** "1.234,5" as most of Europe and Brazil write it → "1234.5" (a colour's commas stay). */
+const points = (s: string, locale: string) => (!/^(es|fr|de|pt|tr|ru)/.test(locale) || /^(rgb|hsl)/i.test(s) ? s
+  : s.replace(/\d{1,3}(?:\.\d{3})+(?:,\d+)?(?![\d.])|\d+,\d+/g, n => n.replace(/\./g, '').replace(',', '.')))
+
 // ---------- plain words: "what's 15% of 80", "translate hi to French", "set a timer for 10 minutes" ----------
 
-/** language names (English and Arabic) → codes */
+/** language names → codes: in every language Pebble speaks (i18n: lang.*), and other spellings */
 const LANG_WORDS: Record<string, string> = {
+  // (a Turkish "İngilizce" is kept as written, lowered, and typed with a plain i)
+  ...Object.fromEntries(Object.values(WORDS).flatMap(w => Object.entries(w).filter(([k]) => k.startsWith('lang.'))
+    .flatMap(([k, name]) => [name, name.toLowerCase(), name.toLowerCase().replace(/\u0307/g, '')].map(n => [n, k.slice(5)])))),
   english: 'en', arabic: 'ar', french: 'fr', spanish: 'es', german: 'de', italian: 'it', portuguese: 'pt', turkish: 'tr', russian: 'ru', chinese: 'zh',
   japanese: 'ja', korean: 'ko', hindi: 'hi', urdu: 'ur', persian: 'fa', farsi: 'fa', hebrew: 'he', dutch: 'nl', indonesian: 'id',
   'الإنجليزية': 'en', 'الانجليزية': 'en', 'الإنكليزية': 'en', 'العربية': 'ar', 'الفرنسية': 'fr', 'الإسبانية': 'es', 'الاسبانية': 'es', 'الألمانية': 'de', 'الالمانية': 'de',
@@ -49,13 +58,41 @@ const LANG_RE = Object.keys(LANG_WORDS).sort((a, b) => b.length - a.length).join
 const MONEY: Record<string, string> = {
   dollar: 'USD', dollars: 'USD', '$': 'USD', euro: 'EUR', euros: 'EUR', '€': 'EUR', sterling: 'GBP', '£': 'GBP', yen: 'JPY', yuan: 'CNY', rupee: 'INR', rupees: 'INR',
   shekel: 'ILS', shekels: 'ILS', nis: 'ILS', lira: 'TRY', liras: 'TRY', franc: 'CHF', francs: 'CHF', won: 'KRW', real: 'BRL', reais: 'BRL', rand: 'ZAR', ringgit: 'MYR',
-  peso: 'MXN', pesos: 'MXN', krona: 'SEK', kronor: 'SEK', 'دولار': 'USD', 'يورو': 'EUR', 'شيكل': 'ILS', 'ين': 'JPY', 'ليرة': 'TRY', 'روبية': 'INR'
+  peso: 'MXN', pesos: 'MXN', krona: 'SEK', kronor: 'SEK', 'dólar': 'USD', 'dólares': 'USD', dolar: 'USD', 'доллар': 'USD', 'доллара': 'USD', 'долларов': 'USD', '美元': 'USD', 'евро': 'EUR', avro: 'EUR', '欧元': 'EUR', '人民币': 'CNY', '日元': 'JPY',
+  'دولار': 'USD', 'يورو': 'EUR', 'شيكل': 'ILS', 'ين': 'JPY', 'ليرة': 'TRY', 'روبية': 'INR'
 }
 const ARABIC_UNITS: Record<string, string> = { 'ثانية': 's', 'ثواني': 's', 'ثوان': 's', 'دقيقة': 'm', 'دقائق': 'm', 'دقيقتين': 'm', 'ساعة': 'h', 'ساعات': 'h', 'ساعتين': 'h' }
 
+/** city names that are not the time zone's own */
+const CITIES: Record<string, string> = {
+  tokio: 'tokyo', 'tóquio': 'tokyo', 'токио': 'tokyo', '东京': 'tokyo', 'طوكيو': 'tokyo', londres: 'london', londra: 'london', 'лондон': 'london', '伦敦': 'london', 'لندن': 'london',
+  'nueva york': 'new york', 'nova york': 'new york', 'нью-йорке': 'new york', '纽约': 'new york', 'نيويورك': 'new york', 'париже': 'paris', '巴黎': 'paris', 'باريس': 'paris',
+  'moscú': 'moscow', moscou: 'moscow', moskau: 'moscow', moskova: 'moscow', 'москве': 'moscow', '莫斯科': 'moscow', 'موسكو': 'moscow', '北京': 'shanghai', '上海': 'shanghai', 'berlín': 'berlin', berlim: 'berlin', '柏林': 'berlin', 'берлине': 'berlin'
+}
+const timerUnit = (u: string) => (/^(s|с|秒)/i.test(u) && !/^(st|sa(?!n))/i.test(u) ? 's' : /^(m|м|d|分)/i.test(u) ? 'm' : 'h') // Stunde and saat are hours, saniye seconds, dakika minutes
+
+/** The same requests in Spanish, French, German, Portuguese, Turkish, Russian and Chinese, in the bar's own forms (or as it was). */
+function local(s: string): string {
+  let m: RegExpExecArray | null
+  const into = (text: string, lang: string) => `tr ${LANG_WORDS[lang.toLowerCase()]} ${text}`
+  const ask = 'traduce|traducir|traduis|traduire|übersetze?|traduza|traduz|traduzir|переведи|перевести'
+  if ((m = new RegExp(`^(?:${ask})\\s+(.+?)\\s+(?:al?|en|ins?|auf|para(?: o)?|на)\\s+(${LANG_RE})$`, 'is').exec(s))
+    ?? (m = new RegExp(`^(?:把|将)?(.+?)(?:翻译|译)[成为](${LANG_RE})$`, 'is').exec(s))
+    ?? (m = new RegExp(`^(.+?)\\s+(${LANG_RE})['’]?\\p{L}*\\s+çevir$`, 'isu').exec(s))) return into(m![1]!, m![2]!)
+  if ((m = new RegExp(`^(?:${ask}|翻译)\\s+(.+)$`, 'is').exec(s))) return `tr ${m[1]}`
+  if ((m = /^(?:temporizador|minuteur|timer|таймер)\s+(?:de|für|para|pour|von|на)?\s*(\d+)\s*((?:se[cgk]|min|heure|hora|stunde|сек|мин|час)\p{L}*)$/iu.exec(s))
+    ?? (m = /^(\d+)\s*(saniye|dakika|saat)(?:lik)?\s+(?:zamanlayıcı|sayaç)$/i.exec(s))
+    ?? (m = /^(\d+)\s*(秒|分|小时)钟?的?(?:计时器?|定时器?|倒计时)$/.exec(s))) return `timer ${m![1]}${timerUnit(m![2]!)}`
+  if ((m = /^(?:qué hora es en|quelle heure est-il à|wie spät ist es in|wie viel uhr ist es in|que horas são em|который час в|сколько времени в|كم الساعة في)\s+(.+)$/i.exec(s))
+    ?? (m = /^(.+?)['’]\p{L}+\s+saat kaç$/iu.exec(s)) ?? (m = /^(.+?)(?:现在)?(?:是)?几点了?$/.exec(s))) return `time in ${CITIES[m![1]!.toLowerCase()] ?? m![1]}`
+  s = s.replace(/^(?:cuánto (?:es|son)|combien font|wie viel (?:ist|sind)|quanto (?:é|são)|сколько будет)\s+/i, '').replace(/(\d\s*%)\s*(?:de|von|от|من)\s+/i, '$1 of ')
+  if ((m = /^([\d.,]+)\s*(\D+?)(?:兑换成|换成|是多少)\s*(\D+)$/.exec(s)) ?? (m = /^([\d.,]+)\s*(\S+)\s+(?:en|em|в|→|kaç)\s+(\S+)$/i.exec(s))) return `${m![1]} ${m![2]!.trim()} in ${m![3]}`
+  return s
+}
+
 /** A request in plain words, rewritten into the bar's own short forms (anything else stays as it was). */
 function natural(input: string): string {
-  let s = input.trim().replace(/[?؟!.]+$/, '').trim()
+  let s = input.trim().replace(/[?؟!.？。！]+$/, '').replace(/^¿/, '').trim()
   // polite openings: "hey pip, please", "can you", "could you"
   s = s.replace(/^(?:(?:hey|hi|ok|okay)\s+)?(?:pip[,:]?\s+)?(?:please\s+|pls\s+|(?:can|could|would) you\s+)?(?:please\s+)?/i, '').replace(/^(?:من فضلك|لو سمحت)\s+/, '')
   let m: RegExpExecArray | null
@@ -63,11 +100,14 @@ function natural(input: string): string {
   if ((m = new RegExp(`^(?:translate|ترجم)\\s+(.+?)\\s+(?:to|into|in|إلى|الى|ل)\\s*(${LANG_RE})$`, 'is').exec(s))) return `tr ${LANG_WORDS[m[2]!.toLowerCase()]} ${m[1]}`
   if ((m = new RegExp(`^how (?:do|would) (?:you|i) say\\s+(.+?)\\s+in\\s+(${LANG_RE})$`, 'is').exec(s))) return `tr ${LANG_WORDS[m[2]!.toLowerCase()]} ${m[1]}`
   if ((m = /^translate\s+(.+)$/is.exec(s))) return `tr ${m[1]}`
+  const said = local(s)
+  if (/^(?:tr|timer|time in) /.test(said) && said !== s) return said
+  s = said
   // timers: "set a timer for 10 minutes (for tea)", "a 25 minute timer", "remind me in 5 min to stretch", "مؤقت 10 دقائق"
   const unitOf = (u: string) => ARABIC_UNITS[u] ?? u
-  if ((m = /^(?:set |start )?(?:a |an )?timer (?:for |of )?(\d+(?:\.\d+)?)\s*([a-z]+)?(?:\s+(?:for|called|named)\s+(.+))?$/i.exec(s))) return `timer ${m[1]}${m[2] ? m[2][0] : 'm'} ${m[3] ?? ''}`.trim()
+  if ((m = /^(?:set |start )?(?:a |an )?timer (?:for |of )?(\d+(?:\.\d+)?)\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)?(?:\s+(?:for|called|named)\s+(.+))?$/i.exec(s))) return `timer ${m[1]}${m[2] ? m[2][0] : 'm'} ${m[3] ?? ''}`.trim()
   if ((m = /^(?:set |start )?(?:a |an )?(\d+(?:\.\d+)?)[ -]?(second|sec|minute|min|hour|hr)s? timer(?:\s+(?:for|called|named)\s+(.+))?$/i.exec(s))) return `timer ${m[1]}${m[2]![0]} ${m[3] ?? ''}`.trim()
-  if ((m = /^remind me in (\d+(?:\.\d+)?)\s*([a-z]+)(?:\s+(?:to|about)\s+(.+))?$/i.exec(s))) return `timer ${m[1]}${m[2]![0]} ${m[3] ?? ''}`.trim()
+  if ((m = /^remind me in (\d+(?:\.\d+)?)\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)(?:\s+(?:to|about)\s+(.+))?$/i.exec(s))) return `timer ${m[1]}${m[2]![0]} ${m[3] ?? ''}`.trim()
   if ((m = /^(?:مؤقت|ذكرني بعد)\s+(\d+(?:\.\d+)?)?\s*(\S+)(?:\s+(?:لـ\s*|عن\s+)?(.+))?$/.exec(s)) && ARABIC_UNITS[m[2]!]) return `timer ${m[1] ?? (/ين$/.test(m[2]!) ? '2' : '1')}${unitOf(m[2]!)} ${(m[3] ?? '').replace(/^لل(?=\S)/, 'ال')}`.trim() // "للشاي" (for the tea): "الشاي"
   // the time somewhere: "what time is it in Tokyo"
   if ((m = /^what(?:'s| is)? the time in\s+(.+)$|^what time is it in\s+(.+)$/i.exec(s))) return `time in ${m[1] ?? m[2]}`
@@ -80,7 +120,7 @@ function natural(input: string): string {
   s = s.replace(/^(?:what(?:'s| is)|whats|how much is|how much are|calculate|calc|compute|convert|كم يساوي|كم|احسب|حوّل|حول|ما هو|ما هي)\s+/i, '')
   if ((m = /^how many\s+(.+?)\s+(?:is|are|in)\s+(.+)$/i.exec(s))) s = `${m[2]} in ${m[1]}`
   s = s.replace(/(\d)\s*(?:percent|per cent|٪)/gi, '$1%').replace(/\s+(?:times|multiplied by)\s+/gi, ' * ').replace(/\s+divided by\s+/gi, ' / ')
-    .replace(/\s+plus\s+/gi, ' + ').replace(/\s+minus\s+/gi, ' - ').replace(/(\d)\s*x\s*(\d)/gi, '$1*$2').replace(/\s+(?:into|إلى|الى|بال|ب)\s+/g, ' in ')
+    .replace(/\s+plus\s+/gi, ' + ').replace(/\s+minus\s+/gi, ' - ').replace(/(\d)\s*x\s*(\d)/gi, '$1*$2').replace(/\s+(?:into|إلى|الى)\s+/g, ' in ').replace(/^([\d.,]+\s*\S+)\s+بال?\s*(?=\S+$)/, '$1 in ')
   // money words: "100 dollars in euros" → "100 usd in eur"; "$100 to €" works too
   const money = (w: string) => MONEY[w.toLowerCase()] ?? (/^[a-z]{3}$/i.test(w) ? w.toUpperCase() : undefined)
   const pound = (w: string) => /^pounds?$/i.test(w)
@@ -110,8 +150,8 @@ function translate(s: string, c: Ctx): Answer | null {
   let text = m[1]!.trim(), to = ''
   const lang = /^([a-z]{2})\s+(.+)$/is.exec(text)
   if (lang && LANGS.includes(lang[1]!.toLowerCase())) { to = lang[1]!.toLowerCase(); text = lang[2]!.trim() }
-  // Arabic becomes English; anything else becomes the app's language, or Arabic when that is English already
-  to ||= c.translateTo && c.translateTo !== 'auto' ? c.translateTo : ARABIC.test(text) ? 'en' : c.locale.startsWith('ar') ? 'ar' : /^[\x00-\x7F]*$/.test(text) ? 'ar' : 'en'
+  // the app's language (the AI turns what is that already into English); in English and Arabic: Arabic becomes English, anything else becomes the app's language, or Arabic when that is English already
+  to ||= c.translateTo && c.translateTo !== 'auto' ? c.translateTo : !/^(en|ar)/.test(c.locale) ? c.locale.slice(0, 2) : ARABIC.test(text) ? 'en' : c.locale.startsWith('ar') ? 'ar' : /^[\x00-\x7F]*$/.test(text) ? 'ar' : 'en'
   return text ? { kind: 'translate', text, to } : null
 }
 
@@ -216,7 +256,9 @@ function units(s: string, c: Ctx): Answer | null {
     v = (n * a[1]) / b[1]
   }
   const label = (u: string) => (TEMP.has(u) ? (u === 'k' ? 'K' : `°${u.toUpperCase()}`) : u)
-  return { kind: 'unit', text: `${fmt(v, c, 6)} ${label(to)}`, sub: `${fmt(n, c)} ${label(from)}` }
+  // six figures of a tiny result, not six decimals (1 mm in miles is not 0.000001)
+  const digits = v && Math.abs(v) < 0.1 ? Math.min(20, 5 - Math.floor(Math.log10(Math.abs(v)))) : 6
+  return { kind: 'unit', text: `${fmt(v, c, digits)} ${label(to)}`, sub: `${fmt(n, c)} ${label(from)}` }
 }
 
 // ---------- calculator: + - * / ^ %, brackets, sqrt sin cos tan log ln abs round, pi e, "15% of 80" ----------
@@ -276,7 +318,7 @@ function calc(s: string, c: Ctx): Answer | null {
 const words = (t: string) => t.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^\p{L}\p{N}]+/u).filter(Boolean)
 const b64 = (t: string) => { let bin = ''; for (const b of new TextEncoder().encode(t)) bin += String.fromCharCode(b); return btoa(bin) }
 const unb64 = (t: string) => new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(t.trim()), ch => ch.charCodeAt(0)))
-const TOOLS: Record<string, (t: string) => string> = {
+const TOOLS: Record<string, (t: string, language: string) => string> = {
   json: t => JSON.stringify(JSON.parse(t), null, 2),
   minify: t => JSON.stringify(JSON.parse(t)),
   upper: t => t.toUpperCase(),
@@ -290,7 +332,7 @@ const TOOLS: Record<string, (t: string) => string> = {
   url: t => encodeURIComponent(t),
   unurl: t => decodeURIComponent(t),
   trim: t => t.split('\n').map(l => l.trim()).join('\n').trim(),
-  count: t => ([[words(t).length, 'word'], [[...t].length, 'character'], [t.split('\n').length, 'line']] as const).map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`).join(' · ')
+  count: (t, l) => ([[words(t).length, 'word'], [[...t].length, 'char'], [t.split('\n').length, 'line']] as const).map(([n, w]) => say(l, `x.quick.${w}${n === 1 ? 1 : 's'}`, { n })).join(' · ')
 }
 const HASHES = { sha1: 'SHA-1', sha256: 'SHA-256', sha512: 'SHA-512' } as const
 const preview = (t: string) => { const one = t.replace(/\s+/g, ' ').trim(); return one.length > 40 ? one.slice(0, 39) + '…' : one }
@@ -315,8 +357,8 @@ function tool(s: string, c: Ctx): Answer | null {
   if ((!run && !hash) || c.tools === false) return null
   if (!c.clip) return { kind: 'clip' }
   if (hash) return { kind: 'hash', algo: hash, text: c.clip }
-  try { return { kind: 'tool', text: run!(c.clip), sub: `${name} · ${preview(c.clip)}` } }
-  catch { return { kind: 'tool', text: '', sub: `${name}: the copied text is not ${name === 'json' || name === 'minify' ? 'JSON' : 'in that form'}` } }
+  try { return { kind: 'tool', text: run!(c.clip, c.locale), sub: `${name} · ${preview(c.clip)}` } }
+  catch { return { kind: 'tool', text: '', sub: `${name}: ${say(c.locale, name === 'json' || name === 'minify' ? 'x.quick.notJson' : 'x.quick.notForm')}` } }
 }
 
 /** A 10- or 13-digit number: a Unix time, as a date. */

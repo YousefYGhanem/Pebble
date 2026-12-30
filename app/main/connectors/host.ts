@@ -2,9 +2,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { manifestSchema, type ConnectorInfo, type Manifest, type Widget } from '../../shared/connectors'
+import { manifestSchema, type ConnectorInfo, type Manifest, type Widget, type WidgetRow } from '../../shared/connectors'
 import type { FromMain, ToMain } from './runner'
+import { replaceFile } from '../replace'
 import { writeJsonAtomic } from '../store'
+import { inWords, spoken, translateOr, wordsOf } from '../../shared/i18n'
 import { logger } from '../log'
 
 const log = logger('connectors')
@@ -20,6 +22,7 @@ export interface Vault { encrypt(s: string): string; decrypt(s: string): string 
 interface Found { manifest: Manifest; dir: string; builtIn: boolean; error?: string }
 interface Entry { enabled?: boolean; settings?: Record<string, unknown>; approved?: string; webhookKey?: string }
 
+const hostWords = () => Object.fromEntries(Object.entries(wordsOf(spoken(), 'x.host.')).map(([k, v]) => ['host.' + k, v]))
 const SECRET_SAVED = '(saved encrypted)'
 
 /**
@@ -50,6 +53,8 @@ export class ConnectorHost extends EventEmitter {
     /** asked for a plugin you added: may it run with these permissions? */
     approve: (m: Manifest) => Promise<boolean>
     windows: () => Promise<{ title: string; process: string }[]>
+    /** ends the program that listens on this port of this PC; throws why not */
+    stopPort?: (port: number) => Promise<void>
     /** your city (Settings → Reminders): a connector's own "city" setting left blank means this one */
     city?: () => string
   }) {
@@ -106,7 +111,7 @@ export class ConnectorHost extends EventEmitter {
   private saveConfig() { writeJsonAtomic(this.configFile, this.config) }
   private saveSecrets() {
     fs.writeFileSync(this.secretsFile + '.tmp', this.o.vault.encrypt(JSON.stringify(this.secrets)))
-    fs.renameSync(this.secretsFile + '.tmp', this.secretsFile)
+    replaceFile(this.secretsFile + '.tmp', this.secretsFile)
   }
 
   /** Writes a skeleton entry (with every setting and its default) so connectors.json shows what can be filled in. */
@@ -131,7 +136,7 @@ export class ConnectorHost extends EventEmitter {
     if (!f) return 'not found'
     const s = this.config[id]?.settings ?? {}
     const need = f.manifest.settings.filter(x => x.required && !(x.key === 'city' && this.o.city?.()) && (x.key in (this.secrets[id] ?? {}) ? false : s[x.key] === undefined || s[x.key] === '' || s[x.key] === SECRET_SAVED || (Array.isArray(s[x.key]) && !(s[x.key] as unknown[]).length)))
-    return need.length ? `Fill in ${need.map(n => `"${n.key}" (${n.label})`).join(', ')} in connectors.json` : null
+    return need.length ? inWords('x.host.needs', { what: need.map(n => `"${n.key}" (${translateOr(spoken(), `c.${id}.${n.key}`, n.label)})`).join(', ') }) : null
   }
 
   async setEnabled(id: string, on: boolean) {
@@ -173,7 +178,7 @@ export class ConnectorHost extends EventEmitter {
     this.problems.delete(id)
     const entry = this.ensureEntry(id)
     if (!f.builtIn && entry.approved !== this.hash(f.manifest)) {
-      if (!(await this.o.approve(f.manifest))) { entry.enabled = false; this.saveConfig(); this.problems.set(id, 'Not allowed'); return }
+      if (!(await this.o.approve(f.manifest))) { entry.enabled = false; this.saveConfig(); this.problems.set(id, inWords('x.host.notAllowed')); return }
       entry.approved = this.hash(f.manifest)
       this.saveConfig()
     }
@@ -196,12 +201,18 @@ export class ConnectorHost extends EventEmitter {
       if (!this.config[id]?.enabled) return
       const n = (this.restarts.get(id) ?? 0) + 1
       this.restarts.set(id, n)
-      if (n > 5) { this.problems.set(id, 'Stopped after crashing 5 times (see the log)'); return }
+      if (n > 5) { this.problems.set(id, inWords('x.host.crashed')); return }
       log.warn(`${f.manifest.name} stopped (${code}); restarting`)
-      setTimeout(() => void this.start(id), Math.min(60_000, 2000 * 2 ** n)).unref()
+      setTimeout(() => { if (this.config[id]?.enabled) void this.start(id) }, Math.min(60_000, 2000 * 2 ** n)).unref()
     })
-    child.post({ type: 'init', manifest: f.manifest, file: path.join(f.dir, f.manifest.main), settings, secrets: this.secrets[id] ?? {}, store })
+    child.post({ type: 'init', manifest: f.manifest, file: path.join(f.dir, f.manifest.main), settings, secrets: this.secrets[id] ?? {}, store, locale: spoken(), words: { ...hostWords(), ...(f.builtIn ? wordsOf(spoken(), `x.${id}.`) : {}) } })
     if (this.paused) child.post({ type: 'pause', on: true })
+  }
+
+  /** Another language: the built-in ones start over with its words (what was wrong is said again in it too). */
+  async retell() {
+    for (const [id, f] of this.found) if (this.config[id]?.enabled && f.builtIn) { this.stop(id); await this.start(id) }
+    this.emit('change')
   }
 
   /** Resting: every connector's regular jobs wait (each runs once when it ends). */
@@ -219,15 +230,54 @@ export class ConnectorHost extends EventEmitter {
     this.dropWidgets(id)
   }
 
-  private dropWidgets(id: string) { for (const k of this.widgets.keys()) if (k.startsWith(id + '/')) this.widgets.delete(k) }
+  /** What a row's button does, being carried out: "<plugin>/<widget>/<row>" → the button. A new card keeps showing it. */
+  private acting = new Map<string, string>()
+
+  /** A row's button, pressed on the island: only one the card shows now, and once at a time. */
+  act(id: string, widget: string, row: string, button: string) {
+    const key = `${id}/${widget}/${row}`, r = this.widgets.get(`${id}/${widget}`)?.rows?.find(x => x.id === row)
+    const child = this.running.get(id)
+    if (!child || this.acting.has(key) || !r?.buttons?.some(b => b.id === button)) return
+    this.acting.set(key, button)
+    this.markRow(id, widget, row, { busy: button, note: undefined })
+    child.post({ type: 'action', id: widget, row, button })
+  }
+
+  private markRow(id: string, widget: string, row: string, mark: Pick<WidgetRow, 'busy' | 'note'>) {
+    const w = this.widgets.get(`${id}/${widget}`)
+    if (!w?.rows) return
+    this.widgets.set(`${id}/${widget}`, { ...w, rows: w.rows.map(r => (r.id === row ? { ...r, ...mark } : r)) })
+    this.emit('change')
+  }
+
+  private dropWidgets(id: string) {
+    for (const k of this.acting.keys()) if (k.startsWith(id + '/')) this.acting.delete(k)
+    for (const k of this.widgets.keys()) if (k.startsWith(id + '/')) this.widgets.delete(k)
+  }
 
   stopAll() { for (const id of [...this.running.keys()]) this.stop(id) }
 
   private onMessage(id: string, m: ToMain) {
     const name = this.found.get(id)?.manifest.name ?? id
     switch (m.type) {
-      case 'ready': this.restarts.set(id, 0); log.info(`${name} started`); return
-      case 'widget': this.widgets.set(`${id}/${m.widget.id}`, { ...m.widget, plugin: id, at: Date.now() }); this.emit('change'); return
+      case 'ready': {
+        // the crash count starts over only once it has stayed up a minute: one that crashes right after starting stops
+        const child = this.running.get(id)
+        setTimeout(() => { if (this.running.get(id) === child) this.restarts.set(id, 0) }, 60_000).unref()
+        log.info(`${name} started`); return
+      }
+      case 'widget':
+        this.widgets.set(`${id}/${m.widget.id}`, { ...m.widget, rows: m.widget.rows?.map(r => ({ ...r, busy: this.acting.get(`${id}/${m.widget.id}/${r.id}`) })), plugin: id, at: Date.now() })
+        this.emit('change'); return
+      case 'acted':
+        this.acting.delete(`${id}/${m.id}/${m.row}`)
+        this.markRow(id, m.id, m.row, { busy: undefined, note: m.error }); return
+      case 'stopPort': {
+        const f = this.found.get(id), answer = (error?: string) => this.running.get(id)?.post({ type: 'portStopped', port: m.port, error })
+        if (!f?.builtIn || !f.manifest.permissions.stopServers || !this.o.stopPort) { answer('not allowed'); return }
+        this.o.stopPort(m.port).then(() => answer(), err => answer((err as Error).message)); return
+      }
+      case 'worked': if (this.problems.delete(id)) this.emit('change'); return // what went wrong before is over
       case 'remove': this.widgets.delete(`${id}/${m.id}`); this.emit('change'); return
       case 'notify': this.emit('notify', { title: m.title, body: m.body, link: m.link }); return
       case 'log': log[m.level](`${name}: ${m.text}`); if (m.level === 'error') { this.problems.set(id, m.text.slice(0, 200)); this.emit('change') } return
@@ -258,7 +308,7 @@ export class ConnectorHost extends EventEmitter {
       : field.type === 'boolean' ? typeof value === 'boolean'
       : field.type === 'list' ? Array.isArray(value) && value.length <= 100 && value.every(v => typeof v === 'string' && v.length < 2000)
       : typeof value === 'string' && value.length < 4000
-    if (!ok) throw new Error(`${field.label}: not a valid ${field.type}`)
+    if (!ok) throw new Error(inWords('x.host.invalid', { name: translateOr(spoken(), `c.${id}.${key}`, field.label) }))
     const entry = this.ensureEntry(id)
     if (f.manifest.permissions.secrets.includes(key)) {
       ;(this.secrets[id] ??= {})[key] = value as string

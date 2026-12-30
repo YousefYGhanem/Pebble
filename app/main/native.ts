@@ -44,6 +44,8 @@ export class Native extends EventEmitter {
       while ((i = buf.indexOf('\n')) >= 0) { this.line(buf.slice(0, i)); buf = buf.slice(i + 1) }
     })
     child.stderr!.on('data', d => log.warn(String(d).trim()))
+    // a write after the helper died: logged, not a crash (its exit restarts it)
+    child.stdin!.on('error', err => log.warn('native stdin:', err.message))
     child.on('error', err => log.error('cannot start the native helper:', err.message))
     child.on('exit', code => {
       this.child = undefined

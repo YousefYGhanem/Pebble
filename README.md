@@ -8,9 +8,10 @@ screen. Free and open source (MIT). **Website:** [yousefyghanem.github.io/Pebble
 | ![](docs/screens/open.png) | ![](docs/screens/question.png) | ![](docs/screens/plan.png) | ![](docs/screens/reply.png) |
 
 **Install:** get it from the [Microsoft Store](https://apps.microsoft.com/detail/9PJNR7CT4ZN7) (listed as Pebble Pet; the
-Store keeps it up to date), or download `Pebble Setup <version>.exe` from
-[Releases](https://github.com/YousefYGhanem/Pebble/releases) (Windows 10/11, no admin rights). It updates itself; the
-installer is not signed yet, so Windows asks once (More info → Run anyway). Uninstalling takes Pebble out of every agent
+Store keeps it up to date), or download `Pebble-Setup-<version>.exe` from
+[Releases](https://github.com/YousefYGhanem/Pebble/releases) (Windows 10/11, no admin rights). It updates itself, and
+installs an update only once its signature (the version and the installer's hash) checks out; the installer is not
+code-signed yet, so Windows asks once (More info → Run anyway). Uninstalling takes Pebble out of every agent
 and shell again. Releasing: [docs/RELEASING.md](docs/RELEASING.md).
 
 ```
@@ -25,6 +26,17 @@ npm run capture    # renders every test scene off-screen into docs/screens
 npm run dist       # the installer in dist/ (npm run release publishes it to GitHub Releases)
 npm run pack:extensions  # browser and VS Code extension packages for the stores (docs/STORES.md)
 ```
+
+## The look
+
+Pip lights the island from inside: blue while an agent works, amber when one needs you, green when it is done, red when it
+stopped, the album's colours while music plays. A light runs round the edge while an agent works or Pip thinks (not with
+Windows' animations off). A theme sets how strong the light is (`light`).
+
+**Pebble Native** (beta) is the same app rebuilt in Rust, without Electron (one process, about 77 MB after a fresh start,
+about 4% of one CPU core while an agent works): branch
+[native-rs](https://github.com/YousefYGhanem/Pebble/tree/native-rs/native-rs), downloads under the `native-v*`
+[releases](https://github.com/YousefYGhanem/Pebble/releases?q=native&expanded=true).
 
 ## Agents
 
@@ -84,7 +96,7 @@ Pip lives in the island. His eyes take the colour of what your agent does, and h
 | Mood | When |
 | --- | --- |
 | focused / asks you / sad | an agent works / needs you / stopped with an error |
-| worried | a CLI just passed 80% or 95% of its session or weekly limit |
+| worried | a CLI just passed 75%, 90% or 100% of its session or weekly limit |
 | happy (+ confetti after long tasks) | a task just finished |
 | love (+ hearts) | you answered or replied from the island |
 | curious, eyes follow your mouse | you point at the island (Settings → Pip → Eyes follow my mouse) |
@@ -106,10 +118,16 @@ encrypted in `%APPDATA%\Pebble\keys.secrets`, sent only to that provider). The c
 provider's own list. The `claude` and `codex` commands need their own sign-in (the Claude desktop app's does not count):
 when they are not signed in, the chat offers **Sign in**.
 
+**Pip can do things**: ask him for a timer, a task with a time, a note, focus, or the music and the volume. What he did
+shows under his answer, with **Undo** for what he added; before he finishes a task or stops a timer or focus he asks, and
+no answer means no. Works with Claude Code and the Anthropic API for now (*Pip can do things* in Settings → Pip's chat).
+
+![What Pip did, with Undo, and a card that asks first](docs/screens/pip-acts.png)
+
 **Screen buddy**: point at a window and press **Ctrl+Alt+B**, or press the eye on the Chat page and pick one. Pip gets
 its picture and the text Windows' OCR reads on it, with your next message (DeepSeek, which cannot see pictures, gets the
 text only). The screenshots are deleted with Clear. **Voice**: **Ctrl+Alt+Space** (or the mic) opens the chat and starts
-Windows voice typing; the speaker on an answer reads it aloud, or switch on *Read answers aloud*. Pip reads each answer in its own language, with Windows' voices, or, if you choose **Natural** in Settings → Pip's chat → Voice, with natural voices that run on this PC ([Piper](https://github.com/rhasspy/piper), MIT, 50+ languages). They are an optional download: choosing them fetches the engine once from GitHub (22 MB, checked), and each language's voice comes from Hugging Face ([rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices), about 60 MB, each voice under its own licence) the first time an answer in it is read; nothing you read is sent anywhere. Shortcuts are in
+Windows voice typing, and what you said is sent 2 seconds after you stop talking (*Send when I stop talking* turns that off); the speaker on an answer reads it aloud, or switch on *Read answers aloud*. Pip reads each answer in its own language, with Windows' voices, or, if you choose **Natural** in Settings → Pip's chat → Voice, with natural voices that run on this PC ([Piper](https://github.com/rhasspy/piper), MIT, 50+ languages). They are an optional download: choosing them fetches the engine once from GitHub (22 MB, checked), and each language's voice comes from Hugging Face ([rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices), about 60 MB, each voice under its own licence) the first time an answer in it is read; nothing you read is sent anywhere. Shortcuts are in
 Settings → General.
 
 **Chat apps** (experimental, Settings → Pip's chat → Chat apps): claude.ai, ChatGPT, Gemini and DeepSeek in Chrome or Edge show up on
@@ -122,6 +140,10 @@ sent twice by itself.
 
 ## Extras
 
+| Usage forecast | Your week | Cards with buttons |
+| --- | --- | --- |
+| ![](docs/screens/page-usage.png) | ![](docs/screens/page-week.png) | ![](docs/screens/page-actions.png) |
+
 | Home | Music | Files |
 | --- | --- | --- |
 | ![](docs/screens/page-home.png) | ![](docs/screens/page-music.png) | ![](docs/screens/page-files.png) |
@@ -130,12 +152,12 @@ The open island has its page tabs on top: **Home, Agents, Pip, Music, Files, Cli
 
 | Page | What it does |
 | --- | --- |
-| Home | Time and date, Wi-Fi and Bluetooth switches (right-click: Windows' own lists), a tile per page, connector cards, **today with your agents** (tasks done, time worked, files changed, how much of each CLI's week went today; kept in `%APPDATA%\Pebble\today.json`), one line with the next prayer, your top app today and glasses of water, today's to-dos, and quick controls (volume, mute, microphone, power mode, CPU and memory) |
-| Music | Whatever plays on this PC (Spotify, a browser, any player) from Windows' media controls: cover, a wavy seekable progress bar, controls, volume, **Player \| Lyrics** (timed lyrics from LRCLIB). **Apps**: each app's own volume and mute, like Windows' volume mixer. The island shows the cover, the line being sung and a real sound wave; an agent then moves to the split pill |
+| Home | A big clock, picture tiles (weather, music, agents, focus; the weather opens the forecast for your city on MSN Weather), your day on one line (meetings, tasks, the next prayer), Wi-Fi and Bluetooth switches (right-click: Windows' own lists), connectors and batteries as chips, **today with your agents** (tasks done, time worked, files changed, how much of each CLI's week went today; kept in `%APPDATA%\Pebble\today.json`), one line with the next prayer, your top app today and glasses of water, today's to-dos, and quick controls (volume, mute, microphone, power mode, CPU and memory) |
+| Music | Whatever plays on this PC (Spotify, a browser, any player) from Windows' media controls: a large cover that colours the page, a wavy seekable progress bar, controls, volume, **Player \| Lyrics** (timed lyrics from LRCLIB). **Apps**: each app's own volume and mute, like Windows' volume mixer. The island shows the cover, the line being sung and a real sound wave; an agent then moves to the split pill |
 | Files | Drop files on the island to keep them on a shelf; drag them out into any app. **Snip**: Windows' snipping overlay; the snip lands on the shelf (Pictures\Pebble) and the text OCR reads on it goes to the clipboard list. **Phone**: a QR code for your phone's camera (same Wi-Fi): save what is on the shelf, or "Send to PC" into Downloads |
 | Clipboard | Your last 25 copied texts and pictures, in memory only (never on disk); pin the ones to keep; copies marked private by password managers are skipped, and keys show only their ends |
 | Notes | **Notes**: saved as you type (`%APPDATA%\Pebble\notes.json`). **To-do**: tasks, with a time for a reminder on the island (Done / In 10 min) and Windows, and daily repeats |
-| Focus | A timer; the island shows it as a ring around Pip and chimes at the end. Focus sounds (rain, deep, waves) while it runs |
+| Focus | A timer of 60 marks that go out one by one, and a stone per finished round; the island shows it as a ring around Pip and chimes at the end. Focus sounds (rain, deep, waves) while it runs |
 
 **Focus guard** (Settings → Extras, off by default): while a focus timer runs, when you open a site or app from `focusGuard.sites` (a word in a browser tab's title, or a program
 name), a calm screen asks you to breathe once, then: go back (the window is
@@ -150,6 +172,15 @@ once (Settings → Reminders) and the Weather connector uses it too when its own
 
 **Screen time** (Settings → Extras, on): how long each app is in front today, counted on this PC only and only while
 you are there; the top app shows on Home (`%APPDATA%\Pebble\screentime.json`, today only).
+
+**Usage forecast** (Agents → Usage): each plan limit shows where it is heading at the pace since its window started
+("at this pace, full at 16:10"), and Pebble tells you when a limit that was at 90% or more starts over.
+
+**Your week** (Agents → History): tasks, time and cost of the last seven days, per agent (`%APPDATA%\Pebble\today.json`).
+Cost comes from Claude Code's status line: its own estimate at list prices, not your bill.
+
+**Stay awake** (the cup on the Agents page, off until you switch it on): the PC does not go to sleep while an agent works,
+only when plugged in; the screen may still turn off.
 
 **Disk space**: when the Windows drive gets almost full (under 8% or 5 GB free), a peek and a notification, at most once a day.
 
@@ -175,8 +206,8 @@ there moves into encrypted storage (Windows DPAPI) when you save, and the file t
 
 | Connector | Needs | Shows |
 | --- | --- | --- |
-| GitHub | a token | reviews waiting for you, unread notifications, and your open PRs' CI: live in the island while it runs (checks done of all, a look every 30 s), then passed or failed |
-| Local servers | – | which of your dev servers answer on this PC (3000, 5173, 8080, 4200, 8000 or your own ports) as a chip and a card you click to open, a notification when one stops (nothing leaves the PC) |
+| GitHub | a token | reviews waiting for you, unread notifications, and your open PRs' CI: live in the island while it runs (checks done of all, a look every 30 s), then passed or failed. **Approve**, **Merge** (the commit the card shows) and **Run again** (failed checks) sit on each line; they need a token with write access to pull requests, contents and actions |
+| Local servers | – | which of your dev servers answer on this PC (3000, 5173, 8080, 4200, 8000 or your own ports) as a chip and a card to open or **stop** each one, a notification when one stops (nothing leaves the PC) |
 | Weather | your city | temperature chip (Open-Meteo, no account), rain in the next hour |
 | Live scores | your team (+ league) | your match live in the island, a notification per goal (ESPN's unofficial scoreboard endpoint: not a documented or licensed API, so it may stop working) |
 | Calendar | your calendar's secret iCal link | the next event, a reminder a few minutes before |
@@ -204,7 +235,7 @@ pebble ask "Deploy to production?" --options Yes,No  # waits; prints your answer
 
 ## The native helper
 
-`pebble-native.exe` ([native/](native), C#, NativeAOT, ~8 MB, no .NET install needed) does what Electron cannot:
+`pebble-native.exe` ([native/](native), C#, NativeAOT, ~9 MB, no .NET install needed) does what Electron cannot:
 
 | Mode | Used for |
 | --- | --- |
@@ -224,7 +255,7 @@ If the exe is missing, Pebble still runs; game mode and jump to terminal are off
 | Point at it (or click, with "Open when I point at it" off) | Opens the Agents page; it closes when the mouse leaves (not while you type) |
 | Right-click it, or **Ctrl+Alt+H** | Tucks it into a thin coloured line (dashed: stopped, dotted: needs you); clicks pass through, and every service rests (below). Point at the line to bring it back |
 | A question during a full-screen game | Only the thin line shows; point at it to answer, and it is gone again after |
-| **Ctrl+Alt+K** | Opens **Pip's page**: one box for everything, in plain words, English or Arabic. Instant answers show above it as you type, and Enter takes them: a sum (`what's 15% of 80`), a conversion (`how many miles is 5 km`, `how much is 100 dollars in euros`), the time somewhere (`what time is it in Tokyo`), a translation (`translate good morning to French`, with Pip's chat provider), a timer (`set a timer for 10 minutes for tea`: the island counts it down; `timers` lists and stops them), a colour (`#53e4ff`, `rgb(…)`; `pick` reads the colour under the mouse), or a tool on what you copied (`format the json`, `base64`, `camel`, `sha256`, `count`…; `explain this` and `summarize this` send it to Pip). Anything else is a message to Pip; Tab asks Pip even when there is an instant answer. Settings → Pip's chat → Instant answers: the language translations go into, the clipboard tools, explain and summarize |
+| **Ctrl+Alt+K** | Opens **Pip's page**: one box for everything, in plain words, in any of its languages. Instant answers show above it as you type, and Enter takes them: a sum (`what's 15% of 80`), a conversion (`how many miles is 5 km`, `how much is 100 dollars in euros`), the time somewhere (`what time is it in Tokyo`), a translation (`translate good morning to French`, with Pip's chat provider), a timer (`set a timer for 10 minutes for tea`: the island counts it down; `timers` lists and stops them), a colour (`#53e4ff`, `rgb(…)`; `pick` reads the colour under the mouse), or a tool on what you copied (`format the json`, `base64`, `camel`, `sha256`, `count`…; `explain this` and `summarize this` send it to Pip). Anything else is a message to Pip; Tab asks Pip even when there is an instant answer. Settings → Pip's chat → Instant answers: the language translations go into, the clipboard tools, explain and summarize |
 | **Ctrl+Alt+P** | Opens or closes it, with the keyboard in it: Tab and Enter answer a question, arrows go between pages, **Esc** closes it and gives the keyboard back |
 | An agent needs you | It grows into a card (Allow/Deny, or the answer buttons), even when tucked, plus a Windows notification |
 | Something runs full screen on its screen | It hides (game mode) and comes back after |
@@ -239,8 +270,8 @@ terminal, `electron . --scene=plan` does the same (`--scene=off` to stop) and `e
 ## Always on, kept light
 
 Pebble runs all day, so it does as little as it can. At rest the island draws no frames; when something moves it
-draws at most 60 a second. Built-in connectors share one process. With an agent working it uses about 6% of one CPU
-core, and about 0.1% while tucked away.
+draws at most 60 a second. Built-in connectors share one process. While an agent works (the light runs round the edge) it uses about 14% of one CPU
+core. Music on the resting island takes 7–9% (about 17% with timed lyrics), and the open Music page about 24%.
 
 **Rest** (Settings → General → *Rest when*): what nobody needs pauses, and connectors refresh once when Pebble wakes.
 
@@ -267,7 +298,8 @@ away the real island, with a small demo and a tick for each; then the theme, rem
 Pip's name at the end). **After an update**, Settings opens on **What's new** with the release notes; every earlier
 release is there too, any time. Tips appear once, in the moment
 they help (the first question, the first open island, the first file on the shelf). Settings → General shows the tour
-again, or `Pebble --welcome`. **Languages**: English and Arabic, everywhere: the island, Settings, the tour, the tray
+again, or `Pebble --welcome`. **Languages**: English, Arabic, Spanish, French, German, Brazilian Portuguese, Turkish, Russian and Simplified Chinese
+(a new install starts in Windows' own), everywhere: the island, Settings, the tour, the tray
 and notifications (Arabic lays Settings, the tour and the open island's pages out right to left). The words are in [i18n/](i18n); a language
 is its file there plus a line in [app/shared/i18n.ts](app/shared/i18n.ts), and a missing word falls back to English.
 
@@ -284,6 +316,10 @@ proposes fixes, and the ones you tick go in as tracked changes, so you accept or
 **Diagnostics** (Settings → Advanced): checks the agent server, every native helper capability (with OCR and UI
 Automation), each agent, connector, the chat's provider and the browser extension, with a report you can copy.
 
+**Remove Pebble from all agents and shells** (Settings → Advanced): takes Pebble's hooks out of every agent and terminal
+and keeps them off. Uninstalling from GitHub's installer does it for you; do it yourself before removing the Microsoft
+Store version.
+
 ## If an antivirus flags Pebble
 
 Pebble is not code-signed yet, and its helper does things security tools watch for in unknown apps: it reads other
@@ -297,6 +333,17 @@ To take them out completely, either reinstall Pebble and uninstall it from Windo
 mention `X-Pebble-Token` or `pebble-native` from `~/.claude/settings.json` (and the other agents' files listed under
 [Agents](#agents)). Your own status line is kept inside Pebble's, base64-encoded after `--then-b64`: decode it to get
 it back.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+(applied for; until it is approved, releases are not code-signed).
+
+- Committers and reviewers: [Yousef Ghanem](https://github.com/YousefYGhanem)
+- Approvers: [Yousef Ghanem](https://github.com/YousefYGhanem)
+
+Every release is built by GitHub Actions from the source in this repository, and each signing request is approved by
+hand. Privacy policy: see [Privacy](#privacy) and [PRIVACY.md](PRIVACY.md).
 
 ## Privacy
 

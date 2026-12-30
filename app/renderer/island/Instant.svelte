@@ -20,18 +20,23 @@
   /** something to show here (a question for Pip shows nothing: Enter sends it) */
   export const shown = () => !!a && !(a.kind === 'ai' && a.how === 'ask')
 
+  // `a` is a new object with every state push: effects that ask main for something follow these instead, or each push
+  // (also the one that brings a refusal) would ask again, for ever
+  const kind = $derived(a?.kind)
+  const clips = $derived(kind === 'clip' || kind === 'tool' || kind === 'hash' || (a?.kind === 'ai' && a.how !== 'ask'))
+
   // the clipboard, as the page opens and whenever a clipboard tool is typed
   $effect(() => { act({ do: 'quick.clip' }) })
-  $effect(() => { if (a?.kind === 'clip' || a?.kind === 'tool' || a?.kind === 'hash' || (a?.kind === 'ai' && a.how !== 'ask')) act({ do: 'quick.clip' }) })
+  $effect(() => { if (clips) act({ do: 'quick.clip' }) })
 
   // a currency question: the day's rates, fetched once
-  $effect(() => { if (a?.kind === 'rates') act({ do: 'quick.rates' }) })
+  $effect(() => { if (kind === 'rates') act({ do: 'quick.rates' }) })
 
   // a translation asks Pip's chat provider once you stop typing for a moment
   const key = $derived(a?.kind === 'translate' ? `${a.to}|${a.text}` : '')
   $effect(() => {
-    if (a?.kind !== 'translate') return
-    const { text, to } = a
+    if (!key) return
+    const to = key.slice(0, 2), text = key.slice(3)
     const id = setTimeout(() => act({ do: 'quick.translate', text, to }), 500)
     return () => clearTimeout(id)
   })
@@ -87,6 +92,7 @@
       return true
     }
     if (result) { copy(); return true }
+    if (a.kind === 'translate' && tr?.error) act({ do: 'quick.translate', text: a.text, to: a.to }) // refused: Enter tries again
     return a.kind !== 'rates' && a.kind !== 'translate' && a.kind !== 'hash' ? false : true // still working it out: wait
   }
 </script>
@@ -131,7 +137,7 @@
 {/if}
 
 <style>
-  .instant { margin: 0 0 6px; border-radius: var(--r-l, 14px); background: var(--surface1); border: 1px solid var(--stroke); }
+  .instant { margin: 0 0 6px; border-radius: var(--r-l, 14px); background: var(--sheet); box-shadow: var(--edge), var(--lift); }
   .answer { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: start; padding: 8px 14px; border-radius: var(--r-l, 14px); background: none; }
   .answer:hover { background: var(--surface2); }
   .line { display: flex; align-items: center; gap: 10px; min-width: 0; width: 100%; }

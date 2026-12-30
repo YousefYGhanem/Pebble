@@ -4,7 +4,7 @@
   let { diff }: { diff: Diff } = $props()
 </script>
 
-<div class="diff">
+<div class="diff" dir="ltr">
   <div class="file">{basename(diff.file)}<span>:{diff.line}</span></div>
   <div class="lines">
     {#each diff.removed as l, i (`-${diff.file}${diff.line}${i}`)}
@@ -21,8 +21,8 @@
   .file { padding: 4px 10px; color: var(--muted); background: var(--surface1); font-family: var(--font); font-size: 12px; }
   .file span { opacity: 0.6; }
   .lines { max-height: 150px; overflow: auto; }
-  .row { display: flex; white-space: pre; animation: slide 0.12s ease-out both; }
-  .n { flex: none; width: 38px; padding-right: 8px; text-align: right; color: var(--muted); }
+  .row { display: flex; white-space: pre; animation: slide var(--quick) var(--ease) both; }
+  .n { flex: none; width: 38px; padding-right: 8px; text-align: right; color: #9a9aa6; } /* the box is dark in every theme, Mist too */
   .s { flex: none; width: 14px; }
   .t { overflow: hidden; text-overflow: ellipsis; }
   .out { background: #ff453a1f; color: #ffb4ae; }

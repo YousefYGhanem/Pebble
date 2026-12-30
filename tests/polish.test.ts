@@ -9,7 +9,12 @@ test('only fixes that can really be made are kept', () => {
   const answer = 'Sure! [{"find":"Teh cat","replace":"The cat","why":"spelling"},{"find":"alot","replace":"a lot","why":"spelling"},' +
     '{"find":"not in the text","replace":"x","why":"?"},{"find":"mat","replace":"mat","why":"same"},{"find":5}] Done.'
   expect(parseFixes(answer, doc)).toEqual([{ find: 'Teh cat', replace: 'The cat', why: 'spelling' }, { find: 'alot', replace: 'a lot', why: 'spelling' }])
-  expect(parseFixes('no JSON here', doc)).toEqual([])
+  expect(parseFixes('[]', doc)).toEqual([])
+  // an answer that can't be read, or fixes that all missed, are errors (never "nothing to fix")
+  expect(() => parseFixes('no JSON here', doc)).toThrow(/could not be read/)
+  expect(() => parseFixes('[{"find":"nowhere","replace":"x","why":"?"}]', doc)).toThrow(/didn't match/)
+  // straight quotes from the AI find the document's curly ones, and the fix keeps the document's spelling
+  expect(parseFixes('[{"find":"it\'s mat","replace":"its mat","why":"grammar"}]', 'On it’s mat.')).toEqual([{ find: 'it’s mat', replace: 'its mat', why: 'grammar' }])
 })
 
 test('living skins follow the processor, the night and the length of the day', () => {

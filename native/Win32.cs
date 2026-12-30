@@ -51,6 +51,8 @@ static unsafe partial class Win32
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool GetCursorPos(out POINT p);
     [LibraryImport("user32.dll")] public static partial int ReleaseDC(nint hwnd, nint dc);
     [LibraryImport("dwmapi.dll")] public static partial int DwmGetWindowAttribute(nint hwnd, int attr, out int value, int size);
+    [LibraryImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] public static partial int DwmGetWindowRect(nint hwnd, int attr, out RECT value, int size);
+    public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     [LibraryImport("kernel32.dll")] public static partial nint GetConsoleWindow();
     [LibraryImport("kernel32.dll", SetLastError = true)] public static partial nint CreateToolhelp32Snapshot(uint flags, uint pid);
     [LibraryImport("kernel32.dll", EntryPoint = "Process32FirstW")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool Process32First(nint snap, ref PROCESSENTRY32W entry);

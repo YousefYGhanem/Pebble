@@ -30,7 +30,7 @@ export function loadExtensionKey(dir: string): string {
  */
 export class ChatApps {
   private tabs = new Map<string, Tab>()
-  private desktop = new Map<string, { hwnd: number; pid: number }>()
+  private desktop = new Map<string, { hwnd: number; pid: number; readAt: number; streaming: boolean }>()
   private timer?: NodeJS.Timeout
   /** when the extension last reported (diagnostics) */
   seen = 0
@@ -91,17 +91,23 @@ export class ChatApps {
     this.polling = true
     try {
       const wanted = new Set(this.o.followed().map(p => p.toLowerCase()))
-      const windows = await this.o.native.request<{ hwnd: number; pid: number; title: string; process: string }[]>('windows.list')
+      const windows = await this.o.native.request<{ hwnd: number; pid: number; title: string; process: string; front?: boolean; min?: boolean }[]>('windows.list')
       const live = new Set<string>()
       for (const w of windows) {
         const proc = w.process.toLowerCase()
         if (!wanted.has(proc) || !(proc in DESKTOP_APPS)) continue
         const id = `desk:${w.hwnd}`
         live.add(id)
-        this.desktop.set(id, { hwnd: w.hwnd, pid: w.pid })
+        // reading a whole UI tree costs both apps: every 2 s only while it's in front or answering, else every 10 s,
+        // and not at all while minimised (nothing changes there that you'd see)
+        const last = this.desktop.get(id)
+        this.desktop.set(id, { hwnd: w.hwnd, pid: w.pid, readAt: last?.readAt ?? 0, streaming: last?.streaming ?? false })
+        if (w.min || (!w.front && !last?.streaming && Date.now() - (last?.readAt ?? 0) < 10_000)) continue
+        this.desktop.get(id)!.readAt = Date.now()
         const items = await this.o.native.request<{ t: string; n: string }[]>('uia.read', { hwnd: w.hwnd }).catch(() => null)
         if (!items) continue
         const r = readChat(items)
+        this.desktop.get(id)!.streaming = r.streaming
         this.hub.chatUpdate(id, { app: DESKTOP_APPS[proc]!, title: w.title, ...r }, text => {
           // checked again right before typing: still that window, still that program
           this.o.native.request('uia.send', { hwnd: w.hwnd, pid: w.pid, text })

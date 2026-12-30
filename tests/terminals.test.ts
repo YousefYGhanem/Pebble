@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test, expect } from 'vitest'
-import { snippet } from '../app/main/agents/terminals'
+import { install, refresh, snippet } from '../app/main/agents/terminals'
 
 const hasBash = (() => { try { execFileSync('bash', ['--version']); return true } catch { return false } })()
 
@@ -21,3 +21,17 @@ test.skipIf(!hasBash)('the bash snippet runs after a DEBUG trap you already have
   // bash-preexec owns the trap: Pebble joins its list instead
   expect(execFileSync('bash', ['-c', `bash_preexec_imported=defined; preexec_functions=(x)\n${pebble}\n${pebble}\necho "\${preexec_functions[*]}"`], { encoding: 'utf8' }).trim()).toBe('x __pebble_start')
 }, 30000)
+
+test('a block written for an old helper path is brought up to date; one already right, or none, is left alone', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-ps-')), 'profile.ps1')
+  fs.writeFileSync(file, 'Set-Alias ll ls\r\n')
+  const old = { nativeExe: 'C:\\Old\\pebble-native.exe', minSeconds: 10 }, now = { nativeExe: 'C:\\New\\pebble-native.exe', minSeconds: 10 }
+  expect(refresh('powershell', now, '', file)).toBe(false) // never added: stays out
+  install('powershell', old, '', file)
+  expect(refresh('powershell', now, '', file)).toBe(true)
+  const text = fs.readFileSync(file, 'utf8')
+  expect(text).toContain('C:\\New\\pebble-native.exe')
+  expect(text).not.toContain('C:\\Old')
+  expect(text.startsWith('Set-Alias ll ls')).toBe(true)
+  expect(refresh('powershell', now, '', file)).toBe(false) // already right: not written again
+})

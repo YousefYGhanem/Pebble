@@ -72,4 +72,30 @@ describe.skipIf(process.platform !== 'win32' || !fs.existsSync(EXE))('relay hook
     expect(replies[3].result).toMatchObject({ isError: false, content: [{ type: 'text', text: 'Shown to the user.' }] })
     expect(replies[4].result.content[0].text).toBe('No')
   }, 20000)
+
+  test('MCP: a bad request gets an error, and an unknown protocol version is answered with one it speaks', async () => {
+    const appdata = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-mcp-'))
+    const lines = [
+      { jsonrpc: '2.0', id: 1, method: 5 },
+      { jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '2099-01-01' } }
+    ].map(l => JSON.stringify(l)).join('\n') + '\n'
+    const { out } = await run(['mcp'], lines, { ...process.env, APPDATA: appdata })
+    const replies = Object.fromEntries(out.trim().split('\n').map(l => JSON.parse(l)).map(r => [r.id, r]))
+    expect(replies[1].error.code).toBe(-32601)
+    expect(replies[2].result.protocolVersion).toBe('2025-06-18')
+  }, 10000)
+
+  test('MCP: a cancelled ask_user stops waiting, and gets no answer', async () => {
+    const appdata = fs.mkdtempSync(path.join(os.tmpdir(), 'pebble-mcp-'))
+    fs.mkdirSync(path.join(appdata, 'Pebble'), { recursive: true })
+    fs.writeFileSync(path.join(appdata, 'Pebble', 'hook-token'), TOKEN)
+    fs.writeFileSync(path.join(appdata, 'Pebble', 'settings.json'), JSON.stringify({ server: { port: PORT } }))
+    const lines = [
+      { jsonrpc: '2.0', id: 'c1', method: 'tools/call', params: { name: 'ask_user', arguments: { question: 'Still there?' } } },
+      { jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'c1' } }
+    ].map(l => JSON.stringify(l)).join('\n') + '\n'
+    // without the cancel this waits the full 10 minutes for an answer nobody gives
+    const { out } = await run(['mcp'], lines, { ...process.env, APPDATA: appdata })
+    expect(out.trim()).toBe('')
+  }, 10000)
 })

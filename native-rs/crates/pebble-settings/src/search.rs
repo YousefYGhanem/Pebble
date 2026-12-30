@@ -23,7 +23,7 @@ fn home(prefix: &str) -> Option<Tab> {
 /// words that are states, not settings (shown only sometimes: nothing to go to), or Pebble-only (M6)
 const NOT_FOUND: &[&str] = &["colors.custom", "colors.revert", "connectors.on", "connectors.off", "connectors.attention", "connectors.starting",
     "general.taken", "general.reset", "size.reset", "advanced.restartNow", "advanced.historyCleared", "advanced.removeAllConfirm", "advanced.remove", "advanced.scene", "advanced.sceneHint",
-    "advanced.sceneOff", "connectors.add", "general.pressKeys", "guard.first", "guard.in", "guard.out", "guard.back", "guard.anyway", "guard.still"];
+    "advanced.sceneOff", "connectors.add", "general.pressKeys", "guard.title", "advanced.removeAllHint", "guard.in", "guard.out", "guard.back", "guard.anyway", "guard.still"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found { pub tab: Tab, pub label: String, pub hint: Option<String> }

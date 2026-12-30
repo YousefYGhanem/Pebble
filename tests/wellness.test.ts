@@ -27,6 +27,12 @@ test('water and stand-up: asked on time, within the hours, never while away; Lat
   expect(look(later, at(12, 15), 10, { ...c, stand: false }).due).toBe('water')
 })
 
+test('hours that cross midnight (22 to 2) ask late at night and not in the afternoon', () => {
+  const night = { ...c, stand: false, from: 22, to: 2 }
+  expect(look(freshWellness(at(22)), at(23, 1), 10, night).due).toBe('water')
+  expect(look(freshWellness(at(14)), at(15, 1), 10, night).due).toBeNull()
+})
+
 test('coming back after a gap between looks (asleep, away) is a break: no stand-up or water at once', () => {
   let st = wellnessCheck(freshWellness(at(9)), at(9, 1), 0, c).st
   const back = wellnessCheck(st, at(13), 0, c) // no looks from 9:01 to 13:00
