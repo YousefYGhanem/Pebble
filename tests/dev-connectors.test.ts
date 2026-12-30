@@ -2,6 +2,7 @@ import { createRequire } from 'node:module'
 import fs from 'node:fs'
 import { test, expect, vi } from 'vitest'
 import { isShared, listeners } from '../app/main/connectors/ports'
+import { wordsOf } from '../app/shared/i18n'
 import { makeApi, startPlugin, type ToMain } from '../app/main/connectors/runner'
 import { manifestSchema } from '../app/shared/connectors'
 
@@ -10,17 +11,17 @@ const require = createRequire(import.meta.url)
 const { ciState } = require('../plugins/github/index.js') as { ciState: (runs: { status: string; conclusion: string | null }[]) => { total: number; done: number; failed: number; running: boolean } }
 const { buttonsFor } = require('../plugins/github/index.js') as { buttonsFor: (pr: object) => { id: string }[] }
 const { ports } = require('../plugins/localhost/index.js') as { ports: (list: unknown[]) => number[] }
-const countdowns = require('../plugins/countdowns/index.js') as { parse: (l: string[]) => { name: string; at: number }[]; left: (at: number, now: number) => string }
+const countdowns = require('../plugins/countdowns/index.js') as { parse: (l: string[]) => { name: string; at: number }[]; left: (at: number, now: number) => [string, number?] }
 const { crossed } = require('../plugins/watch/index.js') as { crossed: (before: unknown, value: unknown, above: unknown, below: unknown) => string | null }
 
 test('countdowns: "Name: date [time]" lines, soonest first, in whole days', () => {
   const list = countdowns.parse(['Eid: 2027-03-10', 'Launch: 2026-12-01 09:00', 'nonsense', 'Trip - 2026-11-20'])
   expect(list.map(d => d.name)).toEqual(['Trip', 'Launch', 'Eid'])
   const now = new Date(2026, 10, 17, 15, 0).getTime()
-  expect(countdowns.left(new Date(2026, 10, 20).getTime(), now)).toBe('in 3 days')
-  expect(countdowns.left(new Date(2026, 10, 18).getTime(), now)).toBe('tomorrow')
-  expect(countdowns.left(new Date(2026, 10, 17).getTime(), now)).toBe('today')
-  expect(countdowns.left(new Date(2026, 10, 17, 18, 0).getTime(), now)).toBe('in 3 h')
+  expect(countdowns.left(new Date(2026, 10, 20).getTime(), now)).toEqual(['days', 3])
+  expect(countdowns.left(new Date(2026, 10, 18).getTime(), now)).toEqual(['tomorrow'])
+  expect(countdowns.left(new Date(2026, 10, 17).getTime(), now)).toEqual(['today'])
+  expect(countdowns.left(new Date(2026, 10, 17, 18, 0).getTime(), now)).toEqual(['hours', 3])
 })
 
 test('price alerts: only when the value goes past a limit you set', () => {
@@ -66,7 +67,7 @@ test('GitHub: a merge names the commit the card showed, and a refusal says why',
       : p === '/search/issues' ? (u.search.includes('author') ? { total_count: 1, items: [pr] } : { total_count: 0, items: [] }) : p === '/repos/o/r' ? { allow_merge_commit: false } : pr)
   }) as unknown as typeof globalThis.fetch
   const manifest = manifestSchema.parse(JSON.parse(fs.readFileSync('plugins/github/plugin.json', 'utf8')))
-  const h = makeApi({ manifest, settings: {}, secrets: { token: 't' }, store: {}, send: m => sent.push(m), fetch })
+  const h = makeApi({ manifest, settings: {}, secrets: { token: 't' }, store: {}, send: m => sent.push(m), fetch, words: wordsOf('en', 'x.github.') })
   await startPlugin(fs.readFileSync('plugins/github/index.js', 'utf8'), 'github', h.api)
   const card = () => sent.findLast(m => m.type === 'widget' && m.widget.id === 'card')
   await expect.poll(() => card()).toMatchObject({ widget: { rows: [{ id: 'o/r#7', buttons: [{ id: 'merge', sure: true }] }] } })

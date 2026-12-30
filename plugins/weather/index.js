@@ -15,17 +15,17 @@ module.exports = async pebble => {
 
   pebble.every('15m', async () => {
     if (!place) {
-      const geo = await pebble.fetchJSON(`https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(city)}`)
+      const geo = await pebble.fetchJSON(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=${(pebble.locale || 'en').slice(0, 2)}&name=${encodeURIComponent(city)}`)
       place = geo.results && geo.results[0]
-      if (!place) throw new Error(`Open-Meteo does not know the city "${city}"`)
+      if (!place) throw new Error(pebble.t('unknown', { city }))
     }
     const w = await pebble.fetchJSON(`https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}` +
       `&current=temperature_2m,weather_code&minutely_15=precipitation&forecast_minutely_15=4&temperature_unit=${f}&timezone=auto`)
     const t = Math.round(w.current.temperature_2m), icon = ICON(w.current.weather_code)
     pebble.widget('now', { kind: 'chip', text: `${icon} ${t}°` })
     const rainSoon = (w.minutely_15?.precipitation ?? []).slice(0, 4).some(p => p >= 0.2)
-    pebble.widget('card', { kind: 'card', title: place.name, icon, text: `${t}°`, lines: [rainSoon ? 'Rain in the next hour' : 'Dry for the next hour'], link: forecast(place.name, place.latitude, place.longitude, f) })
-    if (rainAlert && rainSoon && !pebble.store.get('warned')) pebble.notify({ title: 'Rain is coming', body: `Rain in ${place.name} within the hour.` })
+    pebble.widget('card', { kind: 'card', title: place.name, icon, text: `${t}°`, lines: [pebble.t(rainSoon ? 'rain' : 'dry')], link: forecast(place.name, place.latitude, place.longitude, f) })
+    if (rainAlert && rainSoon && !pebble.store.get('warned')) pebble.notify({ title: pebble.t('coming'), body: pebble.t('soon', { city: place.name }) })
     pebble.store.set('warned', rainSoon)
   })
 }

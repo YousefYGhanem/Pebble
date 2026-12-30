@@ -2,6 +2,8 @@
 // pick from. The pick is saved in the form the watch connector reads: a dotted path for JSON, a regular expression with
 // one group for a web page. So nobody has to write either by hand.
 
+import { inWords } from '../../shared/i18n'
+
 export interface Found { label: string; value: string; path: string }
 
 const MAX = 300
@@ -70,11 +72,11 @@ export function findValues(text: string): Found[] {
 }
 
 export async function findValuesAt(url: string): Promise<Found[]> {
-  if (!/^https?:\/\//i.test(url)) throw new Error('enter the address first (starting with https://)')
+  if (!/^https?:\/\//i.test(url)) throw new Error(inWords('x.pick.address'))
   const res = await fetch(url, { signal: AbortSignal.timeout(15000), headers: { 'user-agent': 'Pebble (watch a value)' } })
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
   const text = (await res.text()).slice(0, 3_000_000)
   const found = findValues(text)
-  if (!found.length) throw new Error('no values found there (a page that builds itself with scripts shows nothing until it runs)')
+  if (!found.length) throw new Error(inWords('x.pick.none'))
   return found
 }

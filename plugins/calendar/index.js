@@ -52,7 +52,7 @@ function parseIcs(text, now = Date.now()) {
     // a repeating event: its next time (one still worth showing: today's all-day one, a meeting you may still join)
     if (start && get('RRULE')) start = nextOf(start, get('RRULE'), all('EXDATE').flatMap(v => v.split(',')).map(when).filter(Boolean), now - (allDay ? 86_400_000 : 600_000))
     return {
-      title: get('SUMMARY').replace(/\\,/g, ',').replace(/\\n/g, ' ') || '(no title)',
+      title: get('SUMMARY').replace(/\\,/g, ',').replace(/\\n/g, ' ') || '',
       start,
       allDay,
       join: joinLink(b)
@@ -67,11 +67,13 @@ module.exports = pebble => {
   // a minute or two before an online meeting until ten minutes into it: "Join" on the island
   const joinNow = () => {
     const m = events.find(e => e.join && !e.allDay && e.start - Date.now() <= 120_000 && Date.now() - e.start <= 600_000)
-    if (m) pebble.widget('join', { kind: 'activity', title: m.title, text: 'Join the meeting', icon: 'jump', link: m.join, since: m.start.getTime() })
+    if (m) pebble.widget('join', { kind: 'activity', title: m.title, text: pebble.t('join'), icon: 'jump', link: m.join, since: m.start.getTime() })
     else pebble.remove('join')
   }
   pebble.every('5m', async () => {
     events = parseIcs(await pebble.fetchText('secret:ics'))
+      
+      .map(e => ({ ...e, title: e.title || pebble.t('untitled') }))
       .filter(e => live(e) || (e.join && e.start.getTime() > Date.now() - 600_000))
       .sort((a, b) => a.start - b.start)
     joinNow()
@@ -84,10 +86,10 @@ module.exports = pebble => {
     if (!next) { pebble.remove('card'); pebble.remove('next'); return }
     const mins = Math.round((next.start - Date.now()) / 60000)
     const soon = mins < 60 && !next.allDay
-    const at = next.allDay ? next.start.toLocaleDateString() : next.start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    pebble.widget('card', { kind: 'card', title: 'Next', icon: 'focus', text: next.title, lines: [soon ? `in ${mins} min` : at, ...events.slice(1, 3).map(e => e.title)],
+    const at = next.allDay ? next.start.toLocaleDateString(pebble.locale) : next.start.toLocaleTimeString(pebble.locale, { hour: '2-digit', minute: '2-digit' })
+    pebble.widget('card', { kind: 'card', title: pebble.t('next'), icon: 'focus', text: next.title, lines: [soon ? pebble.t('in', { n: mins }) : at, ...events.slice(1, 3).map(e => e.title)],
       events: events.filter(e => !e.allDay).slice(0, 12).map(e => ({ title: e.title, at: e.start.getTime() })) })
-    pebble.widget('next', { kind: 'chip', text: soon ? `${next.title.slice(0, 18)} · ${mins}m` : at })
+    pebble.widget('next', { kind: 'chip', text: soon ? `${next.title.slice(0, 18)} · ${pebble.t('in', { n: mins })}` : at })
     const due = next.start - Number(pebble.settings.remindMinutes ?? 5) * 60_000
     if (!next.allDay && due > Date.now() && due - Date.now() < 300_000) pebble.after(due - Date.now() + 1000, () => remindOf(next))
     remindOf(next)
@@ -96,7 +98,7 @@ module.exports = pebble => {
     const remind = Number(pebble.settings.remindMinutes ?? 5), key = next.title + next.start.getTime()
     const mins = Math.round((next.start - Date.now()) / 60000)
     if (!next.allDay && mins <= remind && mins >= 0 && pebble.store.get('reminded') !== key) {
-      pebble.notify({ title: next.title, body: `Starts in ${mins} minute${mins === 1 ? '' : 's'}`, link: next.join || undefined })
+      pebble.notify({ title: next.title, body: pebble.t(mins === 1 ? 'starts1' : 'starts', { n: mins }), link: next.join || undefined })
       pebble.store.set('reminded', key)
     }
   }

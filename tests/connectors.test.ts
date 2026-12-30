@@ -288,7 +288,7 @@ describe('the connector host', () => {
     await host.setSetting('echo', 'n', 5)
     expect(host.fields('echo')).toMatchObject([{ key: 'key', set: true, value: '' }, { key: 'n', value: 5 }])
     expect(fs.readFileSync(host.configFile, 'utf8')).not.toContain('top-secret')
-    await expect(host.setSetting('echo', 'n', 'five')).rejects.toThrow(/number/)
+    await expect(host.setSetting('echo', 'n', 'five')).rejects.toThrow(/N: not a valid/)
     await expect(host.setSetting('echo', 'nope', 1)).rejects.toThrow()
   })
 })

@@ -10,7 +10,7 @@ module.exports = pebble => {
       pebble.widget(id, { kind: 'activity', title, text: text || `${Math.round(body.progress)}%`, progress: body.progress, icon: 'agents' })
     } else {
       pebble.remove(id)
-      pebble.notify({ title, body: text || 'Done', link: typeof body.link === 'string' ? body.link : undefined })
+      pebble.notify({ title, body: text || pebble.t('done'), link: typeof body.link === 'string' ? body.link : undefined })
     }
   })
 }

@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CAN_ACT, PROVIDERS, type ChatMessage, type ChatState, type Did, type Look, type ProviderId, type WordFixes } from '../../shared/chat'
 import type { Vault } from '../connectors/host'
+import { inWords } from '../../shared/i18n'
 import { writeJsonAtomic } from '../store'
 import { ask as defaultAsk, CARD_MS } from './providers'
 import { localTime, type Tool } from './actions'
@@ -41,7 +42,7 @@ export function withActions(messages: ChatMessage[]): ChatMessage[] {
  */
 // a stream that ended with no text and no error: never shown as nothing at all
 export const COMPLETE_TIMEOUT_MS = 180_000
-const NO_ANSWER = 'The AI sent no answer. Try again, or pick another model.'
+const noAnswer = () => inWords('x.chat.none')
 
 export class Chat extends EventEmitter {
   messages: ChatMessage[] = []
@@ -117,7 +118,7 @@ export class Chat extends EventEmitter {
         onText: t => { answer.text += t; this.emit('change') },
         ...(tools.length ? { tools, use: (name, input, gone) => this.use(tools, answer, name, input, gone ? AbortSignal.any([signal, gone]) : signal) } : {})
       })
-      if (!answer.text && !answer.actions && !signal.aborted) throw new Error(NO_ANSWER)
+      if (!answer.text && !answer.actions && !signal.aborted) throw new Error(noAnswer())
     } catch (err) {
       if (!signal.aborted) {
         this.error = (err as Error).message
@@ -196,7 +197,7 @@ export class Chat extends EventEmitter {
   /** One question with no conversation (Translate, Fix in Word). `stop` ends it early; it gives up after 3 minutes. */
   async complete(system: string, text: string, stop?: AbortSignal): Promise<string> {
     const s = this.settings(), p = this.provider()
-    if (p.key && !this.hasKey(p.id)) throw new Error(`${p.name} needs a key (Settings)`)
+    if (p.key && !this.hasKey(p.id)) throw new Error(inWords('x.chat.needsKey', { provider: p.name }))
     let out = ''
     const signal = AbortSignal.any([stop ?? new AbortController().signal, AbortSignal.timeout(COMPLETE_TIMEOUT_MS)])
     try {
@@ -205,15 +206,15 @@ export class Chat extends EventEmitter {
         system, messages: [{ role: 'user', text, at: Date.now() }], sandbox: this.sandbox, signal, onText: t => { out += t }
       })
     } catch (err) { if (!signal.aborted) throw err }
-    if (signal.aborted) throw new Error(stop?.aborted ? 'Stopped.' : 'The AI took too long to answer (3 minutes). Try again, or pick another model.')
-    if (!out.trim()) throw new Error(NO_ANSWER)
+    if (signal.aborted) throw new Error(inWords(stop?.aborted ? 'x.chat.stopped' : 'x.chat.slow'))
+    if (!out.trim()) throw new Error(noAnswer())
     return out
   }
 
   /** The chosen provider's models (with its key). */
   models(): Promise<ModelChoice[]> {
     const p = this.provider()
-    if (p.key && !this.hasKey(p.id)) return Promise.reject(new Error(`add your ${p.name} key first`))
+    if (p.key && !this.hasKey(p.id)) return Promise.reject(new Error(inWords('x.chat.addKey', { provider: p.name })))
     return listModels(p.id, this.key(p.id))
   }
 

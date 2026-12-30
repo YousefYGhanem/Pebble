@@ -6,6 +6,7 @@ import { manifestSchema, type ConnectorInfo, type Manifest, type Widget, type Wi
 import type { FromMain, ToMain } from './runner'
 import { replaceFile } from '../replace'
 import { writeJsonAtomic } from '../store'
+import { inWords, spoken, translateOr, wordsOf } from '../../shared/i18n'
 import { logger } from '../log'
 
 const log = logger('connectors')
@@ -21,6 +22,7 @@ export interface Vault { encrypt(s: string): string; decrypt(s: string): string 
 interface Found { manifest: Manifest; dir: string; builtIn: boolean; error?: string }
 interface Entry { enabled?: boolean; settings?: Record<string, unknown>; approved?: string; webhookKey?: string }
 
+const hostWords = () => Object.fromEntries(Object.entries(wordsOf(spoken(), 'x.host.')).map(([k, v]) => ['host.' + k, v]))
 const SECRET_SAVED = '(saved encrypted)'
 
 /**
@@ -134,7 +136,7 @@ export class ConnectorHost extends EventEmitter {
     if (!f) return 'not found'
     const s = this.config[id]?.settings ?? {}
     const need = f.manifest.settings.filter(x => x.required && !(x.key === 'city' && this.o.city?.()) && (x.key in (this.secrets[id] ?? {}) ? false : s[x.key] === undefined || s[x.key] === '' || s[x.key] === SECRET_SAVED || (Array.isArray(s[x.key]) && !(s[x.key] as unknown[]).length)))
-    return need.length ? `Fill in ${need.map(n => `"${n.key}" (${n.label})`).join(', ')} in connectors.json` : null
+    return need.length ? inWords('x.host.needs', { what: need.map(n => `"${n.key}" (${translateOr(spoken(), `c.${id}.${n.key}`, n.label)})`).join(', ') }) : null
   }
 
   async setEnabled(id: string, on: boolean) {
@@ -176,7 +178,7 @@ export class ConnectorHost extends EventEmitter {
     this.problems.delete(id)
     const entry = this.ensureEntry(id)
     if (!f.builtIn && entry.approved !== this.hash(f.manifest)) {
-      if (!(await this.o.approve(f.manifest))) { entry.enabled = false; this.saveConfig(); this.problems.set(id, 'Not allowed'); return }
+      if (!(await this.o.approve(f.manifest))) { entry.enabled = false; this.saveConfig(); this.problems.set(id, inWords('x.host.notAllowed')); return }
       entry.approved = this.hash(f.manifest)
       this.saveConfig()
     }
@@ -199,12 +201,18 @@ export class ConnectorHost extends EventEmitter {
       if (!this.config[id]?.enabled) return
       const n = (this.restarts.get(id) ?? 0) + 1
       this.restarts.set(id, n)
-      if (n > 5) { this.problems.set(id, 'Stopped after crashing 5 times (see the log)'); return }
+      if (n > 5) { this.problems.set(id, inWords('x.host.crashed')); return }
       log.warn(`${f.manifest.name} stopped (${code}); restarting`)
       setTimeout(() => { if (this.config[id]?.enabled) void this.start(id) }, Math.min(60_000, 2000 * 2 ** n)).unref()
     })
-    child.post({ type: 'init', manifest: f.manifest, file: path.join(f.dir, f.manifest.main), settings, secrets: this.secrets[id] ?? {}, store })
+    child.post({ type: 'init', manifest: f.manifest, file: path.join(f.dir, f.manifest.main), settings, secrets: this.secrets[id] ?? {}, store, locale: spoken(), words: { ...hostWords(), ...(f.builtIn ? wordsOf(spoken(), `x.${id}.`) : {}) } })
     if (this.paused) child.post({ type: 'pause', on: true })
+  }
+
+  /** Another language: the built-in ones start over with its words (what was wrong is said again in it too). */
+  async retell() {
+    for (const [id, f] of this.found) if (this.config[id]?.enabled && f.builtIn) { this.stop(id); await this.start(id) }
+    this.emit('change')
   }
 
   /** Resting: every connector's regular jobs wait (each runs once when it ends). */
@@ -300,7 +308,7 @@ export class ConnectorHost extends EventEmitter {
       : field.type === 'boolean' ? typeof value === 'boolean'
       : field.type === 'list' ? Array.isArray(value) && value.length <= 100 && value.every(v => typeof v === 'string' && v.length < 2000)
       : typeof value === 'string' && value.length < 4000
-    if (!ok) throw new Error(`${field.label}: not a valid ${field.type}`)
+    if (!ok) throw new Error(inWords('x.host.invalid', { name: translateOr(spoken(), `c.${id}.${key}`, field.label) }))
     const entry = this.ensureEntry(id)
     if (f.manifest.permissions.secrets.includes(key)) {
       ;(this.secrets[id] ??= {})[key] = value as string

@@ -6,6 +6,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import QRCode from 'qrcode'
 import type { Drop, ShelfFile } from '../../shared/extras'
+import { inWords, spoken } from '../../shared/i18n'
 import { logger } from '../log'
 
 const log = logger('drop')
@@ -60,7 +61,7 @@ export class DropServer extends EventEmitter {
   async start(): Promise<void> {
     if (this.server) return
     const ip = lanAddress()
-    if (!ip) throw new Error('This PC is not on a network (Wi-Fi or cable).')
+    if (!ip) throw new Error(inWords('x.drop.noNetwork'))
     this.key = randomBytes(16).toString('hex')
     this.taken = 0
     const server = http.createServer((req, res) => this.handle(req, res))
@@ -149,15 +150,16 @@ export class DropServer extends EventEmitter {
   private page(): string {
     const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
     const files = this.shelf().map(f => `<a class="f" href="${this.key}/file/${fileId(f.path)}" download="${esc(f.name)}">${esc(f.name)}<small>${(f.size / 1048576).toFixed(1)} MB</small></a>`).join('')
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pebble</title>
+    const js = (key: string) => JSON.stringify(inWords(key, { name: '\0' }).split('\0')).replace(/</g, '\\u003c') // the words before and after the file's name
+    return `<!doctype html><html lang="${spoken()}" dir="${inWords('language.dir')}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pebble</title>
 <style>body{margin:0;font:16px system-ui,sans-serif;background:#0d0d12;color:#f3f3f6;padding:20px}h1{font-size:20px}a.f{display:flex;justify-content:space-between;gap:12px;padding:14px;margin:8px 0;border-radius:14px;background:#1d1d26;color:inherit;text-decoration:none;word-break:break-all}small{color:#8b8b98;white-space:nowrap}label{display:block;margin-top:24px;padding:18px;border-radius:14px;background:#7c5cff;text-align:center;font-weight:600}input{display:none}#s{color:#8b8b98;margin-top:12px}</style></head>
-<body><h1>Pebble</h1>${files || '<p style="color:#8b8b98">Nothing on the shelf yet.</p>'}
-<label>Send to PC<input id="i" type="file" multiple></label><div id="s"></div>
+<body><h1>Pebble</h1>${files || `<p style="color:#8b8b98">${esc(inWords('phone.empty'))}</p>`}
+<label>${esc(inWords('phone.send'))}<input id="i" type="file" multiple></label><div id="s"></div>
 <script>
 const s=document.getElementById('s')
-document.getElementById('i').onchange=async e=>{for(const f of e.target.files){s.textContent='Sending '+f.name+'…'
+document.getElementById('i').onchange=async e=>{for(const f of e.target.files){s.textContent=${js('phone.sending')}.join(f.name)
 const r=await fetch(location.pathname.replace(/\\/$/,'')+'/upload?name='+encodeURIComponent(f.name),{method:'PUT',body:f})
-s.textContent=r.ok?'Sent '+f.name:'Could not send '+f.name}}
+s.textContent=(r.ok?${js('phone.sent')}:${js('phone.failed')}).join(f.name)}}
 </script></body></html>`
   }
 }

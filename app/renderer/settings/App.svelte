@@ -89,7 +89,8 @@
   /** words that are states, not settings (shown only sometimes: nothing to go to) */
   const NOT_FOUND = new Set(['colors.custom', 'colors.revert', 'connectors.on', 'connectors.off', 'connectors.attention', 'connectors.starting', 'general.taken', 'general.reset', 'size.reset', 'advanced.restartNow', 'advanced.historyCleared'])
   const results = $derived.by(() => {
-    const q = query.trim().toLowerCase()
+    const fold = (s: string) => s.toLowerCase().replaceAll('\u0307', '').replaceAll('ı', 'i') // Turkish İ, I and ı are all found by an i
+    const q = fold(query.trim())
     if (q.length < 2 || !v) return []
     const vars = { pip: v.settings.pip.name, name: v.settings.pip.name, count: '', n: '', min: '', max: '', version: '', port: '', error: '', percent: '' }
     const out: { tab: Tab; label: string; hint?: string }[] = [], seen = new Set<string>()
@@ -98,7 +99,7 @@
       const home = HOME[key.split('.')[0]!]
       if (!home || NOT_FOUND.has(key)) continue
       const text = t(key, vars)
-      if (!text.toLowerCase().includes(q)) continue
+      if (!fold(text).includes(q)) continue
       // a hint finds its setting: the result names the setting, with the hint under it
       const base = key.endsWith('Hint') ? key.slice(0, -4) : null
       if (base && base in WORDS.en!) add(home, t(base, vars), text)
@@ -106,7 +107,7 @@
     }
     for (const c of v.connectors) {
       const name = tOr(`c.${c.id}.name`, c.name), desc = tOr(`c.${c.id}.desc`, c.description)
-      if ((name + ' ' + desc).toLowerCase().includes(q)) add('connectors', name, desc)
+      if (fold(name + ' ' + desc).includes(q)) add('connectors', name, desc)
     }
     return out
   })
@@ -410,7 +411,7 @@
         <section>
           <label class="row"><span>{t('chat.who')}<small>{s.chat.provider === 'free' ? t('chat.freeHint') : t('chat.whoHint')}</small></span>
             <select value={s.chat.provider} onchange={e => set('chat', { provider: text(e), model: '' })}>
-              {#each PROVIDERS as x}<option value={x.id}>{x.name}</option>{/each}
+              {#each PROVIDERS as x}<option value={x.id}>{tOr(`p.${x.id}`, x.name)}</option>{/each}
             </select></label>
           <label class="row"><span>{t('chat.model')}<small>{models?.loading ? t('chat.modelsLoading') : models?.error ? t('chat.modelsError', { error: models.error }) : t('chat.modelHint')}</small></span>
             <select value={s.chat.model} onchange={e => set('chat.model', text(e))}>
@@ -465,7 +466,7 @@
           <label class="row"><span>{t('quick.translateTo')}</span>
             <select value={s.quick.translateTo} onchange={e => set('quick.translateTo', text(e))}>
               <option value="auto">{t('quick.auto')}</option>
-              {#each Object.entries(LANG_NAMES) as [code, english]}<option value={code}>{english}</option>{/each}
+              {#each Object.keys(LANG_NAMES) as code}<option value={code}>{t(`lang.${code}`)}</option>{/each}
             </select></label>
           <label class="row"><span>{t('quick.tools')}<small>{t('quick.toolsHint')}</small></span>
             <input type="checkbox" class="switch" checked={s.quick.tools} onchange={() => set('quick.tools', !s.quick.tools)} /></label>

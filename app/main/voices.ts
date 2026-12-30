@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { inWords } from '../shared/i18n'
 import { logger } from './log'
 
 const log = logger('voices')
@@ -53,9 +54,9 @@ export class Voices {
       this.failed = ''
       this.onChange()
       const res = await fetch(ENGINE_URL, { signal: AbortSignal.timeout(10 * 60_000) })
-      if (!res.ok) throw new Error(`the download failed (${res.status})`)
+      if (!res.ok) throw new Error(inWords('x.voice.failed', { why: res.status }))
       const zip = Buffer.from(await res.arrayBuffer())
-      if (createHash('sha256').update(zip).digest('hex') !== ENGINE_SHA256) throw new Error('the download does not match')
+      if (createHash('sha256').update(zip).digest('hex') !== ENGINE_SHA256) throw new Error(inWords('x.voice.mismatch'))
       fs.mkdirSync(this.dir, { recursive: true })
       const file = path.join(this.dir, 'piper.zip'), out = path.join(this.dir, 'piper-unzip')
       fs.writeFileSync(file, zip)

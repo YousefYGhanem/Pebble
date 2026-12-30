@@ -39,7 +39,7 @@ import { stopPort } from './connectors/ports'
 import { sharedSpawner, type Child } from './connectors/shared'
 import { ConnectorHost } from './connectors/host'
 import { describePermissions } from '../shared/connectors'
-import { translate, translateOr } from '../shared/i18n'
+import { languageFor, speak, spoken, translate, translateOr } from '../shared/i18n'
 import { Chat } from './ai/chat'
 import { diagnose } from './diagnostics'
 import { Updater } from './updater'
@@ -162,6 +162,14 @@ const store = new Store(userData)
 // theme "auto": Windows' light or dark mode, also when it changes
 store.prefersDark = () => nativeTheme.shouldUseDarkColors
 store.load()
+// a new install starts in Windows' own language, when Pebble speaks it
+try {
+  const file = path.join(userData, 'settings.json')
+  const mine = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) as { general?: { welcomed?: boolean; language?: string } } : {}
+  const language = languageFor(app.getPreferredSystemLanguages())
+  if (!mine.general?.welcomed && !mine.general?.language && language !== 'en') store.update({ general: { language } })
+} catch (err) { log.warn('language not chosen:', (err as Error).message) }
+speak(store.settings.general.language)
 /** A change from a click (tray, shortcut, island): settings.json that fails its checks can't take it, so say so instead of throwing. */
 function save(patch: unknown) {
   try { store.update(patch) }
@@ -190,9 +198,9 @@ const connectors = new ConnectorHost({
   vault,
   approve: async m => {
     const r = await dialog.showMessageBox({
-      type: 'question', title: 'Pebble', buttons: ['Allow', 'Do not allow'], defaultId: 1, cancelId: 1, noLink: true,
-      message: `Allow the connector "${m.name}"?`,
-      detail: `${m.description}\n\nIt may:\n• ${describePermissions(m).join('\n• ')}\n\nOnly allow connectors you trust: a connector runs code on this PC with your rights, so the list above is what it says it does, not a limit.`
+      type: 'question', title: 'Pebble', buttons: [tr('i.ask.allow'), tr('allow.no')], defaultId: 1, cancelId: 1, noLink: true,
+      message: tr('allow.title', { name: m.name }),
+      detail: `${m.description}\n\n${tr('allow.may')}\n• ${describePermissions(m).join('\n• ')}\n\n${tr('allow.warn')}`
     })
     return r.response === 0
   },
@@ -564,7 +572,7 @@ const settingsWin = new SettingsWindow({
     settings: store.settings,
     theme: store.theme,
     themes: Object.entries(store.themes()).map(([id, t]) => ({ id, name: t.name })),
-    displays: screen.getAllDisplays().map((d, i) => ({ id: d.id, label: d.label || `Screen ${i + 1} (${d.size.width}×${d.size.height})` })),
+    displays: screen.getAllDisplays().map((d, i) => ({ id: d.id, label: d.label || tr('island.screenN', { n: i + 1, size: `${d.size.width}×${d.size.height}` }) })),
     agents: agents().map(a => ({ id: a.id, name: a.name, available: a.available(), connected: connected(a) })),
     terminals: terminals.shells(documents()).map(sh => ({ id: sh, on: terminals.installed(sh, documents()), file: terminals.profileFile(sh, documents()) })),
     connectors: connectors.list().map(c => ({ ...c, webhook: connectors.webhookUrl(c.id, store.settings.server.port), fields: connectors.fields(c.id) })),
@@ -782,7 +790,7 @@ ipcMain.on(CH.act, (e, a: unknown) => {
   if (a.do === 'settings.open') { settingsWin.open(false, a.tab); return }
   if (a.do === 'quick.translate') {
     // Pip's chat provider, as one question; only the latest one is shown
-    const job = { key: `${a.to}|${a.text}`, system: `Translate the user's text into ${LANG_NAMES[a.to] ?? a.to}. Reply with the translation only: no quotes, notes or explanations.`, text: a.text }
+    const job = { key: `${a.to}|${a.text}`, system: `Translate the user's text into ${LANG_NAMES[a.to] ?? a.to}${a.to === 'en' ? '' : ' (into English when it is that language already)'}. Reply with the translation only: no quotes, notes or explanations.`, text: a.text }
     if (!job.text.trim()) return
     if (extras.state.translated?.key === job.key && extras.state.translated.text) return
     extras.state.translated = { key: job.key }
@@ -846,7 +854,7 @@ ipcMain.on(CH.act, (e, a: unknown) => {
     const picked = a.picks.map(i => w.fixes[i]).filter(f => !!f)
     chat.setWord({ ...w, busy: true })
     applyWord(picked)
-      .then(r => chat.setWord({ ...w, busy: false, fixes: [], done: `${r.applied} put in as tracked changes${r.missed ? `, ${r.missed} not found (the text changed)` : ''}` }))
+      .then(r => chat.setWord({ ...w, busy: false, fixes: [], done: tr(r.missed ? 'x.word.doneMissed' : 'x.word.done', { n: r.applied, missed: r.missed }) }))
       .catch(err => chat.setWord({ ...w, busy: false, error: (err as Error).message }))
     return
   }
@@ -1150,6 +1158,7 @@ app.whenReady().then(async () => {
   })
   let voice = store.settings.chat.voice, minSeconds = store.settings.terminals.minSeconds
   store.on('change', () => {
+    if (spoken() !== store.settings.general.language) { speak(store.settings.general.language); void connectors.retell() }
     applySettings(); refreshTray(); schedulePrayer(); applyScreen(); push()
     if (store.settings.terminals.minSeconds !== minSeconds) { minSeconds = store.settings.terminals.minSeconds; refreshTerminals() }
     // you just chose them: they download (a failed download is retried when you choose them again, not at every change)

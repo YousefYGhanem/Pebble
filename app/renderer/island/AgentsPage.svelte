@@ -255,7 +255,8 @@
   .h-result { color: var(--muted); font-size: 0.9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty { color: var(--muted); padding: 6px 0 4px; }
 
-  footer { display: flex; align-items: center; gap: 12px; font-size: 0.85em; color: var(--muted); min-height: 24px; }
+  footer { display: flex; align-items: center; gap: 12px; font-size: 0.85em; color: var(--muted); min-height: 24px; white-space: nowrap; }
+  footer .meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* long words (German, French): the model's name gives way */
   .usage { display: inline-flex; align-items: center; gap: 6px; }
   .usage svg { transform: rotate(-90deg); }
   .track { fill: none; stroke: var(--surface3); stroke-width: 3; }
@@ -263,7 +264,7 @@
   .grow { flex: 1; }
   .cup { width: 28px; height: 28px; padding: 0; display: inline-grid; place-items: center; background: none; color: var(--muted); transition: background 0.2s, color 0.2s; }
   .cup.on, .cup.on:hover:not(:disabled) { background: var(--text); color: var(--background); }
-  .link { display: inline-flex; align-items: center; gap: 5px; background: none; color: var(--muted); padding: 2px 6px; }
+  .link { flex: none; display: inline-flex; align-items: center; gap: 5px; background: none; color: var(--muted); padding: 2px 6px; }
   .link:hover { color: var(--text); }
 
   @keyframes pulse { 50% { opacity: 0.35; } }

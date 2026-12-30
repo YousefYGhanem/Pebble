@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import Anthropic from '@anthropic-ai/sdk'
 import type { ChatMessage, ProviderId } from '../../shared/chat'
+import { inWords } from '../../shared/i18n'
 import type { Tool } from './actions'
 import { serveTools } from './tool-server'
 
@@ -84,7 +85,7 @@ export async function anthropic(a: Ask, client = new Anthropic({ apiKey: a.key }
       first = false; said = true
     }
     const done = await stream.finalMessage()
-    if (done.stop_reason === 'refusal') throw new Error('Claude declined to answer this one.')
+    if (done.stop_reason === 'refusal') throw new Error(inWords('x.chat.declined'))
     if (done.stop_reason !== 'tool_use' || !a.use || round >= MAX_ROUNDS) return
     // one after the other: a card may wait for you, and Stop ends the rest
     const results: Anthropic.ToolResultBlockParam[] = []
@@ -125,15 +126,13 @@ const BLOCKED = ['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'RECITATIO
 export function geminiEvent(d: string): string {
   const j = JSON.parse(d), c = j.candidates?.[0]
   if (j.error) throw new Error(j.error.message ?? JSON.stringify(j.error))
-  if (j.promptFeedback?.blockReason) throw new Error(`Gemini would not answer this (${j.promptFeedback.blockReason}).`)
-  if (BLOCKED.includes(c?.finishReason)) throw new Error(`Gemini stopped its answer (${c.finishReason}).`)
+  if (j.promptFeedback?.blockReason) throw new Error(inWords('x.chat.geminiNo', { reason: j.promptFeedback.blockReason }))
+  if (BLOCKED.includes(c?.finishReason)) throw new Error(inWords('x.chat.geminiStop', { reason: c.finishReason }))
   return (c?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('')
 }
 
 /** The free service said no: it is limited (one answer at a time, about one a minute per network) or down; with the way out. */
-export const freeError = (status: number) => (status === 402 || status === 429
-  ? 'The free AI gives about one answer a minute. Wait a minute and try again'
-  : `The free AI has a problem on its side right now (${status}). Try again later`) + ', or pick your own Claude, ChatGPT or an API key in Settings → Pip\'s chat.'
+export const freeError = (status: number) => (status === 402 || status === 429 ? inWords('x.chat.freeBusy') : inWords('x.chat.freeDown', { n: status }))
 
 const FREE_URL = 'https://text.pollinations.ai/openai'
 
@@ -170,7 +169,7 @@ export function transcript(a: Pick<Ask, 'system' | 'messages'>, note = ''): stri
 
 /** Why a CLI stopped: its last error line, or that it isn't installed (cmd's 9009, "…is not recognized as…"). */
 export function cliError(cmd: string, code: number | null, err: string): string {
-  if (code === 9009 || /is not recognized as an internal or external command/i.test(err)) return `The ${cmd} command was not found: install it, or pick another provider.`
+  if (code === 9009 || /is not recognized as an internal or external command/i.test(err)) return inWords('x.chat.noCommand', { cmd })
   return err.trim().split('\n').pop() || `${cmd} stopped (${code})`
 }
 

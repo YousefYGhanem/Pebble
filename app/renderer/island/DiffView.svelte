@@ -4,7 +4,7 @@
   let { diff }: { diff: Diff } = $props()
 </script>
 
-<div class="diff">
+<div class="diff" dir="ltr">
   <div class="file">{basename(diff.file)}<span>:{diff.line}</span></div>
   <div class="lines">
     {#each diff.removed as l, i (`-${diff.file}${diff.line}${i}`)}

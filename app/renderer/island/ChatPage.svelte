@@ -20,7 +20,7 @@
     chat: ChatState; act: (a: Action) => void; listen?: boolean; heard?: () => void; name?: string; extras?: ExtrasState | null; quick: Settings['quick']; reduced?: boolean; /** what you say is sent when you stop talking */ sendVoice?: boolean; /** the middle of the place kept for Pip while he thinks (on screen), null when he may go back */ onstage?: (at: { x: number; y: number } | null) => void
   } = $props()
   let instant = $state<Instant>()
-  const EXAMPLES = ['15% of 80', 'how much is 100 dollars in euros', 'what time is it in Tokyo', 'translate good morning to French', 'set a timer for 10 minutes', '#53e4ff']
+  const EXAMPLES = $derived([...['calc', 'money', 'time', 'translate', 'timer'].map(k => t(`i.chat.ex.${k}`)), '#53e4ff'])
   let text = $state('')
   let list = $state<HTMLDivElement>()
   let box = $state<HTMLTextAreaElement>()

@@ -42,7 +42,7 @@
     {#if permissionDiff}
       <DiffView diff={permissionDiff} />
     {:else}
-      <pre class="command">{ask.summary}</pre>
+      <pre class="command" dir="ltr">{ask.summary}</pre>
     {/if}
     <div class="buttons">
       <button class="yes" class:likely={!risky(ask.tool)} title={key(keys?.allow)} aria-keyshortcuts={keys?.allow} onclick={() => onanswer({ kind: 'permission', choice: 'allow' })}>{t('i.ask.allow')}</button>
@@ -67,7 +67,7 @@
     <div class="buttons"><button class="likely" disabled={!complete} onclick={send}>{t('i.ask.sendAnswer')}</button></div>
   {:else}
     <div class="title">{@html t('i.ask.hasPlan', { project: `<b>${esc(session.project)}</b>` })}</div>
-    <div class="plan">{@html markdown(ask.plan)}</div>
+    <div class="plan" dir="auto">{@html markdown(ask.plan)}</div>
     <textarea class="field" rows="2" placeholder={t('i.ask.change')} bind:value={feedback}></textarea>
     <div class="buttons">
       <button class="likely" title={key(keys?.allow)} aria-keyshortcuts={keys?.allow} onclick={() => onanswer({ kind: 'plan', approve: true })}>{t('i.ask.approve')}</button>

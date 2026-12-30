@@ -958,7 +958,7 @@
   .ask.big .detail { font-size: 0.88em; font-weight: 400; margin-top: 4px; }
   .ask.big .who { color: color-mix(in srgb, var(--question) 75%, var(--text)); }
   .detail.code { font-family: 'Cascadia Mono', Consolas, monospace; }
-  .ask-text { padding-right: 52px; line-height: 1.35; }
+  .ask-text { padding-right: 52px; line-height: 1.35; text-align: left; } /* Arabic lines too: the card keeps its shape */
   .detail { color: var(--muted); overflow-wrap: anywhere; max-height: 4.1em; overflow: hidden; }
   .detail.strong { color: var(--text); }
   .chips { display: flex; justify-content: space-between; align-items: center; padding: 0 14px; font-size: 0.92em; font-weight: 600; font-variant-numeric: tabular-nums; }

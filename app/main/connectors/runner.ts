@@ -22,7 +22,7 @@ export type ToMain =
   | { type: 'exit'; code: number } // this plugin ended (its process may run on, for the others)
 
 export type FromMain =
-  | { type: 'init'; manifest: Manifest; file: string; settings: Record<string, unknown>; secrets: Record<string, string>; store: Record<string, unknown> }
+  | { type: 'init'; manifest: Manifest; file: string; settings: Record<string, unknown>; secrets: Record<string, string>; store: Record<string, unknown>; words?: Record<string, string>; locale?: string }
   | { type: 'webhook'; body: unknown }
   | { type: 'windows'; list: { title: string; process: string }[] }
   | { type: 'action'; id: string; row: string; button: string }
@@ -52,8 +52,12 @@ export function makeApi(o: {
   store: Record<string, unknown>
   send: (m: ToMain) => void
   fetch?: typeof fetch
+  /** a built-in connector's words in your language (i18n: x.<id>.*, and the host's own as host.*) */
+  words?: Record<string, string>
+  locale?: string
 }) {
   const { manifest, send } = o
+  const t = (key: string, vars: Record<string, string | number> = {}) => (o.words?.[key] ?? key).replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m))
   const doFetch = o.fetch ?? fetch
   const timers: NodeJS.Timeout[] = []
   // resting (away, in a game, on battery): the regular jobs wait, and each runs once when Pebble wakes
@@ -67,11 +71,12 @@ export function makeApi(o: {
   let saved = JSON.stringify(store) // main writes the store to disk: only when it really changed
   const log = (level: 'info' | 'warn' | 'error') => (...a: unknown[]) =>
     send({ type: 'log', level, text: a.map(x => (x instanceof Error ? x.message : typeof x === 'string' ? x : JSON.stringify(x))).join(' ').slice(0, 2000) })
-  const safely = (fn: () => unknown) => Promise.resolve().then(fn).catch(err => log('error')(err))
+  const said = (err: unknown) => (/^(fetch failed|net::|getaddrinfo)/.test((err as Error).message) ? t('host.offline') : (err as Error).message)
+  const safely = (fn: () => unknown) => Promise.resolve().then(fn).catch(err => log('error')(said(err)))
 
   async function ok(url: string, opts?: FetchOptions) {
     const r = await request(url, opts)
-    if (!r.ok) throw new Error(`${new URL(url).hostname} answered ${r.status}`)
+    if (!r.ok) throw new Error(t('host.answered', { host: new URL(url).hostname, n: r.status }))
     return r
   }
 
@@ -80,7 +85,7 @@ export function makeApi(o: {
     if (url.startsWith('secret:')) {
       const name = url.slice(7)
       if (!manifest.permissions.secrets.includes(name)) throw new Error(`"${name}" is not in this plugin's permissions.secrets`)
-      if (!o.secrets[name]) throw new Error(`the secret "${name}" is not set (connectors.json)`)
+      if (!o.secrets[name]) throw new Error(t('host.noSecret', { name }))
       url = o.secrets[name]!.replace(/^webcal:/i, 'https:')
     }
     let u = new URL(url)
@@ -94,7 +99,7 @@ export function makeApi(o: {
       const a = typeof opts.auth === 'string' ? { header: 'Authorization', secret: opts.auth, prefix: 'Bearer ' } : opts.auth
       if (!manifest.permissions.secrets.includes(a.secret)) throw new Error(`"${a.secret}" is not in this plugin's permissions.secrets`)
       const value = o.secrets[a.secret]
-      if (!value) throw new Error(`the secret "${a.secret}" is not set (connectors.json)`)
+      if (!value) throw new Error(t('host.noSecret', { name: a.secret }))
       headers[a.header] = (a.prefix ?? '') + value
     }
     // redirects are followed by hand, so every hop must also be an allowed host (and secrets never follow to another host)
@@ -113,6 +118,8 @@ export function makeApi(o: {
   }
 
   const api = {
+    /** words and dates in your language (built-in connectors; yours write their own words) */
+    t, locale: o.locale,
     settings: Object.freeze({ ...o.settings }),
     every(every: string | number, fn: () => unknown) {
       const ms = interval(every)
@@ -177,7 +184,7 @@ export function makeApi(o: {
     webhook: (body: unknown) => { if (webhook) void safely(() => webhook!(body)) },
     action: async (a: { id: string; row: string; button: string }) => {
       let error: string | undefined
-      try { if (!action) throw new Error('this connector has no actions'); await action(a) } catch (err) { error = (err as Error).message.slice(0, 200) }
+      try { if (!action) throw new Error('this connector has no actions'); await action(a) } catch (err) { error = said(err).slice(0, 200) }
       send({ type: 'acted', id: a.id, row: a.row, error })
     },
     portStopped: (port: number, error?: string) => { portWaiters.get(port)?.(error); portWaiters.delete(port) },
@@ -215,7 +222,7 @@ if (port) {
   port.on('message', async ({ data }) => {
     const id = data.plugin, send = (m: ToMain) => port.postMessage({ ...m, plugin: id })
     if (data.type === 'init') {
-      const handle = makeApi({ manifest: data.manifest, settings: data.settings, secrets: data.secrets, store: data.store, send })
+      const handle = makeApi({ manifest: data.manifest, settings: data.settings, secrets: data.secrets, store: data.store, send, words: data.words, locale: data.locale })
       plugins.set(id, handle)
       try { await startPlugin(fs.readFileSync(data.file, 'utf8'), data.file, handle.api); send({ type: 'ready' }) }
       catch (err) { handle.stop(); plugins.delete(id); send({ type: 'log', level: 'error', text: `could not start: ${(err as Error).message}` }); send({ type: 'exit', code: 1 }) }

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { inWords } from '../../shared/i18n'
 
 // "Fix in Word": the open Word document is read, the AI proposes fixes, you pick, and the ones you picked go in as
 // tracked changes (Review → Track Changes), so you accept or reject each in Word. Word's own automation does the work,
@@ -8,7 +9,7 @@ export interface Fix { find: string; replace: string; why: string }
 
 const ENCODING = '[Console]::OutputEncoding = [Text.Encoding]::UTF8\n'
 const WORD = "$w = try { [Runtime.InteropServices.Marshal]::GetActiveObject('Word.Application') } catch { $null }\n" +
-  "if (-not $w -or $w.Documents.Count -eq 0) { Write-Output '{\"error\":\"Open the document in Word first.\"}'; exit }\n" +
+  "if (-not $w -or $w.Documents.Count -eq 0) { Write-Output '{\"error\":\"x.word.open\"}'; exit }\n" +
   '$doc = $w.ActiveDocument\n'
 
 function ps(script: string, data?: unknown): Promise<Record<string, unknown>> {
@@ -22,8 +23,8 @@ function ps(script: string, data?: unknown): Promise<Record<string, unknown>> {
     p.on('close', () => {
       try {
         const r = JSON.parse(out.trim().split('\n').at(-1) ?? '')
-        r.error ? reject(new Error(r.error)) : resolve(r)
-      } catch { reject(new Error(err.trim().split('\n')[0] || 'Word did not answer')) }
+        r.error ? reject(new Error(inWords(r.error))) : resolve(r)
+      } catch { reject(new Error(err.trim().split('\n')[0] || inWords('x.word.silent'))) }
     })
     p.stdin.end(ENCODING + script)
   })
@@ -52,8 +53,8 @@ const plain = (s: string) => s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"
 export function parseFixes(answer: string, text: string): Fix[] {
   const json = answer.slice(answer.indexOf('['), answer.lastIndexOf(']') + 1)
   let list: unknown
-  try { list = JSON.parse(json) } catch { throw new Error("The AI's answer could not be read. Try again.") }
-  if (!Array.isArray(list)) throw new Error("The AI's answer could not be read. Try again.")
+  try { list = JSON.parse(json) } catch { throw new Error(inWords('x.word.unreadable')) }
+  if (!Array.isArray(list)) throw new Error(inWords('x.word.unreadable'))
   const flat = plain(text)
   const found = (f: Fix): Fix | null => {
     if (text.includes(f.find)) return f
@@ -63,7 +64,7 @@ export function parseFixes(answer: string, text: string): Fix[] {
   const fixes = list.filter((f): f is Fix => !!f && typeof f.find === 'string' && typeof f.replace === 'string' && typeof f.why === 'string'
     && f.find.length > 0 && f.find.length <= 250 && !/[\r\n]/.test(f.find + f.replace) && f.replace.length <= 250 && f.find !== f.replace)
     .map(found).filter((f): f is Fix => !!f).slice(0, 25)
-  if (list.length && !fixes.length) throw new Error("The AI's fixes didn't match the document's text. Try again.")
+  if (list.length && !fixes.length) throw new Error(inWords('x.word.mismatch'))
   return fixes
 }
 

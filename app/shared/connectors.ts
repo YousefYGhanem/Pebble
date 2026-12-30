@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { inWords } from './i18n'
 
 // Connectors: small plugins that bring other apps and web services into the island (GitHub, weather, scores…).
 // A plugin is a folder with plugin.json (this schema) and a script (main). See docs/PLUGINS.md.
@@ -88,13 +89,13 @@ export interface ConnectorInfo {
 /** The manifest's permissions as sentences, for the "allow this plugin?" question. */
 export function describePermissions(m: Manifest): string[] {
   const p = m.permissions, out: string[] = []
-  if (p.net.includes('*')) out.push('Connect to any website')
-  else if (p.net.length) out.push(`Connect to: ${p.net.join(', ')}`)
-  if (p.secrets.length) out.push(`Keep a secret for it: ${p.secrets.join(', ')} (stored encrypted)`)
-  if (p.notify) out.push('Show notifications')
-  if (p.webhook) out.push('Receive messages at its own local web address')
-  if (p.windows) out.push('See the titles and programs of your open windows')
-  if (!out.length) out.push('Nothing beyond showing its widgets')
+  if (p.net.includes('*')) out.push(inWords('allow.any'))
+  else if (p.net.length) out.push(inWords('allow.net', { hosts: p.net.join(', ') }))
+  if (p.secrets.length) out.push(inWords('allow.secrets', { list: p.secrets.join(', ') }))
+  if (p.notify) out.push(inWords('allow.notify'))
+  if (p.webhook) out.push(inWords('allow.webhook'))
+  if (p.windows) out.push(inWords('allow.windows'))
+  if (!out.length) out.push(inWords('allow.nothing'))
   return out
 }
 

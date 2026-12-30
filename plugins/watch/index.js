@@ -22,21 +22,22 @@ function crossed(before, value, above, below) {
 }
 
 module.exports = pebble => {
-  const { url, path, label, every, above, below } = pebble.settings
+  const { url, path, every, above, below } = pebble.settings
+  const label = pebble.settings.label || pebble.t('value')
   const limits = (above !== undefined && above !== '') || (below !== undefined && below !== '')
   pebble.every(every || '5m', async () => {
     const value = pick(await pebble.fetchText(url), path)
-    if (value === undefined) throw new Error(`"${path}" found nothing at ${url}`)
+    if (value === undefined) throw new Error(pebble.t('nothing', { path, url }))
     const before = pebble.store.get('value')
     const outside = limits && ((above !== '' && above != null && num(value) > num(above)) || (below !== '' && below != null && num(value) < num(below)))
     pebble.widget('value', { kind: 'chip', text: `${label} ${value}`, tone: outside ? 'warn' : undefined })
     pebble.widget('card', { kind: 'card', title: label, icon: 'agents', text: value, tone: outside ? 'warn' : undefined,
-      lines: [...(before !== undefined && before !== value ? [`was ${before}`] : []), ...(limits ? [[above !== '' && above != null ? `above ${above}` : '', below !== '' && below != null ? `below ${below}` : ''].filter(Boolean).join(' · ') + ': tell me'] : [])],
+      lines: [...(before !== undefined && before !== value ? [pebble.t('was', { value: before })] : []), ...(limits ? [[above !== '' && above != null ? pebble.t(below !== '' && below != null ? 'above' : 'aboveTell', { value: above }) : '', below !== '' && below != null ? pebble.t('belowTell', { value: below }) : ''].filter(Boolean).join(' · ')] : [])],
       link: url })
     // with limits: only when it goes past one; without: every change
     const went = crossed(before, value, above, below)
-    if (went) pebble.notify({ title: `${label} is ${went} ${went === 'above' ? above : below}`, body: `${before} → ${value}`, link: url })
-    else if (!limits && before !== undefined && before !== value) pebble.notify({ title: `${label} changed`, body: `${before} → ${value}`, link: url })
+    if (went) pebble.notify({ title: pebble.t(went === 'above' ? 'isAbove' : 'isBelow', { label, value: went === 'above' ? above : below }), body: `${before} → ${value}`, link: url })
+    else if (!limits && before !== undefined && before !== value) pebble.notify({ title: pebble.t('changed', { label }), body: `${before} → ${value}`, link: url })
     pebble.store.set('value', value)
   })
 }

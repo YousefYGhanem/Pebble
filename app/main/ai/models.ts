@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { ProviderId } from '../../shared/chat'
+import { inWords } from '../../shared/i18n'
 
 /** A model you can pick in Settings: its id, and a name to show. */
 export interface ModelChoice { id: string; name: string }
@@ -11,7 +12,7 @@ const CLAUDE_CLI: ModelChoice[] = [
 
 const json = async (url: string, headers: Record<string, string> = {}) => {
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(15000) })
-  if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? 'the key was refused' : `${res.status} ${res.statusText}`)
+  if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? inWords('x.chat.keyRefused') : `${res.status} ${res.statusText}`)
   return res.json() as Promise<Record<string, any>>
 }
 

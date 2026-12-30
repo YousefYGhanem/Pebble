@@ -23,24 +23,25 @@ function buttonsFor(pr) {
 }
 
 /** GitHub's no, in words. */
-function why(status, message) {
-  if (status === 401 || status === 403 || status === 404) return 'Your GitHub token may not do this: give it write access'
-  if (status === 409) return 'New commits came in: look at it again first'
-  return message || `GitHub answered ${status}`
+function why(t, status, message) {
+  if (status === 401 || status === 403 || status === 404) return t('token')
+  if (status === 409) return t('moved')
+  return message || t('answered', { n: status })
 }
 
 module.exports = pebble => {
+  const { t } = pebble, count = (word, n) => t(n === 1 ? word + '1' : word === 'review' || word === 'note' ? word + 's' : word, { n })
   let known = new Map() // row → the pull request as the card shows it
   async function change(path, method, body) {
     const r = await pebble.fetch(`${API}/repos/${path}`, { ...opts, method, headers: { ...opts.headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
     if (r.ok) return
     let said = ''
     try { const j = r.json(); said = [j.message, ...(j.errors || []).map(e => (typeof e === 'string' ? e : e.message))].filter(Boolean).join(': ') } catch { /* no words */ }
-    throw new Error(why(r.status, said))
+    throw new Error(why(t, r.status, said))
   }
   pebble.onAction(async ({ row, button }) => {
     const pr = known.get(row)
-    if (!pr) throw new Error('This pull request is not open any more')
+    if (!pr) throw new Error(t('closed'))
     if (button === 'approve') { await change(`${pr.repo}/pulls/${pr.number}/reviews`, 'POST', { event: 'APPROVE' }); approved.set(row, Date.now()) }
     if (button === 'merge') {
       const repo = await pebble.fetchJSON(`${API}/repos/${pr.repo}`, opts)
@@ -50,7 +51,7 @@ module.exports = pebble => {
     if (button === 'rerun') {
       const { workflow_runs } = await pebble.fetchJSON(`${API}/repos/${pr.repo}/actions/runs?head_sha=${pr.sha}&per_page=50`, opts)
       const failed = workflow_runs.filter(r => ['failure', 'timed_out', 'cancelled'].includes(r.conclusion))
-      if (!failed.length) throw new Error('These checks do not run on GitHub Actions: run them again where they live')
+      if (!failed.length) throw new Error(t('elsewhere'))
       for (const r of failed) await change(`${pr.repo}/actions/runs/${r.id}/rerun-failed-jobs`, 'POST')
       await new Promise(done => pebble.after(3000, done)) // GitHub needs a moment to say they run
     }
@@ -79,7 +80,7 @@ module.exports = pebble => {
     // live on the island while CI runs (the first one; the card lists the rest)
     const r = running[0]
     if (r) {
-      pebble.widget('ci', { kind: 'activity', title: `${r.repo.split('/')[1]} #${r.number}`, text: `CI ${r.ci.done}/${r.ci.total}${r.ci.failed ? ` · ${r.ci.failed} failed` : ''}`, icon: 'run',
+      pebble.widget('ci', { kind: 'activity', title: `${r.repo.split('/')[1]} #${r.number}`, text: `CI ${r.ci.done}/${r.ci.total}${r.ci.failed ? ` · ${t('failed', { n: r.ci.failed })}` : ''}`, icon: 'run',
         tone: r.ci.failed ? 'error' : 'info', progress: Math.round((r.ci.done / r.ci.total) * 100), link: `${r.url}/checks` })
       if (!soon) { soon = true; pebble.after(30_000, () => { soon = false; return look() }) }
     } else pebble.remove('ci')
@@ -89,27 +90,27 @@ module.exports = pebble => {
     known = new Map([...prs, ...asked].map(p => [p.id, p]))
     const name = p => `${p.repo.split('/')[1]} #${p.number}`
     const n = Math.max(0, reviews.total_count - (reviews.items.length - asked.length))
-    pebble.widget('count', { kind: 'chip', text: `${n ? n + ' review' + (n > 1 ? 's' : '') : '✓'}${notes?.length ? ' · ' + notes.length + ' unread' : ''}`, tone: failing.length ? 'error' : n ? 'warn' : 'ok' })
+    pebble.widget('count', { kind: 'chip', text: `${n ? count('review', n) : '✓'}${notes?.length ? ' · ' + t('unread', { n: notes.length }) : ''}`, tone: failing.length ? 'error' : n ? 'warn' : 'ok' })
     pebble.widget('card', {
       kind: 'card', title: 'GitHub', icon: 'agents',
-      text: n ? `${n} review${n > 1 ? 's' : ''} for you` : 'No reviews waiting',
+      text: n ? count('forYou', n) : t('none'),
       tone: failing.length ? 'error' : n ? 'warn' : 'ok',
       rows: [
-        ...asked.slice(0, 3).map(i => ({ id: i.id, text: i.title, sub: `${name(i)} · waits for your review`, tone: 'warn', link: i.url, buttons: [{ id: 'approve', label: 'Approve', sure: true }] })),
+        ...asked.slice(0, 3).map(i => ({ id: i.id, text: i.title, sub: `${name(i)} · ${t('waits')}`, tone: 'warn', link: i.url, buttons: [{ id: 'approve', label: 'Approve', sure: true }] })),
         ...prs.map(p => ({ id: p.id, text: p.title, link: p.url, buttons: buttonsFor(p),
           tone: p.ci.failed ? 'error' : p.ci.running ? 'info' : 'ok',
-          sub: `${name(p)}${p.draft ? ' · draft' : ''}${p.ci.failed ? ` · ${p.ci.failed} check${p.ci.failed > 1 ? 's' : ''} failed` : p.ci.running ? ` · checks ${p.ci.done}/${p.ci.total}` : p.ci.total ? ' · checks passed' : ''}` }))
+          sub: `${name(p)}${p.draft ? ` · ${t('draft')}` : ''}${p.ci.failed ? ` · ${count('bad', p.ci.failed)}` : p.ci.running ? ` · ${t('checks', { done: `${p.ci.done}/${p.ci.total}` })}` : p.ci.total ? ` · ${t('passed')}` : ''}` }))
       ],
-      lines: notes ? [`${notes.length} unread notification${notes.length === 1 ? '' : 's'}`] : [],
+      lines: notes ? [count('note', notes.length)] : [],
       link: n ? 'https://github.com/pulls/review-requested' : 'https://github.com/notifications'
     })
 
     // tell once per new review request, per failed commit, and when CI you watched run has passed
     const seen = pebble.store.get('seen') || []
     const wasRunning = pebble.store.get('running') || []
-    for (const i of reviews.items) if (!seen.includes('r' + i.id)) pebble.notify({ title: 'Review requested', body: i.title, link: i.html_url })
-    for (const f of failing) if (!seen.includes('f' + f.sha) && !f.ci.running) pebble.notify({ title: 'CI failed', body: f.title, link: `${f.url}/checks` })
-    for (const p of prs) if (wasRunning.includes(p.sha) && !p.ci.running && !p.ci.failed) pebble.notify({ title: 'CI passed', body: p.title, link: p.url })
+    for (const i of reviews.items) if (!seen.includes('r' + i.id)) pebble.notify({ title: t('requested'), body: i.title, link: i.html_url })
+    for (const f of failing) if (!seen.includes('f' + f.sha) && !f.ci.running) pebble.notify({ title: t('ciFailed'), body: f.title, link: `${f.url}/checks` })
+    for (const p of prs) if (wasRunning.includes(p.sha) && !p.ci.running && !p.ci.failed) pebble.notify({ title: t('ciPassed'), body: p.title, link: p.url })
     pebble.store.set('running', running.map(p => p.sha))
     pebble.store.set('seen', [...reviews.items.map(i => 'r' + i.id), ...failing.filter(f => !f.ci.running).map(f => 'f' + f.sha)].slice(-100))
   }

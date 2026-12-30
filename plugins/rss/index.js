@@ -29,11 +29,11 @@ module.exports = pebble => {
     }
     const seen = pebble.store.get('seen')
     if (seen && pebble.settings.notifyNew) {
-      for (const i of all.filter(i => !seen.includes(i.id)).slice(0, 3)) pebble.notify({ title: 'New in your feeds', body: i.title, link: i.link })
+      for (const i of all.filter(i => !seen.includes(i.id)).slice(0, 3)) pebble.notify({ title: pebble.t('new'), body: i.title, link: i.link })
     }
     // added to, not replaced: a feed that failed this time keeps its items as seen (no "new" flood when it's back)
     pebble.store.set('seen', [...new Set([...all.map(i => i.id), ...(seen || [])])].slice(0, 300))
-    if (all.length) pebble.widget('card', { kind: 'card', title: 'News', icon: 'notes', text: all[0].title, lines: all.slice(1, 4).map(i => i.title), link: all[0].link })
+    if (all.length) pebble.widget('card', { kind: 'card', title: pebble.t('title'), icon: 'notes', text: all[0].title, lines: all.slice(1, 4).map(i => i.title), link: all[0].link })
   })
 }
 module.exports.parseFeed = parseFeed

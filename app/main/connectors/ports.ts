@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import path from 'node:path'
+import { inWords } from '../../shared/i18n'
 
 // Ending a dev server from its card: which program listens on a port (netstat), what it is (tasklist), then end it.
 
@@ -22,11 +23,11 @@ const run = (exe: string, args: string[]) => new Promise<string>((resolve, rejec
 
 export async function stopPort(port: number): Promise<void> {
   const pids = listeners(await run('netstat.exe', ['-ano']), port)
-  if (!pids.length) throw new Error(`Nothing listens on ${port} any more`)
+  if (!pids.length) throw new Error(inWords('x.localhost.nobody', { n: port }))
   const names = await Promise.all(pids.map(async pid => /^"([^"]+)"/.exec((await run('tasklist.exe', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'])).trim())?.[1] ?? ''))
   // all of them are looked at before any is ended
-  pids.forEach((pid, i) => { if (pid === process.pid || isShared(pid, names[i]!)) throw new Error(`${names[i] || 'Another program'} runs this one: stop it there`) })
+  pids.forEach((pid, i) => { if (pid === process.pid || isShared(pid, names[i]!)) throw new Error(names[i] ? inWords('x.localhost.owner', { name: names[i]! }) : inWords('x.localhost.other')) })
   for (const [i, pid] of pids.entries()) {
-    try { process.kill(pid) } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw new Error(`Windows does not let Pebble stop ${names[i]}`) }
+    try { process.kill(pid) } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw new Error(inWords('x.localhost.cannot', { name: names[i]! })) }
   }
 }
