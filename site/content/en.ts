@@ -511,7 +511,7 @@ const en: Content = {
       { q: 'Is Pebble free?', a: 'Yes. Pebble is free and open source under the MIT license. No account, no subscription.' },
       { q: 'Which agents does it work with?', a: 'Claude Code (also inside the Claude app), Codex, Gemini CLI, Cursor, OpenCode, Aider and DeepSeek Harness, plus any agent that speaks MCP. Claude Code\'s permissions, questions and plans are answered from the island; the others show what they do and tell you when they wait for you in their own window.' },
       { q: 'Do I need an AI account or key?', a: "No. Pip answers out of the box with a free AI (Pollinations, an open model; your messages go to pollinations.ai). Claude Code, Codex or your own Anthropic, OpenAI, Gemini or DeepSeek key is one click away in Settings → Pip's chat. If you already used Pebble, you keep Claude Code." },
-      { q: 'How big is it?', a: 'The installer is about 117 MB. Natural voices are not in it: they download only if you choose them.' },
+      { q: 'How big is it?', a: 'The installer is about 118 MB. Natural voices are not in it: they download only if you choose them.' },
       { q: 'Will it slow my PC down?', a: 'Hardly. At rest the island draws no frames. While an agent works and the light runs round it, it uses about 14% of one CPU core; music on the resting island uses under 10%. When you are away or in a game, what nobody needs pauses.' },
       { q: 'What about my privacy?', a: 'Pebble has no server of its own: no account, no analytics, no tracking. It talks to a service only for a feature you switch on, such as lyrics, weather or the AI you pick for the chat. Keys are encrypted for your Windows account.' },
       { q: 'Why does Windows warn me about the installer?', a: 'The installer is not code-signed yet, so SmartScreen may show "Windows protected your PC" the first time. Choose More info, then Run anyway. The source code is all on GitHub.' },
@@ -540,7 +540,7 @@ const en: Content = {
       { label: 'Processes', n: 1, e: 8, nl: '1', el: '8' },
       { label: 'First window', n: 0.6, e: 1.3, nl: '0.6 s', el: '1.3 s' },
       { label: 'CPU while agents work', n: 4, e: 14, nl: '~4%', el: '~14%' },
-      { label: 'Download', n: 2.6, e: 117, nl: '2.6 MB', el: '117 MB' }
+      { label: 'Download', n: 2.8, e: 118, nl: '2.8 MB', el: '118 MB' }
     ],
     compareTitle: 'Which one is for you',
     compareHead: ['', 'Pebble', 'Pebble Native'],
