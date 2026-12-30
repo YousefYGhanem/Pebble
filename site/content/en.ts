@@ -22,7 +22,7 @@ const en: Content = {
     small: 'Free · Open source (MIT) · Windows 10 and 11',
     worksWith: 'Follows',
     agents: ['Claude Code', 'Codex', 'Gemini CLI', 'Cursor', 'OpenCode', 'Aider', 'DeepSeek Harness', 'Any MCP agent'],
-    news: { badge: 'New in 0.7', text: 'Know when you will hit the limit', to: 'usage' }
+    news: { badge: 'New in 0.8', text: 'Nine languages and a new look', to: 'languages' }
   },
   demo: {
     label: 'A live demo of the Pebble island playing music and following an agent',
@@ -61,7 +61,7 @@ const en: Content = {
   box: {
     kicker: "Pip's page",
     title: 'One box for everything',
-    lead: "Ctrl+Alt+K opens Pip's page with the box ready. Ask in plain words, in English or Arabic: the answer shows above the box as you type, and Enter takes it. Anything else goes to Pip.",
+    lead: "Ctrl+Alt+K opens Pip's page with the box ready. Ask in plain words, in any of its nine languages: the answer shows above the box as you type, and Enter takes it. Anything else goes to Pip.",
     points: [
       "Sums, units, and currencies at the European Central Bank's daily rates",
       'The time anywhere, or 9am London in New York',
@@ -124,7 +124,7 @@ const en: Content = {
     {
       id: 'usage',
       icon: 'gauge',
-      kicker: 'New in 0.7 · Usage forecast',
+      kicker: 'Usage forecast',
       title: 'See the limit coming',
       text: 'Your Claude session and weekly limits come straight from Anthropic with the sign-in Claude Code keeps on your PC, so they show for the Claude app too. Codex and DeepSeek Harness usage is there as well. Each limit also shows where it is heading at the pace you are working.',
       points: ['"At this pace, full at 16:10", under each limit', 'A warning at 75%, 90% and 100%, once each', 'A notice when a nearly full limit starts over', 'A usage ring on the island'],
@@ -140,7 +140,7 @@ const en: Content = {
     {
       id: 'week',
       icon: 'chart',
-      kicker: 'New in 0.7 · Your week',
+      kicker: 'Your week',
       title: 'Seven days, at a glance',
       text: 'History opens with the last seven days: a bar for each day, and the part each agent had in it. Look at it by tasks, by time or by cost.',
       points: ['Tasks, time and cost, for each agent', 'Point at a day to see just that day', 'Cost is Claude Code\'s own estimate at list prices, not your bill', 'Kept on your PC'],
@@ -152,6 +152,16 @@ const en: Content = {
         { id: 'title', label: 'Last 7 days' },
         { id: 'days', label: 'Thu Fri Sat Sun Mon Tue Wed' }
       ],
+      mood: 'happy'
+    },
+    {
+      id: 'languages',
+      icon: 'globe',
+      kicker: 'New in 0.8 · Nine languages',
+      title: 'Speaks your language',
+      text: 'The island, Settings, the welcome tour, the tray and notifications, in nine languages. Pip\'s box understands sums, timers and times in each of them, and writes numbers and dates its way.',
+      points: ['A new install starts in Windows\' own language', 'Arabic runs right to left, code and the player do not', 'Adding a language is one file and one line of code'],
+      live: 'lang',
       mood: 'happy'
     },
     {
@@ -269,7 +279,7 @@ const en: Content = {
       points: ['GitHub: reviews waiting and your CI live on the island. Approve, merge or run failed checks again from the card', 'Local servers: which dev servers answer on this PC. Open or stop one, with a notice when one goes down', 'Countdowns: the days until the dates you care about', 'Watch a value: price alerts, only when it goes above or below your limits', 'Weather, news feeds, live scores, a calendar with a Join button', 'Webhook inbox and DeepSeek balance; each one runs with only what it declares'],
       shots: [
         { src: 'page-actions', alt: 'The Widgets page: pull requests with Approve and Merge buttons, and local servers with Stop buttons', h: 372 },
-        { src: 'page-widgets', alt: 'The Widgets page with connector cards', h: 334 }
+        { src: 'page-widgets', alt: 'The Widgets page with connector cards', h: 372 }
       ],
       mood: 'curious'
     },
@@ -451,16 +461,6 @@ const en: Content = {
       text: 'Pebble has no server of its own. It talks to the outside only for features you switch on, and only to that feature\'s service. API keys and connector secrets are encrypted for your Windows account.',
       points: ['No account', 'No analytics', 'No tracking', 'Data stays on your PC', 'Clipboard and chat stay in memory'],
       mood: 'love'
-    },
-    {
-      id: 'languages',
-      icon: 'globe',
-      kicker: 'English and Arabic',
-      title: 'Speaks your language',
-      text: 'The island, Settings, the welcome tour, the tray and notifications, all in English and Arabic. In Arabic, Settings, the tour and the open pages run right to left.',
-      points: ['Right to left where it matters', 'One kind of digit for times', 'Adding a language is one file and one line of code'],
-      live: 'lang',
-      mood: 'happy'
     }
   ],
   more: {
@@ -469,6 +469,7 @@ const en: Content = {
     lead: 'The details that make it feel finished.',
     items: [
       { icon: 'timer', title: 'Timers on the island', text: '"set a timer for 10 minutes for tea" or "remind me in 5 min to stretch" in Pip\'s box: the island counts it down. Type "timer" to see the running ones and stop them.' },
+      { icon: 'sparkle', title: 'Buttons that answer', text: 'A card\'s button spins while it works and ticks when it is done. Then its row folds away.' },
       { icon: 'bolt', title: 'Stays awake', text: 'Switch it on and your PC does not sleep while an agent works. Only when plugged in.' },
       { icon: 'disk', title: 'Disk almost full', text: 'A warning when the Windows drive is almost full.' },
       { icon: 'chat', title: 'Explain what you copied', text: '"explain this" or "summarize this" in Pip\'s box sends what you copied to Pip, only when you press Enter.' },
@@ -516,21 +517,20 @@ const en: Content = {
       { q: 'Why does Windows warn me about the installer?', a: 'The installer is not code-signed yet, so SmartScreen may show "Windows protected your PC" the first time. Choose More info, then Run anyway. The source code is all on GitHub.' },
       { q: 'Is there a Microsoft Store version?', a: 'Yes, as Pebble Pet. The Store installs it and keeps it up to date; the download from GitHub updates itself. Both get each new version.' },
       { q: 'Something went wrong. How do I tell you?', a: 'Settings → Advanced → Report a problem (also in the tray menu). Say what happened, add the diagnostics and the recent log if you like, and it opens a filled-in issue on GitHub for you to read and send. Your user folder is written as ~, and once posted, Pip’s free AI gives it a clear title.' },
-      { q: 'What is Pebble Native?', a: 'Pebble rebuilt in Rust, without Electron: about a quarter of the memory, one process, and a small download. Almost all of Pebble is in it, but it is still a beta (over a third checked live so far), in English only, from GitHub only. It installs next to Pebble; run one at a time. See Pebble Native above.' }
+      { q: 'What is Pebble Native?', a: 'Pebble rebuilt in Rust, without Electron: about a quarter of the memory, one process, and a small download. Almost all of Pebble is in it, but it is still a beta (over a third checked live so far) and comes from GitHub only. It installs next to Pebble; run one at a time. See Pebble Native above.' }
     ]
   },
   native: {
     kicker: 'Pebble Native',
     title: 'Pebble, rebuilt in native Rust',
-    text: 'The same island, Pip and agents, without Electron: one small program written straight against Windows. Almost everything Pebble does is built in, the usage forecast and your week too, and it runs on a fraction of the memory and power. It is a beta: try it, tell us what breaks, and keep Pebble for your day.',
+    text: 'The same island, Pip and agents, without Electron: one small program written straight against Windows. Almost everything Pebble does is built in, the nine languages and the new look too, and it runs on a fraction of the memory and power. It is a beta: try it, tell us what breaks, and keep Pebble for your day.',
     badge: 'Beta',
     button: 'Download the beta',
     warningTitle: 'Before you try it',
     warning: [
       'It is a beta: over a third of it is checked live so far, so expect some rough edges.',
       'It comes from GitHub only, unsigned, so Windows may warn the first time (More info → Run anyway).',
-      'It installs next to Pebble with its own settings. Run one of them at a time.',
-      'English only for now.'
+      'It installs next to Pebble with its own settings. Run one of them at a time.'
     ],
     statsTitle: 'Lighter on your PC',
     statsNote: 'Measured on the same PC with fresh profiles, Pebble Native 0.9 against Pebble 0.7; the first window is from 0.7 and 0.5.3. Daily use takes Native a little higher, to about 90 MB or more. Lower is better.',
@@ -550,12 +550,12 @@ const en: Content = {
       ['Features', 'Everything', 'Almost all of Pebble; over a third checked live so far'],
       ['Motion', 'Smooth', 'Smooth, at about 4% of a core while an agent works'],
       ['Screen readers', 'Basic', 'The island and Settings read out with Narrator'],
-      ['Languages', 'English and Arabic', 'English'],
+      ['Languages', 'Nine, Arabic from right to left', 'The same nine'],
       ['Get it from', 'Microsoft Store, winget, GitHub', 'GitHub pre-releases'],
       ['Updates', 'By itself', 'By itself, from GitHub']
     ],
     missingTitle: 'Not there yet',
-    missing: ['Arabic and other languages', 'Live checks of the rest: self-update, natural voices, Narrator', 'A week of daily use before 1.0'],
+    missing: ['A Microsoft Store version, winget and code signing', 'Live checks of the rest: self-update, natural voices, Narrator', 'A week of daily use before 1.0'],
     note: 'Pebble stays the app to use every day. Native gets a new pre-release as each part lands.',
     alt: 'Pebble Native’s Agents page: a session working, with its steps, the code it changes and plan usage'
   },

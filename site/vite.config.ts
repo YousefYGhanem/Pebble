@@ -21,6 +21,16 @@ const onlyUsedImages = (): Plugin => ({
   }
 })
 
+/** The demo box's parser (app/shared/quick.ts) brings the app's words in nine languages: only the ones it reads go into the page. */
+const onlyUsedWords = (): Plugin => ({
+  name: 'pebble-only-used-words',
+  enforce: 'pre',
+  transform(code, id) {
+    if (!/[\\/]i18n[\\/][\w-]+\.json$/.test(id)) return
+    return JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(code)).filter(([k]) => /^(lang\.|x\.quick\.|language\.name$)/.test(k))))
+  }
+})
+
 /** In the built page only (the dev server needs its websocket): no scripts but ours, and no request but GitHub's API (the latest release) and Frankfurter (the demo box's exchange rates). */
 const csp = (): Plugin => ({
   name: 'pebble-csp',
@@ -35,7 +45,7 @@ const csp = (): Plugin => ({
 export default defineConfig({
   root: site,
   base: '/Pebble/',
-  plugins: [svelte({ configFile: false }), onlyUsedImages(), csp()],
+  plugins: [svelte({ configFile: false }), onlyUsedImages(), onlyUsedWords(), csp()],
   build: { outDir: 'dist', emptyOutDir: true, assetsInlineLimit: 0 },
   server: { fs: { allow: [repo] } }
 })
