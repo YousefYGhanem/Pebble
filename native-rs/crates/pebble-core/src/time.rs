@@ -44,33 +44,57 @@ pub fn local(ms: i64) -> (u32, u32, u32) {
     (t.wHour as u32, t.wMinute as u32, t.wDayOfWeek as u32)
 }
 
-/// "14:05" or "2:05 PM": the time of day in the user's own Windows format, without seconds.
+/// The locale to write times and dates in: Windows' own format while Pebble speaks Windows' language, else its language's.
+fn locale() -> windows::core::PCWSTR {
+    use windows::core::{PCWSTR, w};
+    static WINDOWS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let own = WINDOWS.get_or_init(|| {
+        let mut buf = [0u16; 85];
+        let n = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut buf) };
+        String::from_utf16_lossy(&buf[..(n.max(1) - 1) as usize])
+    });
+    let lang = crate::i18n::language();
+    if own.get(..2) == lang.get(..2) { return PCWSTR::null() }
+    match lang {
+        "ar" => w!("ar-EG"), "es" => w!("es-ES"), "fr" => w!("fr-FR"), "de" => w!("de-DE"), "pt-BR" => w!("pt-BR"), "tr" => w!("tr-TR"),
+        "ru" => w!("ru-RU"), "zh-CN" => w!("zh-CN"),
+        _ => PCWSTR::null(), // English: Windows' own format, as before there were languages
+    }
+}
+
+/// "14:05" or "2:05 PM": the time of day, without seconds.
 pub fn clock_time(ms: i64) -> String {
     use windows::Win32::Globalization::{GetTimeFormatEx, TIME_NOSECONDS};
     let t = system_time(ms);
     let mut buf = [0u16; 64];
-    let n = unsafe { GetTimeFormatEx(None, TIME_NOSECONDS, Some(&t), None, Some(&mut buf)) };
+    let n = unsafe { GetTimeFormatEx(locale(), TIME_NOSECONDS, Some(&t), None, Some(&mut buf)) };
     if n > 1 { String::from_utf16_lossy(&buf[..n as usize - 1]) } else { format!("{:02}:{:02}", t.wHour, t.wMinute) }
 }
 
-/// "Mon 14:05": a day and time within the week, in the user's format.
-pub fn day_time(ms: i64) -> String {
+/// ms in a date pattern ("dddd d MMMM").
+pub fn date(ms: i64, pattern: &str) -> String {
     use windows::Win32::Globalization::GetDateFormatEx;
-    let t = system_time(ms);
-    let mut buf = [0u16; 32];
-    let n = unsafe { GetDateFormatEx(None, Default::default(), Some(&t), windows::core::w!("ddd"), Some(&mut buf), None) };
-    let day = if n > 1 { String::from_utf16_lossy(&buf[..n as usize - 1]) } else { String::new() };
-    format!("{day} {}", clock_time(ms))
-}
-
-/// "Friday 4 December": the weekday, day and month, in the user's language.
-pub fn long_date(ms: i64) -> String {
-    use windows::Win32::Globalization::GetDateFormatEx;
-    let t = system_time(ms);
-    let mut buf = [0u16; 64];
-    let n = unsafe { GetDateFormatEx(None, Default::default(), Some(&t), windows::core::w!("dddd d MMMM"), Some(&mut buf), None) };
+    let mut buf = [0u16; 80];
+    let n = unsafe { GetDateFormatEx(locale(), Default::default(), Some(&system_time(ms)), &windows::core::HSTRING::from(pattern), Some(&mut buf), None) };
     if n > 1 { String::from_utf16_lossy(&buf[..n as usize - 1]) } else { String::new() }
 }
+
+/// "Mon": the short weekday.
+pub fn weekday(ms: i64) -> String { date(ms, "ddd") }
+
+/// "Mon 14:05": a day and time within the week.
+pub fn day_time(ms: i64) -> String { format!("{} {}", weekday(ms), clock_time(ms)) }
+
+/// "Friday 4 December": the weekday, day and month, as the language writes them.
+pub fn long_date(ms: i64) -> String {
+    date(ms, match crate::i18n::language() {
+        "ar" => "dddd، d MMMM", "de" => "dddd, d. MMMM", "es" | "pt-BR" => "dddd, d 'de' MMMM", "ru" => "dddd, d MMMM", "tr" => "d MMMM dddd",
+        "zh-CN" => "M月d日 dddd", _ => "dddd d MMMM",
+    })
+}
+
+/// "Fri 4": the short weekday and the day.
+pub fn short_date(ms: i64) -> String { date(ms, if crate::i18n::language() == "zh-CN" { "d日 ddd" } else { "ddd d" }) }
 
 /// Minutes the local clock is ahead of UTC at ms (daylight saving included).
 pub fn utc_offset_minutes(ms: i64) -> i32 {
@@ -82,6 +106,13 @@ pub fn utc_offset_minutes(ms: i64) -> i32 {
     let local_min = local_days * 1440 + t.wHour as i64 * 60 + t.wMinute as i64;
     let utc_min = utc_days * 1440 + ms.rem_euclid(86_400_000) / 60_000;
     (local_min - utc_min) as i32
+}
+
+/// UTC ms of a local wall time.
+pub fn local_to_utc(y: i64, mo: u32, d: u32, h: u32, mi: u32, s: u32) -> i64 {
+    let wall = (days_from_civil(y, mo, d) * 86_400 + i64::from(h * 3600 + mi * 60 + s)) * 1000;
+    let guess = wall - i64::from(utc_offset_minutes(wall)) * 60_000;
+    wall - i64::from(utc_offset_minutes(guess)) * 60_000
 }
 
 /// Days since 1970-01-01 of a calendar date (the inverse of `civil`).

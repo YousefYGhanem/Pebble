@@ -502,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-agents"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "base64",
  "pebble-core",
@@ -517,11 +517,12 @@ dependencies = [
 
 [[package]]
 name = "pebble-ai"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "base64",
  "md-5",
  "pebble-core",
+ "pebble-hub",
  "serde",
  "serde_json",
  "sha2",
@@ -531,7 +532,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-app"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "embed-resource",
  "pebble-agents",
@@ -553,12 +554,13 @@ dependencies = [
  "pebble-update",
  "pebble-win",
  "serde_json",
+ "tempfile",
  "windows 0.101.0",
 ]
 
 [[package]]
 name = "pebble-chatapps"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "pebble-core",
  "pebble-state",
@@ -569,8 +571,9 @@ dependencies = [
 
 [[package]]
 name = "pebble-connectors"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
+ "base64",
  "pebble-core",
  "pebble-win",
  "regex",
@@ -583,7 +586,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-core"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "regex",
  "serde",
@@ -595,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-diag"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "pebble-core",
  "regex",
@@ -605,17 +608,18 @@ dependencies = [
 
 [[package]]
 name = "pebble-drop"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "pebble-core",
  "qrcodegen",
+ "serde_json",
  "tempfile",
  "windows 0.101.0",
 ]
 
 [[package]]
 name = "pebble-extras"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "pebble-core",
  "regex",
@@ -627,7 +631,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-hub"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "pebble-core",
  "pebble-state",
@@ -639,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-island"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "pebble-core",
  "pebble-state",
@@ -650,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-prayer"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "serde_json",
  "ureq",
@@ -658,7 +662,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-quick"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "base64",
  "pebble-core",
@@ -673,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-settings"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "pebble-ai",
  "pebble-connectors",
@@ -687,7 +691,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-shell"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "windows 0.101.0",
  "windows-core 0.101.0",
@@ -695,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-sign"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.3.4",
@@ -704,7 +708,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-state"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "regex",
  "serde",
@@ -713,7 +717,7 @@ dependencies = [
 
 [[package]]
 name = "pebble-ui"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -727,19 +731,21 @@ dependencies = [
 
 [[package]]
 name = "pebble-update"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
  "ed25519-dalek",
  "semver",
  "serde",
  "serde_json",
+ "sha2",
  "ureq",
 ]
 
 [[package]]
 name = "pebble-win"
-version = "0.7.0"
+version = "0.11.0"
 dependencies = [
+ "pebble-core",
  "windows 0.101.0",
 ]
 
@@ -881,9 +887,9 @@ dependencies = [
 
 [[package]]
 name = "ruzstd"
-version = "0.8.3"
+version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7c1c839d570d835527c9a5e4db7cb2198683a988cb9d7293fc8674e6bd58fc8"
+checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
 dependencies = [
  "twox-hash",
 ]
@@ -958,9 +964,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "foldhash",
  "indexmap",

@@ -6,6 +6,7 @@
 pub mod reach;
 mod http;
 
+use pebble_core::t;
 use http::{Req, ct_eq, encode_component, esc, safe_name};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
@@ -65,8 +66,8 @@ pub enum DropError {
 impl std::fmt::Display for DropError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            DropError::NoNetwork => f.write_str("This PC is not on a network (Wi-Fi or cable)."),
-            DropError::PortBusy => f.write_str("Another app uses the port."),
+            DropError::NoNetwork => f.write_str(&t("x.drop.noNetwork", &[])),
+            DropError::PortBusy => f.write_str(&t("x.drop.port", &[])),
             DropError::Failed(e) => write!(f, "{e}"),
         }
     }
@@ -197,7 +198,7 @@ fn handle(inner: &Inner, mut s: TcpStream, peer: SocketAddr) {
 
 fn download(inner: &Inner, s: &mut TcpStream, n: &str) {
     let shelf = (inner.opts.shelf)();
-    let Some(f) = n.parse::<usize>().ok().and_then(|i| shelf.get(i)) else { return reply(s, 404, "Not Found", &[], b"") };
+    let Some(f) = shelf.iter().find(|f| file_id(f) == n) else { return reply(s, 404, "Not Found", &[], b"") };
     let Ok(file) = File::open(&f.path) else { return reply(s, 404, "Not Found", &[], b"") };
     let Ok(len) = file.metadata().map(|m| m.len()) else { return reply(s, 404, "Not Found", &[], b"") };
     let disp = format!("attachment; filename*=UTF-8''{}", encode_component(&f.name));
@@ -214,7 +215,9 @@ fn upload(inner: &Inner, s: &mut TcpStream, req: &Req) {
         l.taken += size;
     }
     let name = safe_name(&req.query_param("name").unwrap_or_else(|| "file".into()));
-    let Some((target, mut out)) = create_unique(&inner.opts.downloads, &name) else { return reply(s, 500, "Server Error", &[], b"") };
+    // a failed or cancelled upload gives its room back
+    let give_back = || inner.live.lock().unwrap_or_else(|e| e.into_inner()).taken -= size;
+    let Some((target, mut out)) = create_unique(&inner.opts.downloads, &name) else { give_back(); return reply(s, 500, "Server Error", &[], b"") };
     // exactly `size` bytes: what came with the head, then the rest from the socket
     let mut got = 0u64;
     let mut ok = true;
@@ -232,6 +235,7 @@ fn upload(inner: &Inner, s: &mut TcpStream, req: &Req) {
     drop(out);
     if !ok || got != size {
         let _ = fs::remove_file(&target);
+        give_back();
         return reply(s, 400, "Bad Request", &[], b"");
     }
     // Mark of the Web: a program sent from the phone gets Windows' "are you sure" before it runs (not NTFS: skipped)
@@ -282,23 +286,36 @@ pub fn qr_modules(url: &str) -> Option<Vec<Vec<bool>>> {
     Some((0..q.size()).map(|y| (0..q.size()).map(|x| q.get_module(x, y)).collect()).collect())
 }
 
-/// The phone's page: plain HTML, no outside scripts or fonts (copied from drop.ts, words included).
-fn page(key: &str, shelf: &[ShelfFile]) -> String {
-    let files: String = shelf.iter().enumerate().map(|(i, f)| format!(
-        "<a class=\"f\" href=\"{key}/file/{i}\" download=\"{n}\">{n}<small>{:.1} MB</small></a>", f.size as f64 / 1048576.0, n = esc(&f.name))).collect();
-    let files = if files.is_empty() { "<p style=\"color:#8b8b98\">Nothing on the shelf yet.</p>".to_string() } else { files };
-    PAGE.replace("{{FILES}}", &files)
+/// The phone's page: plain HTML, no outside scripts or fonts (copied from drop.ts).
+/// A file's link names it by its path, not its place in the list: a file added to the shelf while the page is open
+/// never makes an old link download a different file.
+fn file_id(f: &ShelfFile) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    f.path.hash(&mut h);
+    format!("{:016x}", h.finish())
 }
 
-const PAGE: &str = r##"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pebble</title>
+fn page(key: &str, shelf: &[ShelfFile]) -> String {
+    let files: String = shelf.iter().map(|f| format!(
+        "<a class=\"f\" href=\"{key}/file/{id}\" download=\"{n}\">{n}<small>{:.1} MB</small></a>", f.size as f64 / 1048576.0, id = file_id(f), n = esc(&f.name))).collect();
+    let files = if files.is_empty() { format!("<p style=\"color:#8b8b98\">{}</p>", esc(&t("phone.empty", &[]))) } else { files };
+    // each text goes in as a JS string: a quote or a "</script>" in it stays a letter
+    let js = |k: &str| serde_json::to_string(&t(k, &[("name", "{name}")])).unwrap_or_default().replace('<', "\\u003c");
+    PAGE.replace("{{LANG}}", pebble_core::i18n::language()).replace("{{DIR}}", if pebble_core::i18n::rtl() { "rtl" } else { "ltr" })
+        .replace("{{SEND}}", &esc(&t("phone.send", &[]))).replace("{{SENDING}}", &js("phone.sending")).replace("{{SENT}}", &js("phone.sent"))
+        .replace("{{FAILED}}", &js("phone.failed")).replace("{{FILES}}", &files) // the files' names last: they hold no words of ours
+}
+
+const PAGE: &str = r##"<!doctype html><html lang="{{LANG}}" dir="{{DIR}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pebble</title>
 <style>body{margin:0;font:16px system-ui,sans-serif;background:#0d0d12;color:#f3f3f6;padding:20px}h1{font-size:20px}a.f{display:flex;justify-content:space-between;gap:12px;padding:14px;margin:8px 0;border-radius:14px;background:#1d1d26;color:inherit;text-decoration:none;word-break:break-all}small{color:#8b8b98;white-space:nowrap}label{display:block;margin-top:24px;padding:18px;border-radius:14px;background:#7c5cff;text-align:center;font-weight:600}input{display:none}#s{color:#8b8b98;margin-top:12px}</style></head>
 <body><h1>Pebble</h1>{{FILES}}
-<label>Send to PC<input id="i" type="file" multiple></label><div id="s"></div>
+<label>{{SEND}}<input id="i" type="file" multiple></label><div id="s"></div>
 <script>
 const s=document.getElementById('s')
-document.getElementById('i').onchange=async e=>{for(const f of e.target.files){s.textContent='Sending '+f.name+'…'
+document.getElementById('i').onchange=async e=>{for(const f of e.target.files){s.textContent={{SENDING}}.replace('{name}',()=>f.name)
 const r=await fetch(location.pathname.replace(/\/$/,'')+'/upload?name='+encodeURIComponent(f.name),{method:'PUT',body:f})
-s.textContent=r.ok?'Sent '+f.name:'Could not send '+f.name}}
+s.textContent=(r.ok?{{SENT}}:{{FAILED}}).replace('{name}',()=>f.name)}}
 </script></body></html>"##;
 
 #[cfg(test)]
@@ -356,12 +373,13 @@ mod tests {
         let (st, page) = call(port, format!("GET /{key} HTTP/1.1\r\n\r\n").as_bytes());
         assert_eq!(st, 200);
         let page = String::from_utf8(page).unwrap();
-        assert!(page.contains("Send to PC") && page.contains(&format!("{key}/file/0")) && page.contains("hello world.txt"));
+        let link = page.split(&format!("{key}/file/")).nth(1).and_then(|r| r.split('"').next()).unwrap().to_string();
+        assert!(page.contains("Send to PC") && link.len() == 16 && page.contains("hello world.txt"));
         assert!(d.state().unwrap().connected);
 
-        let (st, body) = call(port, format!("GET /{key}/file/0 HTTP/1.1\r\n\r\n").as_bytes());
+        let (st, body) = call(port, format!("GET /{key}/file/{link} HTTP/1.1\r\n\r\n").as_bytes());
         assert_eq!((st, body.as_slice()), (200, b"hi phone".as_slice()));
-        assert_eq!(call(port, format!("GET /{key}/file/9 HTTP/1.1\r\n\r\n").as_bytes()).0, 404);
+        assert_eq!(call(port, format!("GET /{key}/file/0 HTTP/1.1\r\n\r\n").as_bytes()).0, 404);
 
         // the name never leaves the Downloads folder; a second file of the same name gets " (1)"
         assert_eq!(put(port, &key, "..%2F..%2Fevil.txt", b"data one").0, 200);
@@ -391,7 +409,8 @@ mod tests {
         let (d, _, port) = up(tmp.path(), vec![], Duration::from_millis(300));
         let left = d.state().unwrap().expires_at_ms as i64 - SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as i64;
         assert!((0..=300).contains(&left));
-        std::thread::sleep(Duration::from_millis(700));
+        // waits for the expiry (up to 5 s), not a fixed time that passes or fails by load
+        for _ in 0..250 { if !d.running() { break } std::thread::sleep(Duration::from_millis(20)); }
         assert!(!d.running() && d.state().is_none());
         assert!(TcpStream::connect(("127.0.0.1", port)).is_err(), "the port is closed");
     }

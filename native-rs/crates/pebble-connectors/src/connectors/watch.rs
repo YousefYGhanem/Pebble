@@ -10,7 +10,7 @@ pub(crate) const DEF: Def = Def {
     fields: || vec![
         field("url", "Address of the page or API (https://…)", FieldKind::Text, true, Value::Null),
         FieldDef { pick: Some("url"), ..field("path", "The value to watch (press Find values and pick it)", FieldKind::Text, true, Value::Null) },
-        field("label", "What it is, e.g. BTC", FieldKind::Text, false, json!("Value")),
+        field("label", "What it is, e.g. BTC", FieldKind::Text, false, Value::Null),
         field("every", "How often: 30s, 5m, 1h", FieldKind::Text, false, json!("5m")),
         field("above", "Tell me when it goes above (optional)", FieldKind::Text, false, Value::Null),
         field("below", "Tell me when it goes below (optional)", FieldKind::Text, false, Value::Null),
@@ -45,27 +45,27 @@ impl Connector for Watch {
     fn run(&mut self, cx: &mut Cx) -> Result<(), String> {
         crate::api::interval(&every_of(cx))?;
         let (url, path, above, below) = (cx.str("url"), cx.str("path"), cx.str("above"), cx.str("below"));
-        let label = match cx.str("label") { l if l.is_empty() => "Value".to_string(), l => l };
+        let label = match cx.str("label") { l if l.is_empty() => t("x.watch.value", &[]), l => l };
         let limits = !above.is_empty() || !below.is_empty();
-        let value = pick(&cx.text(&url, &[])?, &path).ok_or_else(|| format!("\"{path}\" found nothing at {url}"))?;
+        let value = pick(&cx.text(&url, &[])?, &path).ok_or_else(|| t("x.watch.nothing", &[("path", &path), ("url", &url)]))?;
         let before = cx.stored("value").and_then(Value::as_str).map(String::from);
         let outside = limits && ((!above.is_empty() && num(&value) > num(&above)) || (!below.is_empty() && num(&value) < num(&below)));
         let tone = if outside { Tone::Warn } else { Tone::Plain };
         cx.show("value", Widget { value: Some(value.clone()), ..widget(Kind::Chip, "", format!("{label} {value}"), "", tone) });
         let mut items = vec![];
-        if let Some(b) = before.as_deref().filter(|b| *b != value) { items.push(format!("was {b}")) }
+        if let Some(b) = before.as_deref().filter(|b| *b != value) { items.push(t("x.watch.was", &[("value", b)])) }
         if limits {
-            let parts: Vec<String> = [(!above.is_empty()).then(|| format!("above {above}")), (!below.is_empty()).then(|| format!("below {below}"))].into_iter().flatten().collect();
-            items.push(format!("{}: tell me", parts.join(" · ")));
+            let parts: Vec<String> = [(!above.is_empty()).then(|| t(if below.is_empty() { "x.watch.aboveTell" } else { "x.watch.above" }, &[("value", &above)])), (!below.is_empty()).then(|| t("x.watch.belowTell", &[("value", &below)]))].into_iter().flatten().collect();
+            items.push(parts.join(" · "));
         }
         cx.show("card", Widget { items: lines(items), link: Some(url.clone()), value: Some(value.clone()), ..widget(Kind::Card, &label, value.clone(), "agents", tone) });
         // with limits: only when it goes past one; without: every change
         let b = before.clone().unwrap_or_default();
         if let Some(went) = crossed(before.as_deref(), &value, &above, &below) {
-            let limit = if went == "above" { &above } else { &below };
-            cx.notify(&format!("{label} is {went} {limit}"), &format!("{b} → {value}"), Some(url.clone()));
+            let (key, limit) = if went == "above" { ("x.watch.isAbove", &above) } else { ("x.watch.isBelow", &below) };
+            cx.notify(&t(key, &[("label", &label), ("value", limit)]), &format!("{b} → {value}"), Some(url.clone()));
         } else if !limits && before.is_some() && b != value {
-            cx.notify(&format!("{label} changed"), &format!("{b} → {value}"), Some(url.clone()));
+            cx.notify(&t("x.watch.changed", &[("label", &label)]), &format!("{b} → {value}"), Some(url.clone()));
         }
         cx.set_stored("value", json!(value));
         Ok(())
@@ -100,7 +100,7 @@ mod tests {
         Watch.run(&mut c).unwrap();
         assert_eq!(shown(&c, "value").unwrap().text, "BTC 100");
         assert!(notices(&c).is_empty());
-        c.fetch = fake(vec![("https://x.io/p", 200, r#"{"price":"101"}"#)]).0;
+        c.net.fetch = fake(vec![("https://x.io/p", 200, r#"{"price":"101"}"#)]).0;
         Watch.run(&mut c).unwrap();
         assert_eq!(notices(&c), [("BTC changed".to_string(), "100 → 101".to_string())]);
         assert_eq!(shown(&c, "card").unwrap().items[0].text, "was 100");

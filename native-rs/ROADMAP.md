@@ -1,11 +1,11 @@
 # Pebble Native: the Rust rebuild
 
 Pebble rebuilt as a native Windows app in Rust, with every feature, screen, animation and behaviour of the Electron
-Pebble (0.5.3), or better. No web view, no Node, no .NET. English first; Arabic and other languages come after
+Pebble (0.5.3), or better. No web view, no Node, no .NET. English first; Arabic and other languages came after
 parity.
 
-It ships as **Pebble Native (experimental)**: a separate app that installs next to the current Pebble, released on
-GitHub as pre-releases and shown on the website as experimental until it's ready for daily use.
+It ships as **Pebble Native (beta)**, "experimental" until 0.8: a separate app that installs next to the current Pebble, released on
+GitHub as pre-releases and shown on the website as a beta until it's ready for daily use.
 
 ## Why
 
@@ -68,7 +68,7 @@ They talk through channels. The UI thread owns the app state; everything else se
 
 **The UI toolkit (`pebble-ui`).** Pebble's look is custom everywhere, so one small toolkit draws all of it:
 - **Drawing:** Direct2D. The island uses its software target: the hardware one spends about 200 ms creating a Direct3D device at start (measured in M0: 320 ms first frame against 80 ms), and the island is small.
-- **Text:** DirectWrite, with Windows' own shaping, so Arabic and right-to-left later come almost free.
+- **Text:** DirectWrite, with Windows' own shaping, so Arabic needs only mirrored layouts (`Canvas::turn`).
 - **The island window:** stays a per-pixel layered window, as in the prototype, so Windows passes clicks through its clear pixels. Direct2D draws into its bitmap.
 - **Other windows:** Settings and the welcome tour use a normal composited window.
 - **Layout:** flexbox, via the `taffy` crate.
@@ -93,7 +93,7 @@ Each milestone ends with tests passing, a live check on this PC, screenshots, an
 | **M5 Settings and Pip** | every Settings tab and its search; the welcome tour; themes and the theme editor; Pip's looks, outfits (including your own SVG), skins (embers, frost, vines) and achievements; shortcuts; Import from Pebble | **native-v0.5.0** |
 | **M6 The rest** | phone drop (QR, firewall, troubleshooting steps); the chat apps bridge (browser extension, Claude app); Fix in Word; diagnostics; Report a problem (added in Pebble after 0.5.3, see below); the updater's UI; minimal island, positions, floating style, multi-monitor; confetti, hearts, waves and every remaining effect | **native-v0.6.0** (beta) |
 | **M7 Ready** | parity audit against Pebble 0.5.3 (`PARITY.md`, every feature ticked); performance pass against the budgets; accessibility pass (Narrator, keyboard only, contrast themes); a week of daily use; fixes. Then Yousef decides: Native becomes Pebble, or stays experimental | **native-v1.0.0-rc** |
-| **Later** | Arabic and right to left (DirectWrite bidi, mirrored layouts, `ar.json`), other languages, the Microsoft Store (MSIX) and winget, code signing | — |
+| **Later** | Arabic and right to left, seven other languages (done); the Microsoft Store (MSIX) and winget, code signing | — |
 
 ## How the work is done
 

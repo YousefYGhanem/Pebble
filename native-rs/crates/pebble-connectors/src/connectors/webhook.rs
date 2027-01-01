@@ -38,7 +38,7 @@ impl Connector for Webhook {
             }
             _ => {
                 cx.remove(&id);
-                cx.notify(&title, if text.is_empty() { "Done" } else { &text }, body["link"].as_str().map(String::from));
+                cx.notify(&title, &if text.is_empty() { t("x.webhook.done", &[]) } else { text }, body["link"].as_str().map(String::from));
             }
         }
     }

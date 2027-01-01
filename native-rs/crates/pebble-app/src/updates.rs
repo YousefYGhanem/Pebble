@@ -38,6 +38,7 @@ pub fn take_installer() -> Option<PathBuf> {
 /// Settings' line: (state key for `update.*`, version, percent, error).
 pub fn view() -> (String, String, u32, String) {
     match state() {
+        Up::Off if pebble_core::store::is_store() => ("store".into(), String::new(), 0, String::new()),
         Up::Off => ("off".into(), String::new(), 0, String::new()),
         Up::Idle => ("idle".into(), String::new(), 0, String::new()),
         Up::Checking => ("checking".into(), String::new(), 0, String::new()),

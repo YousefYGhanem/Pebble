@@ -9,6 +9,7 @@ license.workspace = true
 pebble-core.workspace = true
 # QR modules for the island to draw (no dependencies of its own)
 qrcodegen = "1.8"
+serde_json.workspace = true
 windows = { workspace = true, features = [
   "Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Com",
   "Win32_Networking_NetworkListManager", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock",

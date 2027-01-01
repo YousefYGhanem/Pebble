@@ -85,12 +85,33 @@ fn key(artist: &str, title: &str) -> String {
     format!("{h:016x}")
 }
 
+const DAY: std::time::Duration = std::time::Duration::from_secs(86_400);
+const NONE_RETRY: std::time::Duration = DAY.saturating_mul(30);
+const KEEP: std::time::Duration = DAY.saturating_mul(182);
+
+/// How long ago a file was written.
+fn age(file: &Path) -> Option<std::time::Duration> { std::fs::metadata(file).ok()?.modified().ok()?.elapsed().ok() }
+
+/// Deletes cached lyrics written more than half a year before `now`.
+fn prune(dir: &Path, now: std::time::SystemTime) {
+    let Ok(list) = std::fs::read_dir(dir) else { return };
+    for f in list.flatten() {
+        let old = f.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| now.duration_since(t).ok()).is_some_and(|a| a > KEEP);
+        if old && f.path().extension().is_some_and(|e| e == "json") { let _ = std::fs::remove_file(f.path()); }
+    }
+}
+
 impl Lyrics {
     /// A lookup that asks LRCLIB over HTTPS and keeps answers in `<data dir>/lyrics`.
     pub fn new(data_dir: &Path) -> Lyrics { Lyrics::with_fetch(data_dir, Box::new(http)) }
 
     /// The same with another way to ask (tests, so no network).
-    pub fn with_fetch(data_dir: &Path, fetch: Fetch) -> Lyrics { Lyrics { dir: data_dir.join("lyrics"), fetch } }
+    /// Songs not looked up for half a year are deleted on the way (they come back when played).
+    pub fn with_fetch(data_dir: &Path, fetch: Fetch) -> Lyrics {
+        let dir = data_dir.join("lyrics");
+        prune(&dir, std::time::SystemTime::now());
+        Lyrics { dir, fetch }
+    }
 
     /// The song's timed lyrics: Ok(None) when there are none (or it is not a song); Err when LRCLIB could not be
     /// reached (nothing cached, ask again next time). Cached on disk, also "none".
@@ -104,7 +125,11 @@ impl Lyrics {
         }
         if title.is_empty() || artist.is_empty() { return Ok(None) }
         let file = self.dir.join(format!("{}.json", key(&artist, &title)));
-        if let Some(v) = crate::read_json(&file) { return Ok(serde_json::from_value(v["lines"].clone()).ok()) }
+        if let Some(v) = crate::read_json(&file) {
+            let lines: Option<Vec<Line>> = serde_json::from_value(v["lines"].clone()).ok();
+            // "none" is asked again after a month: lyrics get added to LRCLIB later
+            if lines.is_some() || age(&file).is_some_and(|a| a < NONE_RETRY) { return Ok(lines) }
+        }
         let lines = self.lookup(&title, &artist, &song.album, song.duration_ms)?;
         // a cache that cannot be written only means asking again
         let _ = std::fs::create_dir_all(&self.dir).and_then(|()| crate::write_json(&file, &serde_json::json!({ "artist": artist, "title": title, "lines": lines })));
@@ -178,6 +203,14 @@ mod tests {
         let n = log.lock().unwrap().len();
         assert_eq!(c.get(&video).unwrap(), None);
         assert_eq!(log.lock().unwrap().len(), n);
+        // "none" a month later is asked again; half a year later it is pruned
+        let file = d.path().join("lyrics").join(format!("{}.json", key("Other Band", "Hit")));
+        let month_ago = std::time::SystemTime::now() - DAY.saturating_mul(40);
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(month_ago).unwrap();
+        assert_eq!(c.get(&video).unwrap(), None);
+        assert!(log.lock().unwrap().len() > n);
+        prune(&d.path().join("lyrics"), std::time::SystemTime::now() + DAY.saturating_mul(400));
+        assert!(!file.exists());
         // not a song
         assert_eq!(c.get(&Song::default()).unwrap(), None);
     }

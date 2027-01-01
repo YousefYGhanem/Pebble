@@ -2,6 +2,7 @@
 // the front, the screen dims and a circle breathes (4 s in, 4 s out) with Pip in the middle, blinking. After one
 // breath: Go back (that window is minimised) or Open {site} anyway (left alone for the snooze minutes). Esc goes back.
 use crate::{APP, App};
+use pebble_core::t as say;
 use pebble_core::theme::Theme;
 use pebble_island::pip::{self, Mood, PipLook};
 use pebble_core::theme::Color;
@@ -24,6 +25,8 @@ pub enum Choice { Back, Anyway }
 pub struct Calm {
     win: Layered,
     site: String,
+    /// how Pip is drawn (`pip.style`)
+    pearl: bool,
     /// the window that was in front: minimised on Go back
     target: HWND,
     t0: Instant,
@@ -46,7 +49,7 @@ pub fn register() {
 }
 
 impl Calm {
-    pub fn open(gfx: &Gfx, site: String, target: HWND, theme: Theme, reduced: bool) -> Result<Calm> {
+    pub fn open(gfx: &Gfx, site: String, target: HWND, theme: Theme, reduced: bool, pearl: bool) -> Result<Calm> {
         let (pos, w, h, scale) = unsafe {
             let mon = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
             let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -56,8 +59,8 @@ impl Calm {
             let r = mi.rcMonitor;
             (POINT { x: r.left, y: r.top }, (r.right - r.left) as u32, (r.bottom - r.top) as u32, dx as f32 / 96.0)
         };
-        let win = Layered::new(gfx, CLASS, w!("Pebble Native: a breath first"), pos, w, h)?;
-        let mut c = Calm { win, site, target, t0: Instant::now(), scale, theme, reduced, mouse: (-1.0, -1.0), buttons: [(0.0, 0.0, 0.0, 0.0); 2] };
+        let win = Layered::new(gfx, CLASS, windows::core::PCWSTR(windows::core::HSTRING::from(say("nat.guardWindow", &[("app", "Pebble Native")])).as_ptr()), pos, w, h)?;
+        let mut c = Calm { win, site, target, t0: Instant::now(), scale, theme, reduced, pearl, mouse: (-1.0, -1.0), buttons: [(0.0, 0.0, 0.0, 0.0); 2] };
         c.frame(gfx);
         unsafe {
             let _ = SetForegroundWindow(c.win.hwnd); // for Esc
@@ -75,8 +78,8 @@ impl Calm {
         let tok = &self.theme.tokens;
         let (accent, body, visor, text) = (tok.color(&tok.accent), tok.color(&tok.pip_body), tok.color(&tok.pip_visor), tok.color(&tok.text));
         let font = |px: f32| Font::new("Segoe UI Variable Text", px);
-        let hint = if ready { format!("You opened {}. Still want to?", self.site) } else if t % BREATH < 4.0 { "Breathe in…".into() } else { "and out…".into() };
-        let anyway = format!("Open {} anyway", self.site);
+        let hint = if ready { say("guard.still", &[("site", &self.site)]) } else { say(if t % BREATH < 4.0 { "guard.in" } else { "guard.out" }, &[]) };
+        let anyway = say("guard.anyway", &[("site", &self.site)]);
         let mouse = self.mouse;
         let mut buttons = self.buttons;
         let r = self.win.surface.draw(gfx, self.scale, |c| -> Result<()> {
@@ -91,13 +94,14 @@ impl Calm {
             }
             let s = t % 3.4;
             let open = if s < 0.14 { (1.0 - 2.0 * (s / 0.14)).abs() } else { 1.0 };
-            pip::draw(c, &PipLook { x: cx, y: cy + 4.0, size: 40.0, mood: Mood::Idle, color: text, body, visor, open, wink: false, look_x: 0.0, look_y: 0.0, t, squash: 0.0, outfit: None, custom: None })?;
-            let title = c.gfx.text("A breath first.", &font(26.0).semibold(), w)?;
+            pip::draw(c, &PipLook { x: cx, y: cy + 4.0, size: 40.0, mood: Mood::Idle, color: text, body, visor, open, wink: false, look_x: 0.0, look_y: 0.0, t, squash: 0.0, outfit: None, custom: None,
+                pearl: self.pearl.then(|| pebble_island::pearl::Pearl::of(pebble_island::pearl::resting_glow(accent), true, false)) })?;
+            let title = c.gfx.text(&say("guard.title", &[]), &font(26.0).semibold(), w)?;
             c.text(&title, cx - title.width / 2.0, cy + 132.0, text.alpha(fade));
             let ht = c.gfx.text(&hint, &font(16.0), w)?;
             c.text(&ht, cx - ht.width / 2.0, cy + 176.0, Color::rgb(166, 166, 180).alpha(fade));
             if ready {
-                let (bt, at) = (c.gfx.text("Go back", &font(16.0).semibold(), 400.0)?, c.gfx.text(&anyway, &font(16.0), 600.0)?);
+                let (bt, at) = (c.gfx.text(&say("guard.back", &[]), &font(16.0).semibold(), 400.0)?, c.gfx.text(&anyway, &font(16.0), 600.0)?);
                 let (bw, aw, bh) = (bt.width + 44.0, at.width + 44.0, 42.0);
                 let bx = cx - (bw + 12.0 + aw) / 2.0;
                 let by = cy + 214.0;
@@ -144,7 +148,7 @@ impl App {
         let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
         let Some(site) = self.today_guard().decide(&g, &process, &title, true, pebble_core::time::now_ms()) else { return };
         let reduced = self.island.reduced();
-        match Calm::open(&self.gfx, site, fg, self.store.theme.clone(), reduced) {
+        match Calm::open(&self.gfx, site, fg, self.store.theme.clone(), reduced, self.store.settings.pip.style == "pearl") {
             Ok(c) => self.calm = Some(c),
             Err(e) => { pebble_core::warn!("guard", "no calm screen: {e}"); self.today_guard().go_back(); }
         }

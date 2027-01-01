@@ -56,9 +56,11 @@ impl RectSpring {
 
     /// speed > 1 is faster (Settings → animation speed).
     pub fn step(&mut self, dt: f32, speed: f32) {
-        let growing = self.h.target > self.h.value || self.w.target > self.w.value;
+        // decided by the whole move, not where it is now: once past the target it would flip mid-move.
+        // 0.75 gives a visible hint of overshoot (about 2-3%) when opening; shrinking settles without one.
+        let growing = self.h.target > self.from.h || self.w.target > self.from.w;
         let response = if growing { 0.42 } else { 0.34 } / speed;
-        let damping = if growing { 0.86 } else { 1.0 };
+        let damping = if growing { 0.75 } else { 1.0 };
         self.w.step(dt, response, damping);
         self.h.step(dt, response, damping);
         self.r.step(dt, response, 1.0);

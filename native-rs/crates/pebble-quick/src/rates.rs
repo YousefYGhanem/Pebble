@@ -19,7 +19,7 @@ pub fn fetch_rates() -> Result<HashMap<String, f64>, String> {
         .timeout_global(Some(Duration::from_secs(10)))
         .tls_config(TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build())
         .build().into();
-    let body = agent.get("https://api.frankfurter.app/latest").call().map_err(|e| e.to_string())?.body_mut().read_to_string().map_err(|e| e.to_string())?;
+    let body = agent.get("https://api.frankfurter.dev/v1/latest").call().map_err(|e| e.to_string())?.body_mut().read_to_string().map_err(|e| e.to_string())?;
     parse_rates(&body).ok_or_else(|| "no rates in the answer".into())
 }
 

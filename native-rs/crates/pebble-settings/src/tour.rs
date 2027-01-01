@@ -24,7 +24,8 @@ fn pip_at(ui: &mut Ui, v: &View, x: f32, y: f32, size: f32, mood: Mood, outfit: 
     let (body, visor) = pip::colors(&p.look, &p.body, &p.visor, &v.theme.tokens);
     let blink = if (t % 3.6) < 0.14 { (1.0 - 2.0 * ((t % 3.6) / 0.14)).abs() } else { 1.0 };
     let bob = if still { 0.0 } else { (t * 2.0).sin() * 2.0 };
-    pip::draw(ui.c, &PipLook { x, y: y + bob, size, mood, color: pip::resting_eyes(ui.pal.text, visor), body, visor, open: if still { 1.0 } else { blink }, t, outfit, ..Default::default() })
+    let pearl = crate::tabs::pearl_of(ui, p, mood == Mood::Happy);
+    pip::draw(ui.c, &PipLook { pearl, x, y: y + bob, size, mood, color: pip::resting_eyes(ui.pal.text, visor), body, visor, open: if still { 1.0 } else { blink }, t, outfit, ..Default::default() })
 }
 
 /// One step of the tour in a window w × h (secs: since it opened, for Pip and the demo).
@@ -59,7 +60,7 @@ pub fn welcome(ui: &mut Ui, v: &View, step: usize, tried: &[String], secs: f32, 
             let tx = ui.layout(&t("welcome.language"), &ui.pal.font(1.0), w)?;
             ui.c.text(&tx, cx - tx.width / 2.0, ui.y, ui.pal.text);
             ui.y += tx.height + 8.0;
-            ui.select(Frame { x: cx - 120.0, y: ui.y, w: 240.0, h: 32.0 }, "language", &t("welcome.language"), "English", vec![("English".into(), true, set("general.language", json!("en")))])?;
+            ui.select(Frame { x: cx - 120.0, y: ui.y, w: 240.0, h: 32.0 }, "language", &t("welcome.language"), pebble_core::i18n::languages().find(|l| l.0 == s.general.language).map_or("English", |l| l.1), crate::tabs::languages(v))?;
         }
         1 => {
             head(ui, &t("welcome.agents"))?;
@@ -87,7 +88,11 @@ pub fn welcome(ui: &mut Ui, v: &View, step: usize, tried: &[String], secs: f32, 
         }
         DEMO => {
             head(ui, &t("welcome.how"))?;
-            demo(ui, v, Frame { x: cx - 180.0, y: ui.y, w: 360.0, h: 150.0 }, if paused { 2.0 } else { secs % LOOP }, still || paused)?;
+            let screen = Frame { x: cx - 180.0, y: ui.y, w: 360.0, h: 150.0 };
+            let turned = ui.c.turned(); // a small screen looks the same in every language
+            if turned { ui.c.turn(screen.x, screen.w); }
+            demo(ui, v, screen, if paused { 2.0 } else { secs % LOOP }, still || paused)?;
+            if turned { ui.c.turn(screen.x, screen.w); }
             ui.y += 160.0;
             let f = ui.pal.font(0.86);
             let tx = ui.layout(&t("demo.try"), &f, w - 80.0)?;
@@ -222,14 +227,14 @@ fn demo(ui: &mut Ui, v: &View, f: Frame, t: f32, still: bool) -> Result<()> {
 }
 
 /// The gallery: every mood, then every outfit, large.
-pub fn gallery(ui: &mut Ui, v: &View, t: f32, still: bool, w: f32) -> Result<()> {
+pub fn gallery(ui: &mut Ui, v: &View, secs: f32, still: bool, w: f32) -> Result<()> {
     const MOODS: [(Mood, &str); 11] = [(Mood::Idle, "idle"), (Mood::Curious, "curious"), (Mood::Focused, "focused"), (Mood::Alert, "alert"), (Mood::Happy, "happy"),
         (Mood::Love, "love"), (Mood::Sleepy, "sleepy"), (Mood::Dizzy, "dizzy"), (Mood::Grumpy, "grumpy"), (Mood::Dancing, "dancing"), (Mood::Sad, "sad")];
     let name = v.settings.pip.name.as_str();
-    ui.h1(name, Some("every mood and outfit"))?;
-    grid(ui, v, "Moods", MOODS.iter().map(|(m, k)| (k[..1].to_uppercase() + &k[1..], *m, None)).collect(), t, still, w)?;
+    ui.h1(name, Some(&t("nat.galleryHint")))?;
+    grid(ui, v, &t("nat.moods"), MOODS.iter().map(|(m, k)| (t(&format!("nat.mood.{k}")), *m, None)).collect(), secs, still, w)?;
     let outfits = pip::OUTFITS.iter().map(|(id, _)| (crate::t_or(&format!("o.{id}"), id), Mood::Happy, Some(*id))).collect();
-    grid(ui, v, "Outfits", outfits, t, still, w)
+    grid(ui, v, &t("nat.outfits"), outfits, secs, still, w)
 }
 
 fn grid(ui: &mut Ui, v: &View, title: &str, items: Vec<(String, Mood, Option<&str>)>, t: f32, still: bool, w: f32) -> Result<()> {
@@ -239,7 +244,7 @@ fn grid(ui: &mut Ui, v: &View, title: &str, items: Vec<(String, Mood, Option<&st
     let top = ui.y;
     for (i, (label, mood, outfit)) in items.iter().enumerate() {
         let (x, y) = (ui.x + (i % per) as f32 * cell, top + (i / per) as f32 * (cell + 10.0));
-        ui.rect(x, y, cell - 12.0, cell, 14.0, ui.pal.s1)?;
+        ui.pal.card(ui.c, Frame { x, y, w: cell - 12.0, h: cell }, 18.0, None)?;
         pip_at(ui, v, x + (cell - 12.0) / 2.0, y + 78.0, 64.0, *mood, *outfit, t, still)?;
         let tx = ui.layout(label, &ui.pal.font(0.9), cell - 20.0)?;
         ui.c.text(&tx, x + (cell - 12.0 - tx.width) / 2.0, y + cell - tx.height - 10.0, ui.pal.muted);

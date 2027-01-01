@@ -7,7 +7,7 @@ use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationValuePattern, TreeScope_Descendants, UIA_ButtonControlTypeId,
     UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_TextControlTypeId, UIA_ValuePatternId,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindow};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindow};
 
 const MAX_ELEMENTS: i32 = 4000;
 
@@ -40,6 +40,12 @@ fn kind(el: &IUIAutomationElement) -> Option<Kind> {
     else if t == UIA_ButtonControlTypeId { Some(Kind::Button) }
     else if t == UIA_EditControlTypeId || (t == UIA_DocumentControlTypeId && focusable(el)) { Some(Kind::Input) }
     else { None }
+}
+
+/// Whether a window is in front, and whether it is minimised.
+pub fn shown(h: isize) -> (bool, bool) {
+    let hwnd = HWND(h as *mut _);
+    unsafe { (GetForegroundWindow() == hwnd, IsIconic(hwnd).as_bool()) }
 }
 
 /// The texts, buttons and input boxes a window shows.

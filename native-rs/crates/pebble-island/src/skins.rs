@@ -1,7 +1,7 @@
 // Living skins (app/renderer/island/skins.ts): the resting island's surface follows your day. A warm glow with embers
 // while the processor works hard, frost when the PC idles, a spider web in a corner at night, vines along the bottom
 // after a long day. Drawn inside the island's outline, after its fill; at rest no frames are drawn, so a skin holds still.
-use crate::shape::Box;
+use crate::shape::{BUMP_ROOM, Box};
 use pebble_ui::Color;
 use pebble_ui::gfx::Canvas;
 use std::f32::consts::PI;
@@ -28,9 +28,9 @@ fn rgba(r: u8, g: u8, b: u8, a: f32) -> Color { Color::rgb(r, g, b).alpha(a.clam
 /// Draws the skin; call inside a layer clipped to the island's outline. s: seconds (0 with reduced motion).
 pub fn draw(c: &mut Canvas, b: Box, notch: bool, k: Skin, s: f32) -> Result<()> {
     if b.w < 20.0 || b.h < 10.0 || (k.fire == 0.0 && k.frost == 0.0 && !k.web && k.vines == 0.0) { return Ok(()) }
-    let rect = c.gfx.rrect(b.x, b.y, b.w, b.h, 0.0, 0.0)?;
     if k.fire > 0.0 {
         let flicker = 0.85 + 0.15 * (s * 9.0).sin() * (s * 5.3).sin();
+        let rect = c.gfx.rrect(b.x, b.y, b.w, b.h + BUMP_ROOM, 0.0, 0.0)?;
         c.fill_vertical(&rect, b.y + b.h * 0.2, rgba(255, 200, 80, 0.0), b.y + b.h, rgba(255, 90, 30, 0.55 * k.fire * flicker))?;
         for i in 0..(10.0 * k.fire).round() as i32 {
             let i = i as f32;

@@ -1,6 +1,7 @@
 //! Clipboard tools (json, base64…), hashes, uuid, timers and "ask Pip": a tool's name works on what you copied.
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+use pebble_core::i18n::t_in;
 use sha2::Digest;
 
 use crate::{Algo, Answer, Ctx, How, Kind, hms, parts, re};
@@ -82,12 +83,12 @@ fn unurl(t: &str) -> Result<String, ()> {
     String::from_utf8(out).map_err(|_| ())
 }
 
-fn count(t: &str) -> String {
-    let plural = |n: usize, w: &str| format!("{n} {w}{}", if n == 1 { "" } else { "s" });
-    [plural(words(t).len(), "word"), plural(t.chars().count(), "character"), plural(t.split('\n').count(), "line")].join(" · ")
+fn count(t: &str, l: &str) -> String {
+    [(words(t).len(), "word"), (t.chars().count(), "char"), (t.split('\n').count(), "line")]
+        .map(|(n, w)| t_in(l, &format!("x.quick.{w}{}", if n == 1 { "1" } else { "s" }), &[("n", &n.to_string())])).join(" · ")
 }
 
-fn run(name: &str, t: &str) -> Option<Result<String, ()>> {
+fn run(name: &str, t: &str, l: &str) -> Option<Result<String, ()>> {
     Some(match name {
         "json" => json(t, true),
         "minify" => json(t, false),
@@ -102,7 +103,7 @@ fn run(name: &str, t: &str) -> Option<Result<String, ()>> {
         "url" => Ok(url(t)),
         "unurl" => unurl(t),
         "trim" => Ok(t.split('\n').map(str::trim).collect::<Vec<_>>().join("\n").trim().into()),
-        "count" => Ok(count(t)),
+        "count" => Ok(count(t, l)),
         _ => return None,
     })
 }
@@ -128,6 +129,7 @@ pub(crate) fn tool(s: &str, c: &Ctx) -> Option<Answer> {
     let name = s.to_lowercase();
     if name == "uuid" { return tool_text(uuid::Uuid::new_v4().to_string(), "uuid".into()) }
     if name == "now" || name == "timestamp" {
+        if !c.locale.starts_with("en") { return tool_text((c.now / 1000).to_string(), crate::stamp_text(c.now, c)) }
         let (y, mo, d, h, mi, sec) = parts(c.now, (c.zone_offset)("", c.now).unwrap_or(0));
         return tool_text((c.now / 1000).to_string(), format!("{mo}/{d}/{y}, {}", hms(h, mi, sec, &c.locale)));
     }
@@ -148,11 +150,11 @@ pub(crate) fn tool(s: &str, c: &Ctx) -> Option<Answer> {
         if (1.0..=7.0 * 86400.0).contains(&seconds) { return Some(Answer::Timer { seconds: seconds as u64, name: m[3].trim().chars().take(60).collect() }) }
     }
     let hash = match name.as_str() { "sha1" => Some(Algo::Sha1), "sha256" => Some(Algo::Sha256), "sha512" => Some(Algo::Sha512), _ => None };
-    if (hash.is_none() && run(&name, "").is_none()) || !c.tools { return None }
+    if (hash.is_none() && run(&name, "", "en").is_none()) || !c.tools { return None }
     let Some(clip) = c.clip.as_deref().filter(|t| !t.is_empty()) else { return Some(Answer::Clip) };
     if let Some(algo) = hash { return Some(Answer::Hash { algo, text: clip.into() }) }
-    match run(&name, clip)? {
+    match run(&name, clip, &c.locale)? {
         Ok(text) => tool_text(text, format!("{name} · {}", preview(clip))),
-        Err(()) => tool_text(String::new(), format!("{name}: the copied text is not {}", if name == "json" || name == "minify" { "JSON" } else { "in that form" })),
+        Err(()) => tool_text(String::new(), format!("{name}: {}", t_in(&c.locale, if name == "json" || name == "minify" { "x.quick.notJson" } else { "x.quick.notForm" }, &[]))),
     }
 }

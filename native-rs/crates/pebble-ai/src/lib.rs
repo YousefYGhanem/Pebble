@@ -4,16 +4,23 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+pub mod actions;
 pub mod chat;
 pub mod keys;
 pub mod models;
 pub mod providers;
+mod tool_server;
 pub mod voices;
 pub mod word;
 
 /// An AI Pip can ask: `key` when it needs your API key, `model` the one used when Settings leaves it empty.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Provider { pub id: &'static str, pub name: &'static str, pub key: bool, pub model: &'static str }
+
+impl Provider {
+    /// Its name in the app's language (the brands have one name everywhere).
+    pub fn label(&self) -> &'static str { pebble_core::t_or(&format!("p.{}", self.id)).unwrap_or(self.name) }
+}
 
 /// The same list and order as app/shared/chat.ts (and `pebble_core::settings::PROVIDER_IDS`).
 pub const PROVIDERS: &[Provider] = &[
@@ -45,10 +52,13 @@ pub struct Message {
     pub at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub look: Option<Look>,
+    /// what Pip did, or asks to do, under this answer
+    #[serde(skip)]
+    pub actions: Vec<actions::Did>,
 }
 
 impl Message {
-    pub fn user(text: &str) -> Message { Message { role: Role::User, text: text.into(), at: pebble_core::time::now_ms(), look: None } }
+    pub fn user(text: &str) -> Message { Message { role: Role::User, text: text.into(), at: pebble_core::time::now_ms(), look: None, actions: vec![] } }
 }
 
 /// What went wrong, as the island shows it. `SignIn`: the claude or codex command is not signed in (the island offers
@@ -73,18 +83,19 @@ impl AiError {
 impl fmt::Display for AiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            AiError::NeedsKey(name) => write!(f, "{name} needs a key (Settings)"),
-            AiError::Network(m) => write!(f, "No connection: {m}"),
+            AiError::NeedsKey(name) => f.write_str(&pebble_core::t("x.chat.needsKey", &[("provider", name)])),
+            AiError::Network(m) => f.write_str(&pebble_core::t("x.chat.offline", &[("why", m)])),
             AiError::SignIn(m) | AiError::Provider(m) => f.write_str(m),
         }
     }
 }
 impl std::error::Error for AiError {}
 
-/// Pip's instructions.
-pub fn system(name: &str) -> String {
+/// Pip's instructions, with the time it is.
+pub fn system(name: &str, now: i64) -> String {
+    let day = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][pebble_core::time::local(now).2 as usize % 7];
     format!("You are {name}, a small friendly helper who lives in Pebble, an island at the top of the user's Windows screen. \
-             Answer briefly and plainly. Use Markdown only when it helps (lists, code).")
+             Answer briefly and plainly. Use Markdown only when it helps (lists, code). It is {day} {}, the user's local time.", actions::local_time(now))
 }
 
 /// A message as text: a window you showed comes first, with what OCR read on it (models that cannot see images get only this).
@@ -117,7 +128,7 @@ fn js_slice(s: &str, n: usize) -> &str {
 mod tests {
     use super::*;
 
-    fn msg(role: Role, text: &str) -> Message { Message { role, text: text.into(), at: 0, look: None } }
+    fn msg(role: Role, text: &str) -> Message { Message { role, text: text.into(), at: 0, look: None, actions: vec![] } }
 
     #[test]
     fn the_clis_get_the_conversation_written_out() {

@@ -13,15 +13,17 @@ pub enum Mode { Tucked, Resting, Medium, Ask, Open }
 
 fn rank_of(s: Status) -> u8 { match s { Status::Question => 4, Status::Error => 3, Status::Running => 2, Status::Done => 1, Status::Ready => 0 } }
 
-/// A stop (an error, a usage limit) shows this long by itself, seen or not: then the island goes quiet again.
+/// A stop (an error, a usage limit) shows this long by itself, seen or not: then the small island goes quiet again.
 pub const STOPPED_SHOWS_MS: i64 = 15_000;
 
-/// Busiest first. "done" stays until you have seen it, then counts as ready after done_seconds; "stopped" the same,
-/// or after STOPPED_SHOWS_MS anyway (the Agents page and History still have it).
-pub fn rank(sessions: &[Session], done_seconds: f64, now: i64) -> Vec<Session> {
+/// Busiest first. The small island shows "done" for done_seconds and "stopped" for STOPPED_SHOWS_MS, looked at or not,
+/// then they count as ready. Open, they stay until you have seen them (and done_seconds more).
+pub fn rank(sessions: &[Session], done_seconds: f64, now: i64, open: bool) -> Vec<Session> {
+    let done_ms = (done_seconds * 1000.0) as i64;
     let quiet = |s: &Session| {
-        ((s.status == Status::Done || s.status == Status::Error) && s.seen_at.is_some_and(|t| (now - t) as f64 > done_seconds * 1000.0))
-            || (s.status == Status::Error && now - s.stopped_at.unwrap_or(s.at) > STOPPED_SHOWS_MS)
+        matches!(s.status, Status::Done | Status::Error)
+            && (s.seen_at.is_some_and(|t| now - t > done_ms)
+                || !open && now - s.stopped_at.unwrap_or(s.at) > if s.status == Status::Error { STOPPED_SHOWS_MS } else { done_ms })
     };
     let mut out: Vec<Session> = sessions.iter().map(|s| if quiet(s) { Session { status: Status::Ready, ..s.clone() } } else { s.clone() }).collect();
     out.sort_by(|a, b| rank_of(b.status).cmp(&rank_of(a.status)).then(b.at.cmp(&a.at)));
@@ -47,7 +49,7 @@ pub fn size_for(mode: Mode, s: &IslandSettings, content_h: f32) -> Rect {
         Mode::Tucked => Rect { w: 120.0, h: 4.0, r: 2.0 },
         Mode::Resting => Rect { w: s.resting_width as f32, h: s.resting_height as f32, r: s.resting_height as f32 / 2.0 },
         Mode::Medium => Rect { w: s.width as f32, h: s.height as f32, r: s.height as f32 / 2.0 },
-        Mode::Ask => Rect { w: s.ask_width as f32, h: (s.height as f32).max(content_h), r: 22.0 },
+        Mode::Ask => Rect { w: s.ask_width as f32, h: (s.height as f32).max(content_h), r: 28.0 },
         Mode::Open => Rect { w: s.open_width as f32, h: MAX_OPEN_HEIGHT.min(content_h.max(120.0)), r: 30.0 },
     }
 }
@@ -61,14 +63,19 @@ mod tests {
 
     #[test]
     fn busiest_first_and_seen_stops_go_quiet() {
-        let list = [s("a", Status::Running, 1), s("b", Status::Question, 0), s("c", Status::Done, 5)];
-        let r = rank(&list, 4.0, 10_000);
+        let list = [s("a", Status::Running, 1), s("b", Status::Question, 0), s("c", Status::Done, 9_000)];
+        let r = rank(&list, 4.0, 10_000, false);
         assert_eq!(r.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["b", "a", "c"]);
         let seen = Session { seen_at: Some(1_000), ..s("c", Status::Done, 5) };
-        assert_eq!(rank(&[seen], 4.0, 10_000)[0].status, Status::Ready);
+        assert_eq!(rank(&[seen], 4.0, 10_000, true)[0].status, Status::Ready);
+        // nobody looked: the small island lets go of it, the open one still has it; later events (at) don't hold it
+        let done = Session { stopped_at: Some(0), ..s("d", Status::Done, 9_000) };
+        assert_eq!(rank(std::slice::from_ref(&done), 4.0, 3_000, false)[0].status, Status::Done);
+        assert_eq!(rank(std::slice::from_ref(&done), 4.0, 10_000, false)[0].status, Status::Ready);
+        assert_eq!(rank(&[done], 4.0, 10_000, true)[0].status, Status::Done);
         let stopped = Session { stopped_at: Some(0), ..s("e", Status::Error, 0) };
-        assert_eq!(rank(std::slice::from_ref(&stopped), 4.0, 14_000)[0].status, Status::Error);
-        assert_eq!(rank(&[stopped], 4.0, 16_000)[0].status, Status::Ready);
+        assert_eq!(rank(std::slice::from_ref(&stopped), 4.0, 14_000, false)[0].status, Status::Error);
+        assert_eq!(rank(&[stopped], 4.0, 16_000, false)[0].status, Status::Ready);
     }
 
     #[test]

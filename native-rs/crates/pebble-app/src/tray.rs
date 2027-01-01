@@ -37,7 +37,15 @@ pub fn add(hwnd: HWND, icon: &str, tip: &str) {
         let _ = Shell_NotifyIconW(NIM_ADD, &d);
         d.Anonymous.uVersion = NOTIFYICON_VERSION_4;
         let _ = Shell_NotifyIconW(NIM_SETVERSION, &d);
+        let _ = DestroyIcon(hicon); // the shell keeps its own copy (adding again after Explorer restarts must not leak)
     }
+}
+
+/// The message Explorer sends every window when the taskbar comes back (explorer.exe restarted): the icon is gone
+/// then and is added again.
+pub fn taskbar_created() -> u32 {
+    static ID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *ID.get_or_init(|| unsafe { RegisterWindowMessageW(windows::core::w!("TaskbarCreated")) })
 }
 
 /// The tray icon follows Settings → General → App icon.

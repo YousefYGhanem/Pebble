@@ -1,4 +1,4 @@
-; Pebble Native (experimental): per-user installer, no admin.
+; Pebble Native (beta): per-user installer, no admin.
 ;   makensis /DVERSION=0.1.0 native-rs\installer\PebbleNative.nsi      (run from the repo root, after cargo build --release)
 ; Silent install: PebbleNative-Setup-0.1.0.exe /S
 ;
@@ -24,8 +24,8 @@ SetCompressor /SOLID lzma
 !define APP_EXE "PebbleNative.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PebbleNative"
 
-!define MUI_ICON "..\..\build\icons\lavender.ico"
-!define MUI_UNICON "..\..\build\icons\lavender.ico"
+!define MUI_ICON "..\crates\pebble-app\res\copper.ico"
+!define MUI_UNICON "..\crates\pebble-app\res\copper.ico"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -33,7 +33,7 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "English"
 
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "Pebble Native (experimental)"
+VIAddVersionKey "ProductName" "Pebble Native (beta)"
 VIAddVersionKey "CompanyName" "Yousef Ghanem"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "Pebble Native installer"
@@ -49,7 +49,7 @@ Section "Pebble Native"
   !insertmacro QuitRunning
   SetOutPath "$INSTDIR"
   File "..\target\release\${APP_EXE}"
-  File "/oname=icon.ico" "..\..\build\icons\lavender.ico"
+  File "/oname=icon.ico" "..\crates\pebble-app\res\copper.ico"
   ; the chat apps' browser extension, loaded unpacked from here (Settings -> Pip's chat -> Open folder)
   SetOutPath "$INSTDIR\extension"
   File "..\..\extensions\chat\*.*"
@@ -66,7 +66,7 @@ Section "Pebble Native"
   CreateShortcut "$SMPROGRAMS\Pebble Native.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\icon.ico"
 
   WriteRegStr HKCU "Software\Pebble Native" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "Pebble Native (experimental)"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "Pebble Native (beta)"
   WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "Yousef Ghanem"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\icon.ico"

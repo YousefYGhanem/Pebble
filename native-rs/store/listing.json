@@ -1,0 +1,73 @@
+{
+  "screenshots": ["1-agents.png", "2-answer.png", "3-home.png", "4-music.png", "5-pip.png", "6-files.png", "7-usage.png", "8-focus.png", "9-strip.png"],
+  "en": {
+    "shortDescription": "The light, native Pebble: a small island at the top of your screen for your AI coding agents, music, files, notes and focus. Beta.",
+    "description": "Pebble Native is the light version of Pebble, rebuilt from scratch as a native Windows app: about 5 MB to download, with no browser inside. It is in beta. New to Pebble? Pebble Pet, also in the Store, is the finished one.\n\nIt puts a small island at the top of your screen. The island follows your AI coding agents (Claude Code, Codex, Gemini CLI, Cursor, OpenCode, Aider and DeepSeek Harness) and shows what they are doing. When one needs you, the island grows into a card: allow or deny a command, answer its question, or review its plan, without switching windows. When it is done, you know.\n\nPip, a little glass pearl set in copper, sits in the island. He glows in the colour of what your agents do, dances to your music and falls asleep when you are away.\n\nOpen the island for more:\n- Home: your day on one line, with weather, music, your agents and focus as picture tiles\n- Music: what plays in any app, with timed lyrics and each app's own volume\n- Files: a shelf for files, snips of your screen, and files sent from your phone over your own network\n- Pip's page (Ctrl+Alt+K): sums, units, currencies, the time anywhere, timers and translations answer as you type. Anything else goes to an AI: a free one that needs no account, or your own Claude Code, Codex or API key\n- Agents: your plan limits and where they are heading, and your last seven days\n- Clipboard, notes, to-dos with reminders, and a focus timer with calm sounds\n- Widgets: GitHub, weather, calendar, live scores, news, countdowns and your local dev servers\n- Game strip: CPU and GPU readings over full-screen games (Ctrl+Alt+G)\n- Batteries of your wireless mouse, keyboard, headphones and controllers, where they report it\n\nYou don't need an AI agent to use it: everything else works without one.\n\nPrivate by design: no account, no analytics, no ads. It goes online only for the features you use.\n\nGood to know:\n- Run one Pebble at a time: Pebble Native and Pebble Pet both sit at the top of the screen.\n- AI answers can be wrong. Check anything important.\n- To take Pebble out of your agents, use Settings > Advanced before you uninstall. If you forget, it usually cleans up after itself the next times your agents run.\n\nPebble Native is an independent app, not affiliated with Anthropic, OpenAI, Google, Cursor or the other products it works with.",
+    "features": [
+      "A native Windows app: about 5 MB, no browser inside",
+      "Follows Claude Code, Codex, Gemini CLI, Cursor, OpenCode, Aider and DeepSeek Harness",
+      "Answer permissions, questions and plans from the island",
+      "Claude and Codex plan limits, with a forecast",
+      "Your last seven days with your agents: tasks, time and cost",
+      "Pip, a glass pearl who reacts to your work and your music",
+      "Pip's page: instant answers, timers, translations and a free AI chat",
+      "Music with timed lyrics and per-app volume",
+      "File shelf, screen snips and files from your phone",
+      "Clipboard history, notes and to-dos with reminders",
+      "Focus timer with calm sounds",
+      "Game strip: CPU and GPU readings over full-screen games",
+      "Battery levels of your wireless accessories",
+      "Water and stand-up reminders, prayer times and screen time",
+      "Widgets: GitHub, weather, calendar, live scores, news and countdowns",
+      "Nine languages: English, Arabic, Spanish, French, German, Portuguese (Brazil), Turkish, Russian, Chinese (Simplified)"
+    ],
+    "keywords": ["notch", "dynamic island", "AI agents", "Claude Code", "AI assistant", "game overlay", "desktop pet"],
+    "releaseNotes": "The first Pebble Native in the Microsoft Store (beta). Used the version from GitHub, or Pebble Pet? It offers to bring your settings over.",
+    "screenshots": [
+      { "title": "Your AI agents, at the top of your screen", "line": "Claude Code, Codex, Gemini, Cursor and more: what they do, live" },
+      { "title": "Answer them without switching windows", "line": "Permissions, questions and plans, right on the island" },
+      { "title": "Your day at a glance", "line": "Weather, music, agents, focus and your whole day on one line" },
+      { "title": "Music and lyrics from any player", "line": "Plus every app's own volume" },
+      { "title": "Type it, and it's answered", "line": "Sums, units, currencies and timers as you type; anything else goes to a free AI" },
+      { "title": "A shelf for your files", "line": "Drop them on the island, drag them anywhere, send them from your phone" },
+      { "title": "See the limit coming", "line": "Where each plan limit is heading at your pace, and when it resets" },
+      { "title": "Settle in and focus", "line": "Rounds, breaks and calm sounds" },
+      { "title": "Your PC's readings, over the game", "line": "CPU, GPU and memory over full-screen games (Ctrl+Alt+G)" }
+    ]
+  },
+  "ar": {
+    "shortDescription": "نسخة Pebble الخفيفة والأصيلة: جزيرة صغيرة أعلى شاشتك لوكلاء البرمجة والموسيقى والملفات والملاحظات والتركيز. إصدار بيتا.",
+    "description": "Pebble Native هي النسخة الخفيفة من Pebble، أُعيد بناؤها من الصفر تطبيقًا أصيلًا لويندوز: حجم تنزيلها نحو 5 ميغابايت، ولا متصفح في داخلها. وهي إصدار بيتا. هل تتعرف إلى Pebble لأول مرة؟ النسخة المكتملة هي Pebble Pet، وتجدها في المتجر أيضًا.\n\nتضع جزيرة صغيرة أعلى شاشتك تتابع وكلاء البرمجة بالذكاء الاصطناعي (Claude Code وCodex وGemini CLI وCursor وOpenCode وAider وDeepSeek Harness) وتعرض ما يفعلونه. وحين يحتاجك أحدهم، تكبر الجزيرة إلى بطاقة: اسمح بأمر أو ارفضه، أو أجب عن سؤاله، أو راجع خطته، دون أن تنتقل بين النوافذ. وحين ينتهي، تعرف.\n\nوفي الجزيرة يجلس بيب، لؤلؤة زجاجية صغيرة في إطار من نحاس: يتوهّج بلون ما يفعله وكلاؤك، ويرقص على موسيقاك، وينام حين تغيب.\n\nافتح الجزيرة لترى المزيد:\n- الرئيسية: يومك على خط واحد، مع بلاطات مصوّرة للطقس والموسيقى ووكلائك والتركيز\n- الموسيقى: ما يُشغَّل في أي تطبيق، مع كلمات متزامنة ومستوى صوت كل تطبيق\n- الملفات: رف للملفات، وقص أجزاء من الشاشة، وملفات ترسلها من هاتفك عبر شبكتك الخاصة\n- صفحة بيب (Ctrl+Alt+K): الحسابات والوحدات والعملات والوقت في أي مدينة والمؤقتات والترجمة تُجاب أثناء الكتابة. وما عدا ذلك يذهب إلى ذكاء اصطناعي: مجاني بلا حساب، أو Claude Code أو Codex أو مفتاح API الخاص بك\n- الوكلاء: حدود اشتراكك وإلى أين تتجه، وآخر سبعة أيام لك\n- الحافظة والملاحظات والمهام مع التذكيرات، ومؤقت تركيز بأصوات هادئة\n- الأدوات: GitHub والطقس والتقويم والنتائج المباشرة والأخبار والعد التنازلي وخوادم التطوير المحلية\n- شريط الألعاب: قراءات المعالج وكرت الشاشة فوق الألعاب بملء الشاشة (Ctrl+Alt+G)\n- بطاريات الفأرة ولوحة المفاتيح والسماعات ووحدات التحكم اللاسلكية، إن كانت تبلّغ عنها\n\nولا تحتاج إلى وكيل ذكاء اصطناعي لتستخدمها: كل ما سوى ذلك يعمل بدونه.\n\nخصوصيتك محفوظة: بلا حساب، بلا تتبع، بلا إعلانات. ولا تتصل بالإنترنت إلا للميزات التي تستخدمها.\n\nمن المفيد أن تعرف:\n- شغّل نسخة واحدة من Pebble في كل مرة: فكل من Pebble Native وPebble Pet يجلس أعلى الشاشة.\n- قد تخطئ إجابات الذكاء الاصطناعي، فتحقق من كل أمر مهم.\n- لإزالة Pebble من وكلائك، استخدم الإعدادات > متقدم قبل إلغاء التثبيت. وإن نسيت، فسينظّف ما تركه عادةً في المرات التالية التي يعمل فيها وكلاؤك.\n\nPebble Native تطبيق مستقل، لا يتبع Anthropic ولا OpenAI ولا Google ولا Cursor ولا غيرها من المنتجات التي يعمل معها.",
+    "features": [
+      "تطبيق أصيل لويندوز: نحو 5 ميغابايت، بلا متصفح في داخله",
+      "يتابع Claude Code وCodex وGemini CLI وCursor وOpenCode وAider وDeepSeek Harness",
+      "أجب عن الأذونات والأسئلة والخطط من الجزيرة",
+      "حدود اشتراك Claude وCodex، مع توقّع لها",
+      "آخر سبعة أيام مع وكلائك: المهام والوقت والتكلفة",
+      "بيب، لؤلؤة زجاجية تتفاعل مع عملك وموسيقاك",
+      "صفحة بيب: إجابات فورية ومؤقتات وترجمة ومحادثة ذكاء اصطناعي مجانية",
+      "موسيقى بكلمات متزامنة ومستوى صوت لكل تطبيق",
+      "رف ملفات وقص الشاشة وملفات من هاتفك",
+      "سجل الحافظة والملاحظات والمهام مع التذكيرات",
+      "مؤقت تركيز بأصوات هادئة",
+      "شريط الألعاب: قراءات المعالج وكرت الشاشة فوق الألعاب بملء الشاشة",
+      "مستوى بطارية ملحقاتك اللاسلكية",
+      "تذكير بشرب الماء والوقوف، ومواقيت الصلاة، ووقت الشاشة",
+      "أدوات: GitHub والطقس والتقويم والنتائج المباشرة والأخبار والعد التنازلي",
+      "تسع لغات: العربية والإنجليزية والإسبانية والفرنسية والألمانية والبرتغالية (البرازيل) والتركية والروسية والصينية (المبسطة)"
+    ],
+    "keywords": ["نوتش", "جزيرة", "وكلاء الذكاء الاصطناعي", "Claude Code", "مساعد ذكي", "شريط الألعاب", "رفيق سطح المكتب"],
+    "releaseNotes": "أول إصدار من Pebble Native في متجر مايكروسوفت (بيتا). هل استخدمت نسخة GitHub أو Pebble Pet؟ سيعرض عليك نقل إعداداتك.",
+    "screenshots": [
+      { "title": "وكلاؤك في أعلى شاشتك", "line": "Claude Code وCodex وGemini وCursor وغيرها: ما يفعلونه، مباشرة" },
+      { "title": "أجبهم دون تبديل النوافذ", "line": "الأذونات والأسئلة والخطط، في الجزيرة نفسها" },
+      { "title": "يومك في لمحة", "line": "الطقس والموسيقى والوكلاء والتركيز، ويومك كله على خط واحد" },
+      { "title": "الموسيقى والكلمات من أي مشغّل", "line": "ومعها مستوى صوت كل تطبيق" },
+      { "title": "اكتب، ويأتيك الجواب", "line": "الحسابات والوحدات والعملات والمؤقتات أثناء الكتابة، وما عداها لذكاء اصطناعي مجاني" },
+      { "title": "رف لملفاتك", "line": "أفلتها على الجزيرة، واسحبها إلى أي مكان، وأرسلها من هاتفك" },
+      { "title": "ترى الحد قبل أن تصله", "line": "إلى أين يتجه كل حد بوتيرتك، ومتى يتجدد" },
+      { "title": "اهدأ وركّز", "line": "جولات واستراحات وأصوات هادئة" },
+      { "title": "قراءات جهازك، فوق اللعبة", "line": "المعالج وكرت الشاشة والذاكرة فوق الألعاب بملء الشاشة (Ctrl+Alt+G)" }
+    ]
+  }
+}

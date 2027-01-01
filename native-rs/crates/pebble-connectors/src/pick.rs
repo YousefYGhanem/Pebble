@@ -104,12 +104,12 @@ pub fn find_values(text: &str) -> Vec<Found> {
 
 pub fn find_values_at(url: &str, fetch: &crate::api::Fetch) -> Result<Vec<Found>, String> {
     let lower = url.trim().to_ascii_lowercase();
-    if !(lower.starts_with("https://") || lower.starts_with("http://")) { return Err("enter the address first (starting with https://)".into()) }
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) { return Err(pebble_core::t("x.pick.address", &[])) }
     let r = fetch(url.trim(), &[("User-Agent", "Pebble (watch a value)")])?;
     if !(200..300).contains(&r.status) { return Err(format!("{}", r.status)) }
     let text: String = r.text.chars().take(3_000_000).collect();
     let found = find_values(&text);
-    if found.is_empty() { return Err("no values found there (a page that builds itself with scripts shows nothing until it runs)".into()) }
+    if found.is_empty() { return Err(pebble_core::t("x.pick.none", &[])) }
     Ok(found)
 }
 

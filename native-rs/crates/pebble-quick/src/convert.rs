@@ -90,10 +90,10 @@ pub fn evaluate(src: &str) -> Option<f64> {
     (p.i == s.len() && v.is_finite()).then_some(v)
 }
 
-pub(crate) fn calc(s: &str) -> Option<Answer> {
+pub(crate) fn calc(s: &str, c: &Ctx) -> Option<Answer> {
     // a plain number is no sum
     if !re!(r"(?i)[-+*/^%×÷(]|(?-u:\b)(?:sqrt|sin|cos|tan|log|ln|abs|round|floor|ceil|pi)(?-u:\b)").is_match(s.strip_prefix('-').unwrap_or(s)) { return None }
-    evaluate(s).map(|v| Answer::Text { kind: Kind::Calc, text: fmt(v, 10), sub: s.into() })
+    evaluate(s).map(|v| Answer::Text { kind: Kind::Calc, text: fmt(v, 10, &c.locale), sub: s.into() })
 }
 
 // ---------- currency: "100 usd in eur" ----------
@@ -108,7 +108,7 @@ pub(crate) fn currency(s: &str, c: &Ctx) -> Option<Answer> {
     };
     let (a, b) = (*rates.get(&from).filter(|v| **v != 0.0)?, *rates.get(&to).filter(|v| **v != 0.0)?);
     let v = n / a * b;
-    Some(Answer::Text { kind: Kind::Currency, text: format!("{} {to}", fmt(v, 2)), sub: format!("{} {from} · 1 {from} = {} {to}", fmt(n, 2), fmt(b / a, 4)) })
+    Some(Answer::Text { kind: Kind::Currency, text: format!("{} {to}", fmt(v, 2, &c.locale)), sub: format!("{} {from} · 1 {from} = {} {to}", fmt(n, 2, &c.locale), fmt(b / a, 4, &c.locale)) })
 }
 
 // ---------- units: "5 km in miles", "70 f to c" ----------
@@ -158,7 +158,7 @@ fn unit(u: &str) -> Option<&'static str> {
     alias(&k).or_else(|| KEYS.into_iter().find(|n| *n == k))
 }
 
-pub(crate) fn units(s: &str) -> Option<Answer> {
+pub(crate) fn units(s: &str, c: &Ctx) -> Option<Answer> {
     let m = re!(r"(?i)^(-?[0-9.,]+)\s*([a-z°/]+(?:\s?[a-z]+)?)\s+(?:in|to)\s+([a-z°/]+)$").captures(s)?;
     let n: f64 = m[1].replace(',', "").parse().ok()?;
     let (from, to) = (unit(&m[2])?, unit(&m[3])?);
@@ -174,5 +174,7 @@ pub(crate) fn units(s: &str) -> Option<Answer> {
         n * a.1 / b.1
     };
     let label = |u: &str| if temp(u) { if u == "k" { "K".to_string() } else { format!("°{}", u.to_uppercase()) } } else { u.to_string() };
-    Some(Answer::Text { kind: Kind::Unit, text: format!("{} {}", fmt(v, 6), label(to)), sub: format!("{} {}", fmt(n, 10), label(from)) })
+    // six figures of a tiny result, not six decimals (1 mm in miles is not 0.000001)
+    let digits = if v != 0.0 && v.abs() < 0.1 { (5 - v.abs().log10().floor() as i64).clamp(6, 20) as usize } else { 6 };
+    Some(Answer::Text { kind: Kind::Unit, text: format!("{} {}", fmt(v, digits, &c.locale), label(to)), sub: format!("{} {}", fmt(n, 10, &c.locale), label(from)) })
 }

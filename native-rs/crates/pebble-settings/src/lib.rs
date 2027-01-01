@@ -27,6 +27,14 @@ impl Tab {
             Tab::Advanced => "advanced", Tab::WhatsNew => "whatsnew",
         }
     }
+    /// its picture in the section list
+    pub fn icon(self) -> &'static str {
+        match self {
+            Tab::General => "settings", Tab::Island => "island", Tab::Look => "eye", Tab::Pip => "pip", Tab::Agents => "agents",
+            Tab::Chat => "chat", Tab::Extras => "grid", Tab::Day => "cup", Tab::Strip => "gamepad", Tab::Connectors => "plug",
+            Tab::Advanced => "run", Tab::WhatsNew => "notes",
+        }
+    }
     pub fn from_key(k: &str) -> Option<Tab> { Tab::ALL.into_iter().find(|t| t.key() == k) }
 }
 
@@ -54,6 +62,7 @@ pub struct View {
     pub version: String,
     /// the last change that could not be saved
     pub error: Option<String>,
+    pub note: Option<String>,
     pub agents: Vec<Agent>,
     /// (shell id, on)
     pub terminals: Vec<(String, bool)>,
@@ -92,7 +101,7 @@ impl Default for View {
     fn default() -> View {
         View {
             settings: Settings::default(), theme: pebble_core::theme::built_in("default").expect("built in"), themes: vec![], version: String::new(),
-            error: None, agents: vec![], terminals: vec![], connectors: vec![], chip_widgets: vec![], chat_keys: vec![], chat_models: None,
+            error: None, note: None, agents: vec![], terminals: vec![], connectors: vec![], chip_widgets: vec![], chat_keys: vec![], chat_models: None,
             voice_engine: String::new(), pick: None, displays: vec![], shortcuts_taken: vec![], pip: PipView::default(), pebble_found: false,
             imported: false, port_now: 47911, update: ("off".into(), String::new(), 0, String::new()), diag: None, diag_running: false, chat_ext: (String::new(), 47931), scenes: vec![], scene: None,
         }
@@ -129,6 +138,8 @@ pub enum Act {
     WelcomeDone,
     Gallery,
     ClearHistory,
+    /// Pebble's hooks out of every agent and shell, and kept off
+    RemoveEverywhere,
     Import,
     Restart,
     Quit,

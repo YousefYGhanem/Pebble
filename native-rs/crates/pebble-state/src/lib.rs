@@ -117,7 +117,7 @@ pub struct Session {
     #[serde(skip_serializing_if = "Option::is_none")] pub prompt: Option<String>,
     /// last change, ms since 1970
     pub at: i64,
-    /// when it stopped (error, usage limit): set by the island, which lets a stop go quiet after a while
+    /// when it finished or stopped (error, usage limit): set by the island, which lets that go quiet after a while
     #[serde(skip_serializing_if = "Option::is_none")] pub stopped_at: Option<i64>,
     /// when the current turn started (the live timer)
     #[serde(skip_serializing_if = "Option::is_none")] pub started_at: Option<i64>,

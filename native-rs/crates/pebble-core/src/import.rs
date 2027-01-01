@@ -23,9 +23,14 @@ pub struct Imported {
     pub skipped: Vec<String>,
 }
 
-/// %APPDATA%\Pebble, Electron Pebble's data folder.
+/// Electron Pebble's data folder: %APPDATA%\Pebble, or %USERPROFILE%\.pebble for the Microsoft Store version (its
+/// %APPDATA% is the package's own); the one that holds a settings.json. Native's Store version looks at GitHub's Native first.
 pub fn pebble_dir() -> PathBuf {
-    std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Pebble")
+    let github = crate::store::github_dir();
+    if crate::store::is_store() && github.join("settings.json").exists() { return github }
+    let roaming = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Pebble");
+    let store = std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".pebble"));
+    match store { Some(s) if !roaming.join("settings.json").exists() && s.join("settings.json").exists() => s, _ => roaming }
 }
 
 /// Whether the import has run (once is enough; it is offered, never repeated).
@@ -37,6 +42,9 @@ fn read(file: &Path) -> Option<Value> { serde_json::from_str(&std::fs::read_to_s
 fn valid_settings(theirs: &Value) -> Map<String, Value> {
     let (defaults, mut out) = (defaults_json(), Map::new());
     let ok = |k: &str, v: &Value| settings::parse(&json!({ k: v })).is_ok();
+    let mut theirs = theirs.clone();
+    // starting with Windows stays Native's own choice: both apps at logon would fight for the top of the screen
+    if let Some(g) = theirs.get_mut("general").and_then(Value::as_object_mut) { g.remove("startWithWindows"); }
     for (k, v) in theirs.as_object().into_iter().flatten() {
         if !defaults.get(k).is_some() || k == "server" { continue } // Native has its own port
         if ok(k, v) { out.insert(k.clone(), v.clone()); continue }
@@ -71,11 +79,19 @@ pub fn import(from: &Path, to: &Path) -> Result<Imported, String> {
 
     if let Some(theirs) = read(&from.join("settings.json")) {
         let mine = read(&to.join("settings.json"));
-        // a fresh Native has none, or only the starting {"theme":"default"}
-        let fresh = mine.as_ref().is_none_or(|m| m.as_object().is_some_and(|o| o.is_empty() || *m == json!({ "theme": "default" })));
+        // a fresh Native has none, or only what it starts with and the welcome tour leaves
+        let fresh = mine.as_ref().is_none_or(|m| m.as_object().is_some_and(|o| o.iter().all(|(k, v)| match k.as_str() {
+            "theme" => v == "default",
+            "general" => v.as_object().is_some_and(|g| g.keys().all(|k| matches!(k.as_str(), "language" | "welcomed" | "tipsSeen" | "startWithWindows"))),
+            _ => false,
+        })));
         if !fresh { r.skipped.push("settings.json: already changed here".into()) } else {
-            let keep = valid_settings(&theirs);
+            let mut keep = valid_settings(&theirs);
             let dropped = theirs.as_object().map_or(0, |o| o.len()).saturating_sub(keep.len());
+            // what the tour saved here stays where theirs says nothing
+            if let Some(g) = mine.as_ref().and_then(|m| m["general"].as_object()) && let Some(o) = keep.entry("general").or_insert_with(|| json!({})).as_object_mut() {
+                for (k, v) in g { o.entry(k).or_insert(v.clone()); }
+            }
             if dropped > 0 { r.skipped.push(format!("settings.json: {dropped} setting(s) Native doesn't use")); }
             r.settings = keep.len();
             if !keep.is_empty() && let Err(e) = write_json_atomic(&to.join("settings.json"), &Value::Object(keep)) { r.skipped.push(format!("settings.json: {e}")); r.settings = 0; }
@@ -125,6 +141,7 @@ mod tests {
     fn copies_what_native_accepts_and_keeps_what_is_there() {
         let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let (from, to) = (a.path(), b.path());
+        put(&to.join("settings.json"), r#"{"theme":"default","general":{"language":"ar","welcomed":true,"startWithWindows":false}}"#);
         put(&from.join("settings.json"), r#"{"theme":"mist","server":{"port":1},"bogus":1,"general":{"icon":"cream","language":"zz-nope","startWithWindows":true},"island":{"width":5}}"#);
         put(&from.join("notes.json"), r#"[{"id":"a","text":"hi","at":1},{"nope":1}]"#);
         put(&from.join("todos.json"), r#"[{"id":"t","text":"x","at":2,"done":false}]"#);
@@ -143,6 +160,8 @@ mod tests {
         let s: Value = read(&to.join("settings.json")).unwrap();
         assert_eq!(s["theme"], "mist");
         assert_eq!(s["general"]["icon"], "cream");
+        assert_eq!(s["general"]["welcomed"], true);
+        assert_eq!(s["general"]["startWithWindows"], false); // yours here, not theirs
         assert!(s.get("server").is_none() && s.get("bogus").is_none() && s["island"].get("width").is_none());
         assert!(settings::parse(&s).is_ok());
         assert!(read(&to.join("todos.json")).unwrap().to_string().contains("keep"));

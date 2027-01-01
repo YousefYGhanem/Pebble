@@ -11,6 +11,8 @@ use std::thread::{self, JoinHandle};
 const TOKEN: &str = "cccccccccccccccccccccccccccccccccccccccccccccccc";
 const SECOND: Duration = Duration::from_secs(1);
 
+/// Nothing listens here (a free port could be taken by another test's hub meanwhile, with the same token).
+const DEAD_PORT: u16 = 1;
 fn free_port() -> u16 { TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port() }
 
 struct T { hub: Hub, port: u16, events: Receiver<Event> }
@@ -179,12 +181,13 @@ fn reply_typed_into_the_terminal_by_pebble_the_stop_hook_lets_go_with_nothing() 
 fn status_line_usage_for_the_ring_model_and_context_per_session_and_the_line_to_print() {
     let t = start(true);
     t.post("/hook", json!({ "session_id": "u", "hook_event_name": "UserPromptSubmit", "prompt": "x" }));
-    let r = t.post("/status", json!({ "session_id": "u", "model": { "display_name": "Opus" }, "context_window": { "used_percentage": 41.6 }, "rate_limits": { "five_hour": { "used_percentage": 23, "resets_at": 1800000000 }, "seven_day": { "used_percentage": 61, "resets_at": 1800500000 } } }));
+    let r = t.post("/status", json!({ "session_id": "u", "model": { "display_name": "Opus" }, "context_window": { "used_percentage": 41.6 }, "cost": { "total_cost_usd": 1.5 }, "rate_limits": { "five_hour": { "used_percentage": 23, "resets_at": 1800000000 }, "seven_day": { "used_percentage": 61, "resets_at": 1800500000 } } }));
     assert_eq!(r.1, "Opus · ctx 42% · 5h 23%");
     let usage = t.hub.usage().into_iter().find(|(a, _)| *a == Agent::Claude).unwrap().1;
     assert_eq!(usage.five_hour, Some(Window { used: 23.0, resets_at: 1800000000000 }));
     let s = t.s("u");
     assert_eq!((s.model.as_deref(), s.context), (Some("Opus"), Some(41.6)));
+    assert!(t.events.try_iter().any(|e| matches!(e, Event::Cost(Agent::Claude, id, usd) if id == "u" && usd == 1.5)));
 }
 
 #[test]
@@ -289,7 +292,7 @@ fn relay_cursor_always_gets_continue_also_with_pebble_off() {
     let s = t.s("cur");
     assert_eq!((s.agent, s.project.as_str()), (Agent::Cursor, "app"));
     // the installers write --agent after --hub/--key; any order works
-    let off = ["relay", "--agent", "cursor", "--hub", &free_port().to_string(), "--key", TOKEN, "--reply", "continue"].map(String::from);
+    let off = ["relay", "--agent", "cursor", "--hub", &DEAD_PORT.to_string(), "--key", TOKEN, "--reply", "continue"].map(String::from);
     let started = Instant::now();
     assert_eq!(hook(&off, body), (0, r#"{"continue":true}"#.into(), String::new()));
     assert!(started.elapsed() < 5 * SECOND);
@@ -324,6 +327,19 @@ fn mcp_initialize_list_tools_notify_and_ask_user() {
 }
 
 #[test]
+fn mcp_a_cancelled_ask_user_stops_waiting() {
+    let t = start(true);
+    let dir = data_dir(&t, "mcp-cancel");
+    let lines = [
+        json!({ "jsonrpc": "2.0", "id": "c1", "method": "tools/call", "params": { "name": "ask_user", "arguments": { "question": "Still there?" } } }),
+        json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": "c1" } }),
+    ].map(|l| l.to_string()).join("\n");
+    // without the cancel this waits the full 10 minutes for an answer nobody gives
+    let out = testing::mcp(&lines, &dir);
+    assert!(!out.contains("\"text\":\"No\""));
+}
+
+#[test]
 fn hook_reply_your_reply_comes_out_on_stderr_with_exit_2() {
     let t = start(true);
     let a = args(&t, "reply", &[]);
@@ -346,7 +362,7 @@ fn hook_reply_exit_0_when_you_typed_in_the_terminal_instead() {
 #[test]
 fn hook_reply_exit_0_straight_away_when_pebble_is_not_running() {
     let started = Instant::now();
-    let a = ["reply", "--hub", &free_port().to_string(), "--key", TOKEN].map(String::from);
+    let a = ["reply", "--hub", &DEAD_PORT.to_string(), "--key", TOKEN].map(String::from);
     assert_eq!(hook(&a, json!({ "session_id": "x" })).0, 0);
     assert!(started.elapsed() < 5 * SECOND);
     // no flags, no JSON: still a quiet 0
@@ -374,7 +390,7 @@ fn the_status_line_command_prints_the_line_and_feeds_the_usage_ring() {
     assert_eq!(testing::base64("ZWNobyBtaW5l").as_deref(), Some(&b"echo mine"[..]));
     assert_eq!(hook(&args(&t, "status", &["--then-b64", "ZWNobyBtaW5l"]), json!({})).1, "mine");
     // not running and no own line: an empty line, exit 0
-    assert_eq!(hook(&["status", "--hub", &free_port().to_string(), "--key", TOKEN].map(String::from), json!({})), (0, String::new(), String::new()));
+    assert_eq!(hook(&["status", "--hub", &DEAD_PORT.to_string(), "--key", TOKEN].map(String::from), json!({})), (0, String::new(), String::new()));
 }
 
 #[test]
@@ -399,7 +415,39 @@ fn cli_notify_and_ask_waits_for_the_answer() {
 
     // not set up, not running, no arguments
     assert_eq!(testing::cli(&["notify", "x"], &temp("cli-empty")).0, 2);
-    std::fs::write(dir.join("settings.json"), json!({ "server": { "port": free_port() } }).to_string()).unwrap();
+    std::fs::write(dir.join("settings.json"), json!({ "server": { "port": DEAD_PORT } }).to_string()).unwrap();
     assert_eq!(testing::cli(&["notify", "x"], &dir), (2, String::new(), "Pebble Native is not running.".into()));
     assert_eq!(testing::cli(&["notify"], &dir).0, 64);
+}
+
+#[test]
+fn another_tool_that_ends_meanwhile_leaves_the_question_open_the_asked_one_closes_it() {
+    let t = start(true);
+    let hook = |name: &str, tool: &str, input: Value| json!({ "session_id": "s", "hook_event_name": name, "tool_name": tool, "tool_input": input });
+    let input = json!({ "questions": [{ "question": "Which?", "options": [{ "label": "A" }] }] });
+    let reply = t.post_later("/hook", hook("PermissionRequest", "AskUserQuestion", input.clone()));
+    t.asked();
+    t.post("/hook", hook("PreToolUse", "Read", json!({ "file_path": "a" })));
+    t.post("/hook", hook("PostToolUse", "Read", json!({ "file_path": "a" })));
+    assert!(t.s("s").ask.is_some() && t.s("s").status == Status::Question && t.s("s").detail.contains("AskUserQuestion"));
+    let mut answered = input;
+    answered["answers"] = json!({ "Which?": "A" });
+    t.post("/hook", hook("PostToolUse", "AskUserQuestion", answered));
+    assert_eq!(json_of(reply.join().unwrap()), json!({}));
+    assert!(t.s("s").ask.is_none());
+    // a permission: the same tool with another input is not the one that was asked
+    let reply = t.post_later("/hook", hook("PermissionRequest", "Bash", json!({ "command": "b" })));
+    t.asked();
+    t.post("/hook", hook("PostToolUse", "Bash", json!({ "command": "a" })));
+    assert!(t.s("s").ask.is_some());
+    t.post("/hook", hook("PostToolUse", "Bash", json!({ "command": "b" })));
+    assert_eq!(json_of(reply.join().unwrap()), json!({}));
+}
+
+#[test]
+fn a_script_question_nobody_answered_goes_away_with_its_wait() {
+    let t = start(true);
+    let Reply::Hold(p) = t.hub.inner.ask(json!({ "question": "Ship?" }).as_object().unwrap()) else { panic!("held") };
+    assert!(t.hub.inner.gone(&p));
+    assert!(t.hub.sessions().is_empty());
 }

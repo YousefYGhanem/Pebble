@@ -1,11 +1,11 @@
-// The app icon in Settings → General (lavender, cream, graphite): the .ico files from build/icons, embedded as
-// resources (app.rc). Not drawn from the SVGs at runtime: they use gradients, a blur shadow and a tilt, which pebble_ui's
-// path renderer doesn't do. Small sizes get the simpler "tray" artwork (solid rim, no shine), as in Electron Pebble.
+// The app icon in Settings → General: Native's own pearls (res/*.ico, made by `npm run icon -- native <folder>`), embedded
+// as resources (app.rc). The setting keeps Electron Pebble's ids, so settings move between the two apps: "lavender" is
+// copper here, "cream" the black pearl. Small sizes get bigger eyes and a thinner setting.
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
 
-/// The resource id: 101-103 are the small artwork, 111-113 the full one (lavender, cream, graphite; unknown → lavender).
+/// The resource id: 101-103 are the small artwork, 111-113 the full one (copper, black pearl, graphite; unknown → copper).
 fn resource(id: &str, px: i32) -> usize {
     let n = match id { "cream" => 1, "graphite" => 2, _ => 0 };
     (if px <= 32 { 101 } else { 111 }) + n

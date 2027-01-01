@@ -12,6 +12,8 @@ use std::path::PathBuf;
 pub struct Prefs {
     pub win: Option<Window>,
     pub error: Option<String>,
+    /// what the import left alone
+    pub note: Option<String>,
     pub models: Option<Models>,
     pub pick: Option<Pick>,
     /// shortcut setting names another app holds
@@ -36,10 +38,7 @@ pub enum Ev {
     Diag(Vec<(String, Option<bool>, String)>),
 }
 
-pub(crate) fn documents() -> PathBuf {
-    // shortcut: %USERPROFILE%\Documents; a folder moved elsewhere (OneDrive) needs SHGetKnownFolderPath
-    std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join("Documents")
-}
+pub(crate) fn documents() -> PathBuf { pebble_shell::open::documents() }
 
 fn shell_id(s: pebble_agents::terminals::Shell) -> &'static str {
     match s { pebble_agents::terminals::Shell::Powershell => "powershell", pebble_agents::terminals::Shell::Pwsh => "pwsh", pebble_agents::terminals::Shell::Bash => "bash" }
@@ -77,6 +76,7 @@ impl App {
             themes: self.store.themes().into_iter().map(|(id, t)| (id, t.name)).collect(),
             version: format!("{} (beta)", crate::VERSION),
             error: self.prefs.error.clone(),
+            note: self.prefs.note.clone(),
             agents,
             terminals,
             connectors: self.connectors.views(),
@@ -138,12 +138,18 @@ impl App {
         match self.store.update(patch) {
             Ok(()) => {
                 self.prefs.error = None;
+                self.prefs.note = None;
                 let s = &self.store.settings;
-                if s.general.start_with_windows != before.general.start_with_windows && let Err(e) = pebble_win::startup::set(s.general.start_with_windows) {
-                    self.prefs.error = Some(e);
-                }
+                let mut startup = Ok(());
+                if s.general.start_with_windows != before.general.start_with_windows { startup = pebble_win::startup::set(s.general.start_with_windows); }
                 if s.general.icon != before.general.icon { crate::tray::set_icon(self.win.hwnd, &s.general.icon); }
                 if s.chat.provider != before.chat.provider { self.prefs.models = None; }
+                if let Err(e) = startup {
+                    // the switch shows what Windows does; where you switched it off in Windows, its page opens
+                    let _ = self.store.update(&json!({ "general": { "startWithWindows": before.general.start_with_windows } }));
+                    if pebble_win::startup::blocked() { open_url("ms-settings:startupapps"); }
+                    self.prefs.error = Some(e);
+                }
                 self.reload();
             }
             Err(e) => self.prefs.error = Some(e),
@@ -166,7 +172,7 @@ impl App {
             }
             PrefsMsg::Ev(Ev::City(found, asked)) => match found {
                 Some((city, lat, lng)) => self.save(&json!({ "prayer": { "city": city, "lat": lat, "lng": lng } })),
-                None => self.prefs.error = Some(format!("\"{asked}\" was not found. Try the city's name in English.")),
+                None => self.prefs.error = Some(pebble_core::t("prayer.notFound", &[("name", &asked)])),
             },
             PrefsMsg::Ev(Ev::Diag(lines)) => {
                 self.prefs.diag = Some(lines);
@@ -199,11 +205,20 @@ impl App {
                 let docs = documents();
                 if let Some(sh) = pebble_agents::terminals::shells(&docs).into_iter().find(|s| shell_id(*s) == id) {
                     let file = pebble_agents::terminals::profile_file(sh, &docs);
-                    let exe = std::env::current_exe().unwrap_or_default();
+                    let exe = crate::msstore::hook_exe();
                     let min = self.store.settings.terminals.min_seconds.clamp(1, 3600) as u32;
                     let r = if pebble_agents::terminals::installed(&file) { pebble_agents::terminals::remove(&file) } else { pebble_agents::terminals::install(sh, &exe, min, &file) };
                     self.prefs.error = r.err();
                 }
+            }
+            Act::RemoveEverywhere => {
+                let off: serde_json::Map<String, serde_json::Value> = ["claude", "codex", "gemini", "cursor", "opencode", "aider", "dsh"].iter().map(|a| (a.to_string(), json!({ "enabled": false }))).collect();
+                self.save(&json!({ "agents": off })); // each connected one lets go (Agents::apply)
+                let docs = documents();
+                let failed: Vec<String> = pebble_agents::terminals::shells(&docs).into_iter()
+                    .filter_map(|sh| pebble_agents::terminals::remove(&pebble_agents::terminals::profile_file(sh, &docs)).err()).collect();
+                if !failed.is_empty() { self.prefs.error = Some(failed.join("; ")); }
+                pebble_core::info!("settings", "removed from every agent and shell");
             }
             Act::Connector(id) => {
                 let on = self.connectors.views().iter().any(|v| v.id == id && v.enabled);
@@ -219,7 +234,7 @@ impl App {
                     .and_then(|v| { let from = v.fields.iter().find(|f| f.key == key)?.pick.clone()?; v.fields.into_iter().find(|f| f.key == from) })
                     .and_then(|f| f.value.as_str().map(String::from)).unwrap_or_default();
                 if url.trim().is_empty() {
-                    self.prefs.pick = Some(Pick { id, key, loading: false, error: Some("Fill in its address first.".into()), items: vec![] });
+                    self.prefs.pick = Some(Pick { id, key, loading: false, error: Some(pebble_core::t("nat.fillFirst", &[])), items: vec![] });
                 } else {
                     self.prefs.pick = Some(Pick { id: id.clone(), key: key.clone(), loading: true, error: None, items: vec![] });
                     let _ = std::thread::Builder::new().name("find-values".into()).spawn(move || {
@@ -273,7 +288,8 @@ impl App {
             Act::Import => match pebble_core::import::import(&pebble_core::import::pebble_dir(), &dir) {
                 Ok(r) => {
                     pebble_core::info!("import", "from Pebble: {r:?}");
-                    self.prefs.error = (!r.skipped.is_empty()).then(|| format!("Imported. Left as they were (Pebble Native had its own): {}", r.skipped.join(", ")));
+                    self.prefs.error = None;
+                    self.prefs.note = (!r.skipped.is_empty()).then(|| pebble_core::t("nat.importKept", &[("list", &r.skipped.join(", "))]));
                     self.reload();
                 }
                 Err(e) => self.prefs.error = Some(e),
@@ -348,8 +364,8 @@ impl App {
             phone_drop: None, // shortcut: the network profile and firewall rule are read when the drop starts (Files page), not here
             agents: v.agents.iter().map(|a| pebble_diag::diag::Agent { name: a.name.clone(), available: a.available, hooks_installed: a.connected, connected: a.connected }).collect(),
             connectors: self.connectors.views().into_iter().filter(|c| c.enabled).map(|c| pebble_diag::diag::Connector {
-                name: c.name, enabled: true, running: c.status == pebble_connectors::Status::On, problem: c.error }).collect(),
-            chat_provider: self.store.settings.chat.provider.clone(),
+                name: pebble_core::t_or(&format!("c.{}.name", c.id)).map_or(c.name, String::from), enabled: true, running: c.status == pebble_connectors::Status::On, problem: c.error }).collect(),
+            chat_provider: pebble_ai::provider(&self.store.settings.chat.provider).label().into(),
             // the free AI and the CLI providers need no key
             chat_key_present: !pebble_ai::provider(&self.store.settings.chat.provider).key || v.chat_keys.iter().any(|(p, on)| *p == self.store.settings.chat.provider && *on),
             extension_heard_secs_ago: self.chat_heard(),

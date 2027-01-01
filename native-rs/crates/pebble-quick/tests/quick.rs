@@ -212,3 +212,20 @@ fn rates_come_from_frankfurters_answer_with_eur_added() {
     assert_eq!((r["EUR"], r["USD"], r["ILS"]), (1.0, 1.1, 4.0));
     assert_eq!(parse_rates(r#"{"message":"not found"}"#), None);
 }
+
+#[test]
+fn a_time_the_timer_cannot_count_is_left_to_pip_not_read_as_minutes() {
+    let c = ctx();
+    for s in ["remind me in 2 months to renew", "set a timer for 1 month", "set a timer for 5 milliseconds", "remind me in 2 meters"] {
+        assert!(!matches!(answer(s, &c), Some(Answer::Timer { .. })), "{s}");
+    }
+    assert_eq!(answer("remind me in 5 mins to stretch", &c), timer(300, "stretch"));
+    assert_eq!(answer("set a timer for 2 hrs", &c), timer(7200, ""));
+}
+
+#[test]
+fn small_conversions_keep_their_digits() {
+    let c = ctx();
+    assert!(text("1 mm in miles", &c).unwrap().contains("0.000000621371"));
+    assert!(text("5 km in miles", &c).unwrap().contains("3.106856"));
+}

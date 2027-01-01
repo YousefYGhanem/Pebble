@@ -8,6 +8,7 @@ pub const STRIP_ITEMS: &[&str] = &["time", "cpu", "cpuTemp", "ram", "gpu", "gpuT
 pub const PRAYER_METHODS: &[&str] = &["MuslimWorldLeague", "Egyptian", "Karachi", "UmmAlQura", "Dubai", "MoonsightingCommittee", "NorthAmerica", "Kuwait", "Qatar", "Singapore", "Tehran", "Turkey"];
 pub const CHIPS: &[&str] = &["none", "time", "battery", "cpu", "ram", "prayer"];
 pub const PROVIDER_IDS: &[&str] = &["free", "claude-cli", "codex-cli", "anthropic", "openai", "gemini", "deepseek"];
+pub const PIP_STYLES: &[&str] = &["pearl", "robot"];
 pub const PIP_LOOKS: &[&str] = &["theme", "lavender", "cream", "graphite", "custom"];
 pub const HIDEABLE_PAGES: &[&str] = &["chat", "music", "files", "clipboard", "notes", "focus", "widgets"];
 /// Native's own agent hub port (Electron Pebble uses 47901), so both can be installed side by side.
@@ -146,6 +147,8 @@ pub struct Pip {
     pub name: String,
     pub outfit: String,
     pub follow_mouse: bool,
+    /// the glass pearl, or the robot he was before
+    pub style: String,
     pub look: String,
     pub body: String,
     pub visor: String,
@@ -191,6 +194,8 @@ pub struct Features {
     pub peeks: bool,
     pub batteries: bool,
     pub usage_alerts: bool,
+    /// the PC doesn't go to sleep while an agent works (plugged in only)
+    pub keep_awake: bool,
     pub notify: Notify,
     pub rest: Rest,
     pub done_seconds: f64,
@@ -229,6 +234,8 @@ pub struct Quick {
 pub struct Chat {
     pub provider: String,
     pub model: String,
+    pub actions: bool,
+    pub voice_send: bool,
     pub read_aloud: bool,
     pub voice: String,
 }
@@ -261,16 +268,16 @@ pub fn defaults_json() -> Value {
         "wellness": { "water": false, "waterMinutes": 60, "stand": false, "standMinutes": 45, "from": 9, "to": 21 },
         "prayer": { "enabled": false, "city": "", "lat": null, "lng": null, "method": "MuslimWorldLeague", "madhab": "shafi", "notify": true, "pauseMusic": true },
         "focusGuard": { "enabled": false, "sites": ["youtube", "tiktok", "instagram", "reddit", "netflix", "twitch", "facebook"], "snoozeMinutes": 5 },
-        "pip": { "name": "Pip", "outfit": "auto", "followMouse": true, "look": "theme", "body": "#ece9f6", "visor": "#15151c", "sleepAfterMinutes": 10 },
+        "pip": { "name": "Pip", "outfit": "auto", "followMouse": true, "style": "pearl", "look": "theme", "body": "#ece9f6", "visor": "#15151c", "sleepAfterMinutes": 10 },
         "motion": { "mode": "system", "speed": 1 },
         "agents": { "claude": { "enabled": true, "answerPermissions": true, "planUsage": false }, "codex": { "enabled": true }, "gemini": { "enabled": true },
             "cursor": { "enabled": true }, "opencode": { "enabled": true }, "aider": { "enabled": true }, "dsh": { "enabled": true } },
         "terminals": { "minSeconds": 10 },
-        "features": { "sound": true, "toasts": true, "peeks": true, "batteries": true, "usageAlerts": true,
+        "features": { "sound": true, "toasts": true, "peeks": true, "batteries": true, "usageAlerts": true, "keepAwake": false,
             "notify": { "asks": true, "done": true, "connectors": true, "extras": true }, "rest": { "away": true, "games": true, "battery": true }, "doneSeconds": 8 },
         "strip": { "items": ["time", "cpu", "gpu", "gpuTemp", "ram"] },
         "quick": { "translateTo": "auto", "tools": true, "copyToAi": true },
-        "chat": { "provider": "free", "model": "", "readAloud": false, "voice": "windows" },
+        "chat": { "provider": "free", "model": "", "actions": true, "voiceSend": true, "readAloud": false, "voice": "windows" },
         "chatApps": { "desktop": [] },
         "server": { "port": DEFAULT_PORT }
     })
@@ -348,6 +355,7 @@ pub fn problems(s: &Settings) -> Vec<String> {
     one_of("prayer.method", &s.prayer.method, PRAYER_METHODS);
     one_of("prayer.madhab", &s.prayer.madhab, &["shafi", "hanafi"]);
     one_of("pip.look", &s.pip.look, PIP_LOOKS);
+    one_of("pip.style", &s.pip.style, PIP_STYLES);
     one_of("motion.mode", &s.motion.mode, &["system", "full", "reduced"]);
     one_of("chat.provider", &s.chat.provider, PROVIDER_IDS);
     one_of("chat.voice", &s.chat.voice, &["natural", "windows"]);

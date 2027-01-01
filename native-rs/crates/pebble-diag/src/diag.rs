@@ -1,5 +1,6 @@
 // Settings -> Advanced -> Diagnostics: every part of Pebble, checked on this PC. Changes nothing, sends nothing.
 // The app passes what only it knows (hub, agents, connectors, chat, extension); this crate checks the rest itself.
+use pebble_core::t;
 use std::ffi::OsStr;
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -52,35 +53,36 @@ pub fn on_path(cmd: &str, path: &OsStr, pathext: &str) -> Option<PathBuf> {
 
 pub fn checks(i: &Inputs) -> Vec<Line> {
     let mut v = vec![Line::note(format!("Pebble Native {}", i.version), format!("Windows {}", crate::report::windows_version()))];
-    v.push(Line::new("Agent server", port_listening(i.hub_port), if port_listening(i.hub_port) { format!("port {}", i.hub_port) } else { format!("nothing answers on port {}", i.hub_port) }));
+    let listens = port_listening(i.hub_port);
+    v.push(Line::new(t("diag.c.server", &[]), listens, t(if listens { "diag.d.port" } else { "diag.d.noPort" }, &[("port", &i.hub_port.to_string())])));
     if let Some(p) = &i.phone_drop {
         let public = p.profile.eq_ignore_ascii_case("public");
-        v.push(Line::new("Phone drop", !public && p.firewall_allows, if public { "this network is set to Public: Windows blocks phones".into() }
-            else if p.firewall_allows { format!("network {}, firewall allows Pebble", p.profile) } else { "no firewall rule lets Pebble in (Files → Phone offers to add one)".into() }));
+        v.push(Line::new(t("diag.c.drop", &[]), !public && p.firewall_allows, if public { t("diag.d.public", &[]) }
+            else if p.firewall_allows { t("diag.d.allowed", &[("profile", &p.profile)]) } else { t("diag.d.noRule", &[]) }));
     }
     v.extend(crate::selftest::run(&i.aumid));
     for a in i.agents.iter().filter(|a| a.available || a.connected || a.hooks_installed) {
-        let detail = match (a.connected, a.hooks_installed) { (true, _) => "connected", (false, true) => "hooks installed, not connected", (false, false) => "found, hooks not installed" };
-        v.push(Line::new(a.name.clone(), a.connected, detail));
+        let detail = match (a.connected, a.hooks_installed) { (true, _) => "diag.d.connected", (false, _) => "diag.d.notConnected" };
+        v.push(Line::new(a.name.clone(), a.connected, t(detail, &[])));
     }
     for c in i.connectors.iter().filter(|c| c.enabled) {
-        v.push(Line::new(format!("Connector: {}", c.name), c.running && c.problem.is_none(), c.problem.clone().unwrap_or_else(|| if c.running { "running" } else { "stopped" }.into())));
+        v.push(Line::new(t("diag.c.connector", &[("name", &c.name)]), c.running && c.problem.is_none(), c.problem.clone().unwrap_or_else(|| t(if c.running { "diag.d.running" } else { "diag.d.stopped" }, &[]))));
     }
-    v.push(Line::new(format!("Chat: {}", i.chat_provider), i.chat_key_present, if i.chat_key_present { "" } else { "needs a key (Settings → Pip's chat)" }));
+    v.push(Line::new(t("diag.c.chat", &[("provider", &i.chat_provider)]), i.chat_key_present, if i.chat_key_present { String::new() } else { t("diag.d.needsKey", &[]) }));
     let path = std::env::var_os("PATH").unwrap_or_default();
     let ext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
     for cmd in CLIS {
         let found = on_path(cmd, &path, &ext);
         // a CLI that isn't installed is not a fault: only the ones found are listed as working
         v.push(match found {
-            Some(p) => Line::new(format!("Chat: {cmd} command"), true, p.display().to_string()),
-            None => Line::note(format!("Chat: {cmd} command"), "not installed (not on PATH)".to_string()),
+            Some(p) => Line::new(t("diag.c.command", &[("cmd", cmd)]), true, p.display().to_string()),
+            None => Line::note(t("diag.c.command", &[("cmd", cmd)]), t("diag.d.notOnPath", &[])),
         });
     }
     // the chat apps are optional and off until set up
     v.push(match i.extension_heard_secs_ago {
-        Some(s) => Line::new("Browser extension", true, format!("last heard {s} s ago")),
-        None => Line::note("Browser extension".to_string(), "not paired, or no chat tab open".to_string()),
+        Some(s) => Line::new(t("diag.c.extension", &[]), true, t("diag.d.heard", &[("s", &s.to_string())])),
+        None => Line::note(t("diag.c.extension", &[]), t("diag.d.notPaired", &[])),
     });
     v
 }
@@ -124,7 +126,7 @@ mod tests {
             chat_provider: "Claude".into(), ..Default::default()
         };
         let t = report_text(&checks(&i));
-        assert!(t.contains("✗ Claude Code — hooks installed, not connected"));
+        assert!(t.contains("✗ Claude Code — found, not connected"));
         assert!(!t.contains("Gemini") && !t.contains("Off"));
         assert!(t.contains("✗ Connector: Spotify — token expired"));
         assert!(t.contains("✗ Chat: Claude — needs a key"));

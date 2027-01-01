@@ -37,14 +37,38 @@ pub struct Voices {
     on_change: Box<dyn Fn() + Send + Sync>,
 }
 
+fn failed(why: &str) -> String { pebble_core::t("x.voice.failed", &[("why", why)]) }
+
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() }
 
 fn fetch(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
-    let mut res = crate::providers::agent(Some(timeout)).get(url).call().map_err(|e| format!("the download failed ({e})"))?;
-    if !res.status().is_success() { return Err(format!("the download failed ({})", res.status().as_u16())) }
+    let mut res = crate::providers::agent(Some(timeout)).get(url).call().map_err(|e| failed(&e.to_string()))?;
+    if !res.status().is_success() { return Err(failed(res.status().as_str())) }
     let mut data = vec![];
-    res.body_mut().as_reader().read_to_end(&mut data).map_err(|e| format!("the download failed ({e})"))?;
+    res.body_mut().as_reader().read_to_end(&mut data).map_err(|e| failed(&e.to_string()))?;
     Ok(data)
+}
+
+/// A big file to `path`, picking up where a dropped or timed-out try stopped (a Range request from what is there):
+/// up to 5 tries of 10 minutes each, so a slow line gets there instead of starting over every time.
+fn fetch_to(url: &str, path: &Path) -> Result<(), String> {
+    let mut last = String::new();
+    for _ in 0..5 {
+        let have = std::fs::metadata(path).map_or(0, |m| m.len());
+        let req = crate::providers::agent(Some(Duration::from_secs(600))).get(url);
+        let req = if have > 0 { req.header("range", format!("bytes={have}-")) } else { req };
+        let mut res = match req.call() { Ok(r) => r, Err(e) => { last = failed(&e.to_string()); continue } };
+        let status = res.status().as_u16();
+        if status == 416 && have > 0 { return Ok(()) } // all of it is here already
+        if !res.status().is_success() { return Err(failed(&status.to_string())) }
+        // 206: the rest, after what is there; 200: the server sent all of it again
+        let mut file = std::fs::OpenOptions::new().create(true).write(true).append(status == 206).truncate(status != 206).open(path).map_err(|e| e.to_string())?;
+        match std::io::copy(&mut res.body_mut().as_reader(), &mut file) {
+            Ok(_) => return Ok(()),
+            Err(e) => last = failed(&e.to_string()),
+        }
+    }
+    Err(last)
 }
 
 /// A voice's settings for the 2023 engine: newer voices list a few two-letter phonemes ("aɪ") that it refuses to load;
@@ -103,7 +127,7 @@ impl Voices {
 
     fn unpack(&self, url: &str, sha256: &str) -> Result<(), String> {
         let zip = fetch(url, Duration::from_secs(600))?;
-        if hex(&Sha256::digest(&zip)) != sha256 { return Err("the download does not match".into()) }
+        if hex(&Sha256::digest(&zip)) != sha256 { return Err(pebble_core::t("x.voice.mismatch", &[])) }
         let io = |e: std::io::Error| e.to_string();
         std::fs::create_dir_all(&self.dir).map_err(io)?;
         let (file, out) = (self.dir.join("piper.zip"), self.dir.join("piper-unzip"));
@@ -112,7 +136,7 @@ impl Voices {
         let q = |p: &Path| format!("'{}'", p.display().to_string().replace('\'', "''"));
         let ok = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &format!("Expand-Archive -LiteralPath {} -DestinationPath {} -Force", q(&file), q(&out))])
             .creation_flags(NO_WINDOW).status().is_ok_and(|s| s.success());
-        if !ok { return Err("could not unpack it".into()) }
+        if !ok { return Err(pebble_core::t("x.voice.unpack", &[])) }
         let _ = std::fs::remove_dir_all(&self.engine);
         std::fs::rename(out.join("piper"), &self.engine).map_err(io)?; // the zip holds one folder, piper/
         let _ = std::fs::remove_dir_all(&out);
@@ -172,9 +196,12 @@ impl Voices {
         if files.is_empty() { return Err(format!("{voice}: not in the voices list")) }
         std::fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
         for (remote, md5) in files {
-            let data = fetch(&format!("{HUB}{remote}"), Duration::from_secs(600)).map_err(|e| format!("{voice}: {e}"))?;
-            if hex(&Md5::digest(&data)) != md5 { return Err(format!("{voice}: the download does not match")) }
             let local = self.dir.join(remote.rsplit('/').next().unwrap_or(&remote));
+            let dl = local.with_extension("download");
+            fetch_to(&format!("{HUB}{remote}"), &dl).map_err(|e| format!("{voice}: {e}"))?;
+            let data = std::fs::read(&dl).map_err(|e| e.to_string())?;
+            let _ = std::fs::remove_file(&dl);
+            if hex(&Md5::digest(&data)) != md5 { return Err(format!("{voice}: {}", pebble_core::t("x.voice.mismatch", &[]))) }
             let part = local.with_extension("part");
             std::fs::write(&part, if remote.ends_with(".json") { for_this_engine(&data) } else { data }).map_err(|e| e.to_string())?;
             std::fs::rename(&part, &local).map_err(|e| e.to_string())?;

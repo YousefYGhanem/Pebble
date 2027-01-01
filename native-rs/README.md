@@ -1,4 +1,4 @@
-# Pebble Native (experimental)
+# Pebble Native (beta)
 
 Pebble rebuilt as a native Windows app in Rust: no web view, Node or .NET. The plan is [ROADMAP.md](ROADMAP.md); what
 already works, feature by feature against Pebble 0.5.3, is [PARITY.md](PARITY.md).
@@ -23,7 +23,7 @@ cargo run --release -- --quit           # quit the running copy
 
 | Crate | What it is |
 | --- | --- |
-| `pebble-core` | settings (Electron Pebble's JSON shape), themes, the words (`i18n/en.json`), log, DPAPI secrets |
+| `pebble-core` | settings (Electron Pebble's JSON shape), themes, the words (`i18n/`, nine languages), log, DPAPI secrets |
 | `pebble-ui` | the toolkit: Direct2D and DirectWrite, the layered island window, flexbox layout (taffy), springs, text fields with IME, accessibility (AccessKit) |
 | `pebble-island` | the island: its outline, Pip, modes and pages |
 | `pebble-update` | updates from `native-v*` GitHub pre-releases, verified with an ed25519 signature |

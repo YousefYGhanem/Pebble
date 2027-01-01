@@ -25,13 +25,17 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
         let h = ui.text(&tv("notSaved", &[("error", e)]), &ui.pal.font(0.93).wrapped(), ui.x + 12.0, ui.y + 8.0, ui.w - 24.0, ui.pal.error)?;
         ui.y += h + 22.0;
     }
+    if let Some(n) = &v.note {
+        let h = ui.text(n, &ui.pal.font(0.93).wrapped(), ui.x + 12.0, ui.y + 8.0, ui.w - 24.0, ui.pal.muted)?;
+        ui.y += h + 22.0;
+    }
     let b = |p: &str| get(&s, p).as_bool().unwrap_or(false);
     let toggle = |p: &str| set(p, json!(!get(&s, p).as_bool().unwrap_or(false)));
     match tab {
         Tab::General => {
             ui.h1(&t("tab.general"), None)?;
             ui.card()?;
-            ui.select_row(&t("general.language"), Some(&t("general.languageHint")), "language", vec![choice("English".into(), true, set("general.language", json!("en")))])?;
+            ui.select_row(&t("general.language"), Some(&t("general.languageHint")), "language", languages(v))?;
             ui.switch_row(&t("general.startWithWindows"), None, v.settings.general.start_with_windows, toggle("general.startWithWindows"))?;
             for key in SHORTCUTS {
                 let path = format!("general.{key}");
@@ -50,10 +54,10 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             // updates
             ui.h2(&t("update.title"), Some(&v.version))?;
             ui.card()?;
-            ui.switch_row(&t("update.auto"), Some(&t("update.autoHint")), v.settings.general.updates, toggle("general.updates"))?;
             let (state, version, percent, error) = &v.update;
+            if state != "store" { ui.switch_row(&t("update.auto"), Some(&t("update.autoHint")), v.settings.general.updates, toggle("general.updates"))?; }
             let line = tv(&format!("update.{state}"), &[("version", version), ("percent", &percent.to_string()), ("error", error)]);
-            let button = match state.as_str() { "ready" => Some((t("update.install"), Act::InstallUpdate, false)), "off" => None,
+            let button = match state.as_str() { "ready" => Some((t("update.install"), Act::InstallUpdate, false)), "off" | "store" => None,
                 busy => Some((t("update.check"), Act::CheckUpdate, busy == "checking" || busy == "downloading")) };
             let bw = match &button { Some((l, _, _)) => ui.button_size(l)?, None => 0.0 };
             let f = ui.row(&line, None, None, bw, 30.0)?;
@@ -74,14 +78,15 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             ui.switch_row(&t("notify.peeks"), Some(&t("notify.peeksHint")), b("features.peeks"), toggle("features.peeks"))?;
             ui.switch_row(&t("notify.batteries"), Some(&t("notify.batteriesHint")), b("features.batteries"), toggle("features.batteries"))?;
             ui.switch_row(&t("notify.usage"), Some(&t("notify.usageHint")), b("features.usageAlerts"), toggle("features.usageAlerts"))?;
+            ui.switch_row(&t("notify.awake"), Some(&t("notify.awakeHint")), b("features.keepAwake"), toggle("features.keepAwake"))?;
             ui.end()?;
 
-            // Native only for now (settings.json in Electron): words not in en.json yet
-            ui.h2("Rest", Some("connectors and PC readings pause, and catch up when you're back"))?;
+            // Native only for now (settings.json in Electron)
+            ui.h2(&t("nat.rest"), Some(&t("nat.restHint")))?;
             ui.card()?;
-            ui.switch_row("While you're away", None, b("features.rest.away"), toggle("features.rest.away"))?;
-            ui.switch_row("While a game or video is full screen", None, b("features.rest.games"), toggle("features.rest.games"))?;
-            ui.switch_row("On battery", None, b("features.rest.battery"), toggle("features.rest.battery"))?;
+            ui.switch_row(&t("nat.restAway"), None, b("features.rest.away"), toggle("features.rest.away"))?;
+            ui.switch_row(&t("nat.restGames"), None, b("features.rest.games"), toggle("features.rest.games"))?;
+            ui.switch_row(&t("nat.restBattery"), None, b("features.rest.battery"), toggle("features.rest.battery"))?;
             ui.end()?;
         }
         Tab::Island => {
@@ -149,12 +154,12 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             }
             ui.seg_row(&t("look.motion"), None, ["system", "full", "reduced"].map(|x| choice(t(&format!("motion.{x}")), v.settings.motion.mode == x, set("motion.mode", json!(x)))).to_vec())?;
             // motion.speed: settings.json only in Electron
-            let f = ui.row("Motion speed", Some(&format!("{}×", num(v.settings.motion.speed))), None, 200.0, 24.0)?;
-            ui.slider(f, "speed", "Motion speed", v.settings.motion.speed as f32, 0.5, 2.0, 0.1, |x| set("motion.speed", json!((x * 10.0).round() / 10.0)))?;
-            let f = ui.col(&t("look.icon"), Some(&t("look.iconHint")), 74.0)?;
-            for (n, id) in ["lavender", "cream", "graphite"].into_iter().enumerate() {
+            let f = ui.row(&t("nat.speed"), Some(&format!("{}×", num(v.settings.motion.speed))), None, 200.0, 24.0)?;
+            ui.slider(f, "speed", &t("nat.speed"), v.settings.motion.speed as f32, 0.5, 2.0, 0.1, |x| set("motion.speed", json!((x * 10.0).round() / 10.0)))?;
+            let f = ui.col(&t("look.icon"), Some(&t("nat.iconHint")), 74.0)?;
+            for (n, (id, art)) in [("lavender", "copper"), ("cream", "blackpearl"), ("graphite", "graphite")].into_iter().enumerate() {
                 let cell = Frame { x: f.x + n as f32 * 96.0, y: f.y, w: 88.0, h: 74.0 };
-                look_cell(ui, cell, id, &t(&format!("icon.{id}")), v.settings.general.icon == id, set("general.icon", json!(id)), v)?;
+                look_cell(ui, cell, Some(n), id, &t(&format!("icon.{art}")), v.settings.general.icon == id, set("general.icon", json!(id)), v)?;
             }
             ui.end()?;
             ui.link(&t("look.themesFolder"), On::Act(Act::Open("themes")))?;
@@ -192,8 +197,9 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             let f = ui.col("", None, 74.0)?;
             for (n, id) in pip::LOOKS.iter().enumerate() {
                 let label = match *id { "theme" => t("pipLook.theme"), "custom" => t("pipLook.custom"), x => t(&format!("icon.{x}")) };
-                look_cell(ui, Frame { x: f.x + n as f32 * 96.0, y: f.y, w: 88.0, h: 74.0 }, id, &label, p.look == *id, set("pip.look", json!(id)), v)?;
+                look_cell(ui, Frame { x: f.x + n as f32 * 96.0, y: f.y, w: 88.0, h: 74.0 }, None, id, &label, p.look == *id, set("pip.look", json!(id)), v)?;
             }
+            ui.seg_row(&t("pipLook.style"), Some(&t("pipLook.styleHint")), pebble_core::settings::PIP_STYLES.iter().map(|id| choice(t(&format!("pipLook.{id}")), p.style == *id, set("pip.style", json!(id)))).collect())?;
             if p.look == "custom" {
                 for k in ["body", "visor"] {
                     let f = ui.row(&t(&format!("pipLook.{k}")), None, None, 40.0, 28.0)?;
@@ -221,11 +227,12 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
                 outfits.push((id.to_string(), t_or(&format!("o.{id}"), id), ok, (!ok).then_some(hint)));
             }
             outfits.extend(v.pip.custom.iter().map(|id| (id.clone(), id.clone(), true, Some(t("pip.yours")))));
-            let f = ui.col("Outfit", None, ((outfits.len() as f32 / 4.0).ceil()) * 46.0)?;
+            let f = ui.col(&t("nat.outfit"), None, ((outfits.len() as f32 / 4.0).ceil()) * 46.0)?;
             for (n, (id, name, ok, hint)) in outfits.into_iter().enumerate() {
                 let cell = Frame { x: f.x + (n % 4) as f32 * (f.w / 4.0), y: f.y + (n / 4) as f32 * 46.0, w: f.w / 4.0 - 8.0, h: 40.0 };
                 let on = p.outfit == id;
-                ui.rect(cell.x, cell.y, cell.w, cell.h, 8.0, if on { ui.pal.accent } else if ui.hovered(cell) && ok { ui.pal.s3 } else { ui.pal.s2 })?;
+                ui.rect(cell.x, cell.y, cell.w, cell.h, 10.0, if on { ui.pal.accent } else if ui.hovered(cell) && ok { ui.pal.s3 } else { ui.pal.s2 })?;
+                if on { ui.pal.raise(ui.c, cell, 10.0)?; } else { ui.pal.edge(ui.c, cell, 10.0)?; }
                 let (fg, a) = (if on { ui.pal.on_accent } else { ui.pal.text }, if ok { 1.0 } else { 0.45 });
                 let th = ui.text(&name, &ui.pal.font(0.88), cell.x + 10.0, cell.y + if hint.is_some() { 4.0 } else { 11.0 }, cell.w - 16.0, fg.alpha(a))?;
                 if let Some(h) = &hint { ui.text(h, &ui.pal.font(0.76), cell.x + 10.0, cell.y + 5.0 + th, cell.w - 16.0, if on { fg } else { ui.pal.muted })?; }
@@ -234,7 +241,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             }
             ui.end()?;
             ui.link(&t("pip.addOutfit"), On::Act(Act::Open("outfits")))?;
-            ui.link("See every mood and outfit large", On::Act(Act::Gallery))?;
+            ui.link(&t("nat.gallery"), On::Act(Act::Gallery))?;
         }
         Tab::Agents => {
             ui.h1(&t("tab.agents"), None)?;
@@ -261,7 +268,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             let models = v.chat_models.as_ref().filter(|m| m.provider == c.provider);
             ui.h1(&t("tab.chat"), None)?;
             ui.card()?;
-            let opts = pebble_ai::PROVIDERS.iter().map(|x| choice(x.name.into(), x.id == c.provider, Act::Set(json!({ "chat": { "provider": x.id, "model": "" } })))).collect();
+            let opts = pebble_ai::PROVIDERS.iter().map(|x| choice(t_or(&format!("p.{}", x.id), x.name), x.id == c.provider, Act::Set(json!({ "chat": { "provider": x.id, "model": "" } })))).collect();
             ui.select_row(&t("chat.who"), Some(&t(if c.provider == "free" { "chat.freeHint" } else { "chat.whoHint" })), "provider", opts)?;
             let hint = match models { Some(m) if m.loading => t("chat.modelsLoading"), Some(Models { error: Some(e), .. }) => tv("chat.modelsError", &[("error", e)]), _ => t("chat.modelHint") };
             let default = if prov.model.is_empty() { t("chat.cliDefault") } else { prov.model.to_string() };
@@ -270,6 +277,8 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             if !c.model.is_empty() && !list.iter().any(|(id, _)| *id == c.model) { opts.push(choice(c.model.clone(), true, set("chat.model", json!(c.model)))); }
             opts.extend(list.iter().map(|(id, name)| choice(if name == id { id.clone() } else { format!("{name} ({id})") }, *id == c.model, set("chat.model", json!(id)))));
             ui.select_row(&t("chat.model"), Some(&hint), "model", opts)?;
+            ui.switch_row(&tv("chat.actions", &[("pip", &v.settings.pip.name)]), Some(&t("chat.actionsHint")), c.actions, toggle("chat.actions"))?;
+            ui.switch_row(&t("chat.voiceSend"), Some(&t("chat.voiceSendHint")), c.voice_send, toggle("chat.voiceSend"))?;
             ui.switch_row(&t("chat.readAloud"), Some(&t("chat.readAloudHint")), c.read_aloud, toggle("chat.readAloud"))?;
             let engine = v.voice_engine.as_str();
             let hint = if c.voice != "natural" { t("chat.voiceWindowsHint") } else if engine == "downloading" { t("chat.voiceDownloading") }
@@ -295,7 +304,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             ui.card()?;
             let q = &v.settings.quick;
             let mut opts = vec![choice(t("quick.auto"), q.translate_to == "auto", set("quick.translateTo", json!("auto")))];
-            opts.extend(pebble_quick::LANG_NAMES.iter().map(|(code, name)| choice(name.to_string(), q.translate_to == *code, set("quick.translateTo", json!(code)))));
+            opts.extend(pebble_quick::LANG_NAMES.iter().map(|(code, name)| choice(t_or(&format!("lang.{code}"), name), q.translate_to == *code, set("quick.translateTo", json!(code)))));
             ui.select_row(&t("quick.translateTo"), None, "translateTo", opts)?;
             ui.switch_row(&t("quick.tools"), Some(&t("quick.toolsHint")), q.tools, toggle("quick.tools"))?;
             ui.switch_row(&t("quick.copyToAi"), Some(&t("quick.copyToAiHint")), q.copy_to_ai, toggle("quick.copyToAi"))?;
@@ -329,7 +338,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             ui.switch_row(&t("extras.clipboard"), Some(&t("extras.clipboardHint")), b("clipboard.enabled"), toggle("clipboard.enabled"))?;
             ui.switch_row(&t("extras.screenTime"), Some(&t("extras.screenTimeHint")), b("screenTime.enabled"), toggle("screenTime.enabled"))?;
             ui.end()?;
-            ui.h2(&t("guard.title"), None)?;
+            ui.h2(&t("guard.heading"), None)?;
             ui.card()?;
             ui.switch_row(&t("guard.enabled"), None, b("focusGuard.enabled"), toggle("focusGuard.enabled"))?;
             let f = ui.col(&t("guard.sites"), Some(&t("guard.sitesHint")), 110.0)?;
@@ -420,14 +429,13 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             ui.end()?;
 
             // Native only: Electron Pebble's things, brought over once
-            ui.h2("Import from Pebble", Some("settings, notes, to-dos, themes, outfits and history"))?;
+            ui.h2(&t("nat.import"), Some(&t("nat.importHint")))?;
             ui.card()?;
-            let (hint, label) = if v.imported { ("Imported. Pebble's own files are left as they were.", "Import again") }
-                else if v.pebble_found { ("Pebble's data was found on this PC. Run only one of the two at a time.", "Import") }
-                else { ("Pebble's data folder (%APPDATA%\\Pebble) was not found.", "Import") };
-            let w = ui.button_size(label)?;
-            let f = ui.row("Bring over what you set up in Pebble", Some(hint), None, w, 30.0)?;
-            ui.button(f.x, f.y, label, On::Act(Act::Import), !v.imported, !v.pebble_found)?;
+            let (hint, label) = if v.imported { ("nat.importDone", "nat.importAgain") } else if v.pebble_found { ("nat.importFound", "nat.importDo") } else { ("nat.importNone", "nat.importDo") };
+            let (hint, label) = (t(hint), t(label));
+            let w = ui.button_size(&label)?;
+            let f = ui.row(&t("nat.importRow"), Some(&hint), None, w, 30.0)?;
+            ui.button(f.x, f.y, &label, On::Act(Act::Import), !v.imported, !v.pebble_found)?;
             ui.end()?;
 
             // Diagnostics
@@ -474,6 +482,14 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             ui.button(f.x, f.y, &open, On::Local("report:open".into()), true, waiting)?;
             ui.end()?;
 
+            ui.card()?;
+            let sure = ui.st.local.contains("removing");
+            let (label, on) = if sure { ("advanced.removeAllConfirm", On::Act(Act::RemoveEverywhere)) } else { ("advanced.remove", On::Local("removing".into())) };
+            let w = ui.button_size(&t(label))?;
+            let f = ui.row(&t("advanced.removeAll"), Some(&t("nat.removeAllHint")), None, w, 30.0)?;
+            ui.button(f.x, f.y, &t(label), on, sure, false)?;
+            ui.end()?;
+
             let y = ui.y + 6.0;
             let mut x = ui.x;
             let clearing = ui.st.local.contains("clearing");
@@ -497,12 +513,17 @@ fn token<'a>(tok: &'a pebble_core::theme::Tokens, k: &str) -> &'a str {
         "running" => &tok.running, "done" => &tok.done, "error" => &tok.error, _ => &tok.question }
 }
 
+/// Every language Pebble Native speaks, by its own name.
+pub fn languages(v: &View) -> Vec<(String, bool, Act)> {
+    pebble_core::i18n::languages().map(|(id, name)| choice(name.into(), v.settings.general.language == id, set("general.language", json!(id)))).collect()
+}
+
 /// A folded part (details in App.svelte): its summary line; true while it is open.
 fn fold(ui: &mut Ui, id: &str, label: &str) -> Result<bool> {
     let key = format!("fold:{id}");
     let open = ui.st.local.contains(&key);
     ui.y += 14.0;
-    let t = ui.layout(&format!("{} {label}", if open { "▾" } else { "▸" }), &ui.pal.font(1.0).semibold(), ui.w)?;
+    let t = ui.layout(&format!("{} {label}", if open { "▾" } else if ui.c.turned() { "◂" } else { "▸" }), &ui.pal.font(1.0).semibold(), ui.w)?;
     let f = Frame { x: ui.x, y: ui.y, w: t.width + 12.0, h: t.height + 8.0 };
     ui.c.text(&t, f.x + 4.0, f.y + 4.0, ui.pal.text);
     ui.hit(f, On::Local(key), label, pebble_ui::a11y::Role::Button)?;
@@ -513,18 +534,35 @@ fn fold(ui: &mut Ui, id: &str, label: &str) -> Result<bool> {
 }
 
 /// A look to choose (Pip's look, the app icon): Pip in those colours with its name under him.
-fn look_cell(ui: &mut Ui, f: Frame, look: &str, label: &str, on: bool, act: Act, v: &View) -> Result<()> {
+/// icon: which app icon to show instead of Pip in that look
+fn look_cell(ui: &mut Ui, f: Frame, icon: Option<usize>, look: &str, label: &str, on: bool, act: Act, v: &View) -> Result<()> {
     let hover = ui.hovered(f);
-    ui.rect(f.x, f.y, f.w, f.h, 10.0, if hover { ui.pal.s3 } else { ui.pal.s2 })?;
-    if on { let p = ui.c.gfx.rrect(f.x, f.y, f.w, f.h, 10.0, 10.0)?; ui.c.stroke(&p, ui.pal.accent, 2.0); }
+    ui.rect(f.x, f.y, f.w, f.h, 12.0, if on { ui.pal.accent.alpha(0.14) } else if hover { ui.pal.s3 } else { ui.pal.s2 })?;
+    if !on { ui.pal.edge(ui.c, f, 12.0)?; }
+    if on { let p = ui.c.gfx.rrect(f.x, f.y, f.w, f.h, 12.0, 12.0)?; ui.c.stroke(&p, ui.pal.accent, 2.0); }
     let p = &v.settings.pip;
     let (body, visor) = pip::colors(look, &p.body, &p.visor, &v.theme.tokens);
-    pip::draw(ui.c, &PipLook { x: f.x + f.w / 2.0, y: f.y + 28.0, size: 26.0, mood: Mood::Idle, color: ui.pal.running, body, visor, ..Default::default() })?;
+    if let Some(n) = icon {
+        if let Some(img) = icon_picture(n) { ui.c.image(&img, f.x + f.w / 2.0 - 22.0, f.y + 7.0, 44.0, 44.0, 0.0, 1.0)?; }
+    } else { pip::draw(ui.c, &PipLook { x: f.x + f.w / 2.0, y: f.y + 28.0, size: 26.0, mood: Mood::Idle, color: ui.pal.running, body, visor, pearl: pearl_of(ui, p, false), ..Default::default() })?; }
     let t = ui.layout(label, &ui.pal.font(0.82), f.w - 6.0)?;
     ui.c.text(&t, f.x + (f.w - t.width) / 2.0, f.y + f.h - t.height - 6.0, if on { ui.pal.text } else { ui.pal.muted });
     ui.hit(f, On::Act(act), label, pebble_ui::a11y::Role::RadioButton)?;
     if let Some(h) = ui.hits.last_mut() { h.toggled = Some(on); }
     Ok(())
+}
+
+/// Pip at rest (or glad) as a pearl, if that is how he is drawn.
+pub(crate) fn pearl_of(ui: &Ui, p: &pebble_core::settings::Pip, glad: bool) -> Option<pebble_island::pearl::Pearl> {
+    use pebble_island::pearl::{Pearl, resting_glow};
+    (p.style == "pearl").then(|| Pearl::of(if glad { ui.pal.done } else { resting_glow(ui.pal.accent) }, !glad, pip::is_light(ui.pal.bg)))
+}
+
+/// The app icons (copper, black pearl, graphite), decoded once.
+fn icon_picture(n: usize) -> Option<pebble_ui::gfx::Image> {
+    const ART: [&[u8]; 3] = [include_bytes!("../../pebble-app/res/copper.png"), include_bytes!("../../pebble-app/res/blackpearl.png"), include_bytes!("../../pebble-app/res/graphite.png")];
+    thread_local!(static DONE: [std::cell::OnceCell<Option<pebble_ui::gfx::Image>>; 3] = const { [const { std::cell::OnceCell::new() }; 3] });
+    DONE.with(|d| d[n].get_or_init(|| pebble_ui::gfx::Image::decode(ART[n], 88).ok()).clone())
 }
 
 /// A secret: never shown; what you paste is saved (encrypted by the app) and the field empties.
@@ -630,6 +668,11 @@ fn pick(ui: &mut Ui, v: &View, c: &pebble_connectors::View, fl: &pebble_connecto
 
 /// The release notes that come with Pebble Native, newest first (add each release's file here).
 pub const NOTES: &[(&str, &str)] = &[
+    ("0.11.0", include_str!("../../../release-notes/0.11.0.md")),
+    ("0.10.0", include_str!("../../../release-notes/0.10.0.md")),
+    ("0.9.0", include_str!("../../../release-notes/0.9.0.md")),
+    ("0.8.0", include_str!("../../../release-notes/0.8.0.md")),
+    ("0.7.1", include_str!("../../../release-notes/0.7.1.md")),
     ("0.7.0", include_str!("../../../release-notes/0.7.0.md")),
     ("0.6.0", include_str!("../../../release-notes/0.6.0.md")),
     ("0.5.0", include_str!("../../../release-notes/0.5.0.md")),
@@ -654,11 +697,16 @@ fn whats_new(ui: &mut Ui, v: &View) -> Result<()> {
     let mut x = ui.x;
     for (i, (r, _)) in releases.iter().enumerate() {
         let label = if i == 0 { format!("{r} · {}", t("whatsnew.latest")) } else { r.to_string() };
+        // a narrow window: the next button goes on a new line, not past the edge
+        if x > ui.x && x + ui.button_size(&label)? > ui.x + ui.w { x = ui.x; ui.y += 36.0; }
         x += ui.button(x, ui.y, &label, On::Local(format!("release:{r}")), i == chosen, false)? + 6.0;
         if let Some(h) = ui.hits.last_mut() { h.role = pebble_ui::a11y::Role::Tab; h.toggled = Some(i == chosen); }
     }
     ui.y += 46.0;
     let Some((r, text)) = releases.get(chosen) else { return Ok(()) };
+    // the notes are in English: from left to right on a turned window too
+    let turned = ui.c.turned();
+    if turned { ui.c.turn(ui.x, ui.w); }
     ui.h2(&format!("Pebble Native {r}"), None)?;
     for line in text.lines() {
         let plain = line.replace("**", "").replace('`', "");
@@ -671,5 +719,6 @@ fn whats_new(ui: &mut Ui, v: &View) -> Result<()> {
         };
         ui.y += ui.text(&body, &ui.pal.font(0.95).wrapped(), ui.x + indent, ui.y, ui.w - indent - 8.0, ui.pal.text)? + 5.0;
     }
+    if turned { ui.c.turn(ui.x, ui.w); }
     Ok(())
 }
