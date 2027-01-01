@@ -523,13 +523,16 @@ impl Canvas<'_> {
 
     /// A round-capped line (Pip's happy eyes, checkmarks).
     pub fn stroke_round(&self, p: &Path, c: Color, width: f32) -> Result<()> {
-        unsafe {
-            let style = self.gfx.d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES {
-                startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default()
-            }, None)?;
-            self.rt.DrawGeometry(&p.0, self.solid(c), width, &style);
-        }
+        unsafe { self.rt.DrawGeometry(&p.0, self.solid(c), width, &self.round()?) };
         Ok(())
+    }
+
+    fn round(&self) -> Result<ID2D1StrokeStyle> {
+        unsafe {
+            self.gfx.d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES {
+                startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, ..Default::default()
+            }, None)
+        }
     }
 
     /// A dashed round-capped line: `dash` and `gap` in px, the pattern moved along by `offset` px (a running line).
@@ -580,12 +583,28 @@ impl Canvas<'_> {
         unsafe { self.rt.FillEllipse(&D2D1_ELLIPSE { point: v(cx, cy), radiusX: r, radiusY: r }, self.solid(c)) }
     }
 
-    fn vertical(&self, y0: f32, top: Color, y1: f32, bottom: Color) -> Result<ID2D1LinearGradientBrush> {
+    fn linear(&self, [x0, y0, x1, y1]: [f32; 4], stops: &[(f32, Color)]) -> Result<ID2D1LinearGradientBrush> {
         unsafe {
-            let stops = [D2D1_GRADIENT_STOP { position: 0.0, color: color(top) }, D2D1_GRADIENT_STOP { position: 1.0, color: color(bottom) }];
+            let stops: Vec<_> = stops.iter().map(|(p, c)| D2D1_GRADIENT_STOP { position: *p, color: color(*c) }).collect();
             let coll = self.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
-            self.rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v(0.0, y0), endPoint: v(0.0, y1) }, None, &coll)
+            self.rt.CreateLinearGradientBrush(&D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: v(x0, y0), endPoint: v(x1, y1) }, None, &coll)
         }
+    }
+
+    /// Fills p with a gradient along the line (x0, y0, x1, y1).
+    pub fn fill_linear(&self, p: &Path, line: [f32; 4], stops: &[(f32, Color)]) -> Result<()> {
+        unsafe { self.rt.FillGeometry(&p.0, &self.linear(line, stops)?, None) };
+        Ok(())
+    }
+
+    /// Strokes p, round-capped, with a gradient along the line (x0, y0, x1, y1).
+    pub fn stroke_linear(&self, p: &Path, line: [f32; 4], stops: &[(f32, Color)], width: f32) -> Result<()> {
+        unsafe { self.rt.DrawGeometry(&p.0, &self.linear(line, stops)?, width, &self.round()?) };
+        Ok(())
+    }
+
+    fn vertical(&self, y0: f32, top: Color, y1: f32, bottom: Color) -> Result<ID2D1LinearGradientBrush> {
+        self.linear([0.0, y0, 0.0, y1], &[(0.0, top), (1.0, bottom)])
     }
 
     /// Fills p with a vertical gradient from y0 (top colour) to y1 (bottom colour).

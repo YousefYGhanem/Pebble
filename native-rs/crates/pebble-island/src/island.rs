@@ -9,7 +9,8 @@ use crate::feel::{self, Tone};
 use crate::light::Track;
 use crate::pip::{self, Mood, PipLook};
 use crate::skins;
-use crate::shape::{self, Box};
+use crate::pearl::{self, Tint};
+use crate::shape::{self, BUMP_ROOM, Box, Bump};
 use crate::ui::{Action, FieldId, Hit, Pal, SliderId, Style, Ui};
 use crate::words;
 use pebble_core::settings::Settings;
@@ -111,6 +112,11 @@ pub struct Island {
     split: Spring,
     pip_s: Spring,
     light: crate::light::Light,
+    /// the pearl: his colour flows into the next one in step with the light (0–100), his eyes into the next mood's (×100)
+    tint: Tint,
+    was: Option<Tint>,
+    fade: Spring,
+    eye: [Spring; 8],
     /// since when the light runs round the edge (island seconds)
     lap_at: Option<f32>,
     /// the pixels it runs along
@@ -197,7 +203,7 @@ impl Island {
             settings, theme, pal, sessions: vec![], usage: vec![], history: vec![], open: false, tucked: false, phase: Phase::Hello,
             page: Page::default(), page_id: PageId::Home, day: Day::default(), chat: Default::default(), views: Views::default(), glide: Default::default(), press: None, pressed_at: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
             rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
-            look_x: Spring::new(0.0), look_y: Spring::new(0.0), split: Spring::new(0.0), pip_s: Spring::new(20.0), light: Default::default(), lap_at: None, track: None, ring: None, poses: Default::default(), stage: None, was_big: false, kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, game: false, game_tuck: false, blink_at: -10.0, wink: false,
+            look_x: Spring::new(0.0), look_y: Spring::new(0.0), split: Spring::new(0.0), pip_s: Spring::new(20.0), light: Default::default(), tint: Tint { color: Color::rgb(0xd9, 0x79, 0x3c), calm: true, dim: false }, was: None, fade: Spring::new(100.0), eye: pearl::eyes(Mood::Idle).map(|v| Spring::new(v * 100.0)), lap_at: None, track: None, ring: None, poses: Default::default(), stage: None, was_big: false, kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, game: false, game_tuck: false, blink_at: -10.0, wink: false,
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
             pip_done: 0, custom_outfits: vec![], day_start_ms: pebble_core::time::now_ms(),
             mouse: None, hover_since: None, left_at: None, focus: None, fields: HashMap::new(), picked: BTreeMap::new(), ask_shown: None, peek: None, dropping: false,
@@ -221,6 +227,7 @@ impl Island {
         }
         self.shine();
         self.light.snap();
+        self.still_face();
         self.lap_at = Some(self.t - 1.0);
         self.split = Spring::new(if self.split_status().is_some() { SPLIT_W } else { 0.0 });
     }
@@ -327,7 +334,7 @@ impl Island {
     }
 
     /// How far down the window the island reaches (app px).
-    pub fn bottom(&self) -> f32 { let b = self.bounds(); b.y + b.h }
+    pub fn bottom(&self) -> f32 { let b = self.bounds(); b.y + b.h + if b.bump.is_some() { shape::BUMP_ROOM } else { 0.0 } }
 
     /// How far down anything is drawn while a small island rests in place (app px, the floating look's shadow counted).
     /// None: it moves, is open or throws confetti, so all of the window may be drawn.
@@ -348,17 +355,17 @@ impl Island {
 
     /// Pip's light: its colour, how strong (0–100), and where it comes from when that is not Pip (from the centre).
     fn lit(&self) -> (Color, f32, Option<f32>) {
-        let (pal, mode, shown) = (&self.pal, self.mode(), self.shown());
+        let (pal, mode, shown, accent) = (&self.pal, self.mode(), self.shown(), self.glow());
         let status = shown.first().map_or(Status::Ready, |s| s.status);
-        let song = self.album.unwrap_or(pal.accent);
+        let song = self.album.unwrap_or(accent);
         let w = self.rect.target().w / 2.0;
         match mode {
             Mode::Ask => (pal.question, 85.0, None),
             Mode::Open => match self.page_id {
                 PageId::Music if self.day.music_on && self.day.media.is_some() => (song, 40.0, Some(if pebble_core::i18n::rtl() { w - 100.0 } else { 100.0 - w })),
                 PageId::Agents if status != Status::Ready => (pal.status(status), 45.0, None),
-                PageId::Chat => (pal.accent, if self.chat.busy { 100.0 } else { 40.0 }, None),
-                _ => (pal.accent, 30.0, None),
+                PageId::Chat => (accent, if self.chat.busy { 100.0 } else { 40.0 }, None),
+                _ => (accent, 30.0, None),
             },
             Mode::Medium => match self.line(&shown) {
                 Line::Strip | Line::Drop => (pal.text, 0.0, None),
@@ -366,16 +373,38 @@ impl Island {
                 Line::Peek => (if self.peek.as_ref().is_some_and(|p| p.0.warn) { pal.question } else { pal.done }, 40.0, None),
                 Line::Reminder => (pal.question, 45.0, None),
                 Line::Agent => (pal.status(status), if status == Status::Running { 55.0 } else { 75.0 }, None),
-                _ => (pal.accent, 35.0, None),
+                _ => (accent, 35.0, None),
             },
-            _ => (pal.text, if mode == Mode::Tucked { 0.0 } else if self.peeking() { 18.0 } else { 10.0 }, None),
+            _ if mode == Mode::Tucked => (accent, 0.0, None),
+            _ if self.pearl() => (accent, if self.peeking() { 24.0 } else { 16.0 }, None),
+            _ => (pal.text, if self.peeking() { 18.0 } else { 10.0 }, None),
         }
     }
 
     fn shine(&mut self) {
         let (color, power, x) = self.lit();
         self.light.aim(color, power, x.unwrap_or(self.eye_dx.target));
+        // the pearl's colour: what the agent does, else the song's or his own, paler
+        let (shown, mood) = (self.shown(), self.mood());
+        let status = shown.first().map_or(Status::Ready, |s| s.status);
+        let tint = if status != Status::Ready { Tint { color: self.pal.status(status), calm: false, dim: false } } else {
+            Tint { color: self.album.filter(|_| self.line(&shown) == Line::Music).unwrap_or(self.glow()), calm: true, dim: mood == Mood::Sleepy }
+        };
+        if tint != self.tint {
+            self.was = Some(std::mem::replace(&mut self.tint, tint));
+            self.fade = Spring { target: 100.0, ..Spring::new(0.0) };
+        }
+        for (sp, v) in self.eye.iter_mut().zip(pearl::eyes(mood)) { sp.target = v * 100.0; }
     }
+
+    /// The pearl's colour and eyes as they will be.
+    fn still_face(&mut self) { for sp in self.eye.iter_mut().chain([&mut self.fade]) { *sp = Spring::new(sp.target); } }
+
+    /// Pip is the glass pearl, who sits in a seat of the island (else the robot).
+    fn pearl(&self) -> bool { self.settings.pip.style == "pearl" }
+
+    /// The light where nothing says another colour.
+    fn glow(&self) -> Color { if self.pearl() { pearl::resting_glow(self.pal.accent) } else { self.pal.accent } }
 
     /// The game strip's items: what this PC gives of the chosen readings.
     fn strip_items(&self) -> (Vec<String>, bool) {
@@ -429,12 +458,12 @@ impl Island {
         let s = &self.settings.island;
         self.top.target = if s.style == "floating" && mode != Mode::Tucked { s.offset_top as f32 } else { 0.0 };
         let shown = self.shown();
-        let big_ask = self.big_ask();
+        let (big_ask, pearl) = (self.big_ask(), self.pearl()); // the pearl sits nearer the edge, which swells round him
         // an agent's line and question: in front, on the left; open: in the top right corner; thinking: in the middle of his page
         self.eye_dx.target = match mode {
             Mode::Medium => if self.agent_line(&shown) { 28.0 - t.w / 2.0 } else { t.w / 2.0 - 26.0 },
-            Mode::Ask => if big_ask { 62.0 - t.w / 2.0 } else { t.w / 2.0 - 30.0 },
-            Mode::Open => if self.stage.is_some() { 0.0 } else { t.w / 2.0 - 44.0 },
+            Mode::Ask => if big_ask { (if pearl { 46.0 } else { 62.0 }) - t.w / 2.0 } else { t.w / 2.0 - 30.0 },
+            Mode::Open => if self.stage.is_some() { 0.0 } else { t.w / 2.0 - if pearl { 32.0 } else { 44.0 } },
             _ => 0.0,
         };
         self.eye_y.target = match mode { Mode::Ask if !big_ask => 20.0, Mode::Open => self.stage.unwrap_or(28.0), _ => t.h / 2.0 };
@@ -634,7 +663,9 @@ impl Island {
         if big != self.was_big { self.was_big = big; self.retarget(); }
         self.shine();
         self.light.step(dt, speed);
-        if self.reduced() { self.light.snap(); }
+        self.fade.step(dt, 0.5 / speed, 1.0);
+        for sp in &mut self.eye { sp.step(dt, 0.3 / speed, 0.7); }
+        if self.reduced() { self.light.snap(); self.still_face(); }
         self.lap_at = if self.lapping() { self.lap_at.or(Some(t)) } else { None };
     }
 
@@ -688,7 +719,7 @@ impl Island {
     /// Something other than a blink or what `swaying` counts moves.
     pub fn moving(&self, t: f32) -> bool {
         let springs = [&self.top, &self.eyes, &self.eye_dx, &self.eye_y, &self.split, &self.pip_s, &self.look_x, &self.look_y];
-        !self.rect.settled() || springs.iter().any(|s| !s.settled()) || !self.light.settled() || self.kick_at.is_some()
+        !self.rect.settled() || springs.iter().any(|s| !s.settled()) || !self.light.settled() || self.pearl() && (!self.fade.settled() || self.eye.iter().any(|s| !s.settled())) || self.kick_at.is_some()
             // the tick of a finished task draws itself; the page row's pill slides; Pip's words land; the cover leans
             || self.was_big && self.shown().first().is_some_and(|s| self.now_ms - s.at < 1_200)
             || self.views.moves_until > t || self.glide.moving(t)
@@ -729,11 +760,28 @@ impl Island {
     /// Where Pip is now (x, y, size). A hat needs room: Pip gets a little smaller and sits a little lower in the small
     /// island; near the top edge low enough that the tallest hat, about 1.2 sizes above his middle, stays in.
     fn pip_place(&self, b: Box, hat: bool) -> (f32, f32, f32) {
-        let small = b.h < 60.0;
-        let size = self.pip_s.value.min(b.h * 0.8) * if hat && small { 0.8 } else { 1.0 };
+        let (small, pearl) = (b.h < 60.0, self.pearl());
+        let size = self.pip_s.value.min(b.h * 0.8) * if !(hat && small) { 1.0 } else if pearl { 0.9 } else { 0.8 }
+            * if pearl { 0.35 + 0.65 * self.eyes.value / 100.0 } else { 1.0 };
         let mid = self.eye_y.value.min((b.h / 2.0).max(b.h - size * 0.8));
-        let y = if !hat { mid } else if small { mid + size * 0.22 } else { mid.max(size * 1.22) };
-        (self.window_w / 2.0 + self.eye_dx.value * (b.w / self.rect.target().w.max(1.0)), b.y + y, size)
+        let r = size * if pearl { pearl::RADIUS } else { 0.65 };
+        let y = if !hat { mid }
+            // the pearl's hat may stick out above a floating island, never above the screen: there he sits lower, and his seat with him
+            else if pearl { mid.max(r * 1.62 - b.y.min(7.0)) }
+            else if small { mid + size * 0.22 } else { mid.max(size * 1.22) };
+        // with the island's squash, and always inside it, also while it still shrinks or grows
+        let far = (b.w / 2.0 - r - 3.0).max(0.0);
+        (self.window_w / 2.0 + (self.eye_dx.value * (b.w / self.rect.value().w.max(1.0))).clamp(-far, far), b.y + y, size)
+    }
+
+    /// The pearl's seat in the outline of the island b (k: its squash).
+    fn seat(&self, b: Box, k: f32) -> Option<Bump> {
+        if !self.pearl() || self.eyes.value <= 2.0 || b.h <= 14.0 || self.mode() == Mode::Tucked { return None }
+        let (x, y, size) = self.pip_place(b, self.has_hat());
+        let r = size * pearl::RADIUS;
+        // on the move the seat sinks back in, and it swells again where he stops
+        let sunk = (self.eye_dx.velocity.abs() * 0.008).min(5.0);
+        Some(Bump { x, y, r: ((r + pearl::seat_gap(r) - sunk) * (1.0 + k)).max(1.0), k: r * if r < pearl::BIG { 0.95 } else { 0.5 } })
     }
 
     fn has_hat(&self) -> bool { self.outfit().is_some_and(|o| pip::HATS.contains(&o.as_str()) || self.custom_outfits.iter().any(|(id, _)| *id == o)) }
@@ -751,7 +799,8 @@ impl Island {
         let v = self.rect.value();
         let k = self.kick_at.map_or(0.0, |at| jelly(self.t - at, JELLY));
         let (w, h) = (v.w * (1.0 + k), (v.h * (1.0 - k * 0.6)).max(0.0));
-        Box { x: self.window_w / 2.0 - w / 2.0, y: self.top.value, w, h, r: v.r }
+        let b = Box { x: self.window_w / 2.0 - w / 2.0, y: self.top.value, w, h, r: v.r, bump: None };
+        Box { bump: self.seat(b, k), ..b }
     }
 
     /// The point is on the island.
@@ -1165,7 +1214,7 @@ impl Island {
     fn split_ring(&self, b: Box, status: Status) -> Option<(Box, Color)> {
         let ((x, y, w, h), inset) = (self.split_box(b), 5.0);
         let (iw, ih) = (w - inset * 2.0, h - inset * 2.0);
-        (w > 0.5 && iw >= 4.0 && ih >= 4.0).then(|| (Box { x: x + inset, y: y + inset, w: iw, h: ih, r: ih / 2.0 }, Color { a: (w / 30.0).min(1.0), ..self.pal.status(status) }))
+        (w > 0.5 && iw >= 4.0 && ih >= 4.0).then(|| (Box { x: x + inset, y: y + inset, w: iw, h: ih, r: ih / 2.0, bump: None }, Color { a: (w / 30.0).min(1.0), ..self.pal.status(status) }))
     }
 
     /// How far round that ring its line has run (0–1).
@@ -1193,11 +1242,12 @@ impl Island {
         }
         let mut poses = std::mem::take(&mut self.poses);
         let (x, y, size) = self.pip_place(b, self.has_hat());
-        let (top, bottom) = ((y - size * 2.0).max(b.y), (y + size * 1.2).min(b.y + b.h));
+        let (top, bottom) = if self.pearl() { (y - size * 2.0, y + size * 1.2) } else { ((y - size * 2.0).max(b.y), (y + size * 1.2).min(b.y + b.h)) };
         let of = format!("{:?}", ((scale, b, x, y, size, mood, status), self.look_x.value, self.look_y.value, self.eyes.value, self.outfit(),
-            self.mode() == Mode::Open, self.day.focus.as_ref().map(|f| (f.left_s, f.total_s, f.on_break)), self.day.mic_muted));
+            self.tint, self.mode() == Mode::Open, self.day.focus.as_ref().map(|f| (f.left_s, f.total_s, f.on_break)), self.day.mic_muted));
         let t = if mood == Mood::Dancing && !self.reduced() { self.t } else { 0.0 };
         let done = poses.stamp(gfx, s, scale, of, t, (x - size * 1.6, top, size * 3.2, bottom - top), |c, t| {
+            if self.pearl() { return self.draw_pip(c, b, t) } // (his hat may stick out)
             let path = shape::path(c.gfx, b, self.settings.island.style == "notch")?;
             c.layer(&path, 1.0, |c| self.draw_pip(c, b, t))?
         });
@@ -1226,8 +1276,10 @@ impl Island {
             let around = 2.0 * (ring.w - ring.h) + std::f32::consts::PI * ring.h;
             c.stroke_dashed(&shape::path(c.gfx, ring, false)?, color, 2.5, around * 0.3, around * 0.7, -self.split_run() * around)?;
         }
+        let pip_t = if self.reduced() { 0.0 } else { self.t };
+        if self.pearl() { self.draw_pip(c, b, pip_t)?; }
         c.layer(&path, 1.0, |c| -> Result<()> {
-            self.draw_pip(c, b, if self.reduced() { 0.0 } else { self.t })?;
+            if !self.pearl() { self.draw_pip(c, b, pip_t)?; }
             if let Some((x, y, bars, h, color)) = self.views.wave.get() {
                 pages::wave(c, (x, y, bars, h), self.wave_color(color), self.day.level, self.t, self.reduced())?;
             }
@@ -1255,20 +1307,25 @@ impl Island {
         let ring = self.day.focus.as_ref().filter(|f| !f.on_break);
         let mic_off = self.day.mic_muted == Some(true);
         if openness > 0.02 && b.h > 14.0 && mode != Mode::Tucked {
+            let (r, on_light, rush) = (size * pearl::RADIUS, pip::is_light(pal.bg), (self.eye_dx.velocity.abs() * 1.2e-4).min(0.1));
+            let pearl = self.pearl().then(|| pearl::Pearl { tint: self.tint, was: self.was, fade: self.fade.value / 100.0, eye: Some(self.eye.map(|s| s.value / 100.0)), on_light });
+            if pearl.is_some() { pearl::draw_seat(c, px, py, r, on_light)?; }
+            // (the pearl stretches a little the way he goes)
+            let squash = if pearl.is_some() { squash + rush } else { squash };
             pip::draw(c, &PipLook {
-                x: px, y: py, size, mood, t: pip_t, squash,
+                pearl, x: px, y: py, size, mood, t: pip_t, squash,
                 color: if status == Status::Ready { crate::pip::resting_eyes(pal.text, visor) } else { pal.status(status) }, body, visor,
                 open: openness * match blink { Some(at) if !wink => (1.0 - 2.0 * at).abs(), _ => 1.0 }, wink: blink.is_some() && wink,
                 look_x, look_y, outfit: outfit.as_deref(), custom,
             })?;
             // a focus round: a ring round Pip that empties as the time passes
             if let Some(f) = ring && mode != Mode::Open {
-                let r = (size * 0.95).min(b.h / 2.0 - 2.0);
+                let r = if self.pearl() { r + 3.0 } else { (size * 0.95).min(b.h / 2.0 - 2.0) }; // the pearl's: the rim of his seat
                 let a0 = -std::f32::consts::FRAC_PI_2;
                 let left = (f.left_s as f32 / f.total_s.max(1) as f32).clamp(0.001, 1.0);
                 let arc = |to: f32| c.gfx.path().and_then(|mut b| { b.arc(px, py, r, r, a0, a0 + std::f32::consts::TAU * to); b.finish() });
                 c.stroke(&arc(0.9999)?, pal.s3, 2.0);
-                c.stroke_round(&arc(left)?, pal.accent, 2.0)?;
+                c.stroke_round(&arc(left)?, self.glow(), 2.0)?;
             }
             // every microphone muted: a red badge on Pip while the island rests or shows a line
             if mic_off && matches!(mode, Mode::Resting | Mode::Medium) {
@@ -1359,7 +1416,7 @@ impl Island {
         if self.dropping && b.h > 8.0 {
             let warm = Color::rgb(255, 209, 102);
             c.layer(&path, 1.0, |c| -> Result<()> {
-                let all = c.gfx.rrect(b.x, b.y, b.w, b.h, 0.0, 0.0)?;
+                let all = c.gfx.rrect(b.x - BUMP_ROOM, b.y - BUMP_ROOM, b.w + 2.0 * BUMP_ROOM, b.h + 2.0 * BUMP_ROOM, 0.0, 0.0)?;
                 c.fill_vertical(&all, b.y, warm.alpha(0.0), b.y + b.h, warm.alpha(0.55))
             })??;
         }

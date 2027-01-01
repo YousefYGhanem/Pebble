@@ -11,6 +11,7 @@ pub mod today;
 pub mod md;
 pub mod modes;
 pub mod particles;
+pub mod pearl;
 pub mod pip;
 pub mod shape;
 pub mod skins;

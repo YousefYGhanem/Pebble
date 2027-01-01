@@ -24,7 +24,8 @@ fn pip_at(ui: &mut Ui, v: &View, x: f32, y: f32, size: f32, mood: Mood, outfit: 
     let (body, visor) = pip::colors(&p.look, &p.body, &p.visor, &v.theme.tokens);
     let blink = if (t % 3.6) < 0.14 { (1.0 - 2.0 * ((t % 3.6) / 0.14)).abs() } else { 1.0 };
     let bob = if still { 0.0 } else { (t * 2.0).sin() * 2.0 };
-    pip::draw(ui.c, &PipLook { x, y: y + bob, size, mood, color: pip::resting_eyes(ui.pal.text, visor), body, visor, open: if still { 1.0 } else { blink }, t, outfit, ..Default::default() })
+    let pearl = crate::tabs::pearl_of(ui, p, mood == Mood::Happy);
+    pip::draw(ui.c, &PipLook { pearl, x, y: y + bob, size, mood, color: pip::resting_eyes(ui.pal.text, visor), body, visor, open: if still { 1.0 } else { blink }, t, outfit, ..Default::default() })
 }
 
 /// One step of the tour in a window w × h (secs: since it opened, for Pip and the demo).

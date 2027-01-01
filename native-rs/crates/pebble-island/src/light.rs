@@ -135,7 +135,7 @@ mod tests {
     fn the_running_light_looks_as_direct2d_draws_it() {
         let gfx = Gfx::new().unwrap();
         let light = Light { rgb: [255.0, 128.0, 0.0].map(Spring::new), ..Default::default() };
-        for (b, notch) in [(Box { x: 30.0, y: 8.0, w: 300.0, h: 40.0, r: 20.0 }, false), (Box { x: 30.0, y: 0.0, w: 300.0, h: 120.0, r: 24.0 }, true)] {
+        for (b, notch) in [(Box { x: 30.0, y: 8.0, w: 300.0, h: 40.0, r: 20.0, bump: None }, false), (Box { x: 30.0, y: 0.0, w: 300.0, h: 120.0, r: 24.0, bump: None }, true)] {
             for scale in [1.0, 1.5] {
                 let (w, h) = ((360.0 * scale) as u32, (140.0 * scale) as u32);
                 let (mut a, mut d) = (Surface::new(&gfx, w, h).unwrap(), Surface::new(&gfx, w, h).unwrap());

@@ -31,13 +31,15 @@ pub struct PipLook<'a> {
     pub outfit: Option<&'a str>,
     /// your own outfit (an SVG from the outfits folder), drawn instead of a built-in
     pub custom: Option<&'a SvgOutfit>,
+    /// draw him as a pearl (pearl.rs) instead of the robot
+    pub pearl: Option<crate::pearl::Pearl>,
 }
 
 impl Default for PipLook<'_> {
     fn default() -> Self {
         PipLook {
             x: 0.0, y: 0.0, size: 16.0, mood: Mood::Idle, color: Color::rgb(0x53, 0xe4, 0xff), body: Color::rgb(0xec, 0xe9, 0xf6),
-            visor: Color::rgb(0x15, 0x15, 0x1c), open: 1.0, wink: false, look_x: 0.0, look_y: 0.0, t: 0.0, squash: 0.0, outfit: None, custom: None,
+            visor: Color::rgb(0x15, 0x15, 0x1c), open: 1.0, wink: false, look_x: 0.0, look_y: 0.0, t: 0.0, squash: 0.0, outfit: None, custom: None, pearl: None,
         }
     }
 }
@@ -88,6 +90,7 @@ const HEART: Color = Color::rgb(0xff, 0x5c, 0x8a);
 pub const HATS: &[&str] = &["cap", "crown", "santa", "witch", "party"];
 
 pub fn draw(c: &mut Canvas, p: &PipLook) -> Result<()> {
+    if let Some(look) = &p.pearl { return crate::pearl::draw(c, p, look) }
     let (s, w, h) = (p.size, p.size * 1.3, p.size);
     let mut tf = Affine::translate(p.x, p.y);
     if p.mood == Mood::Dancing {
@@ -340,6 +343,9 @@ pub fn outfit_for(setting: &str, done: u32, date: (u32, u32), custom: &[String])
 }
 
 pub use crate::svg::SvgOutfit;
+
+/// A light background (the Mist theme)?
+pub fn is_light(c: Color) -> bool { luminance(c) > 0.4 }
 
 fn luminance(c: Color) -> f32 {
     let lin = |v: f32| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };

@@ -25,6 +25,8 @@ pub enum Choice { Back, Anyway }
 pub struct Calm {
     win: Layered,
     site: String,
+    /// how Pip is drawn (`pip.style`)
+    pearl: bool,
     /// the window that was in front: minimised on Go back
     target: HWND,
     t0: Instant,
@@ -47,7 +49,7 @@ pub fn register() {
 }
 
 impl Calm {
-    pub fn open(gfx: &Gfx, site: String, target: HWND, theme: Theme, reduced: bool) -> Result<Calm> {
+    pub fn open(gfx: &Gfx, site: String, target: HWND, theme: Theme, reduced: bool, pearl: bool) -> Result<Calm> {
         let (pos, w, h, scale) = unsafe {
             let mon = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
             let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -58,7 +60,7 @@ impl Calm {
             (POINT { x: r.left, y: r.top }, (r.right - r.left) as u32, (r.bottom - r.top) as u32, dx as f32 / 96.0)
         };
         let win = Layered::new(gfx, CLASS, windows::core::PCWSTR(windows::core::HSTRING::from(say("nat.guardWindow", &[("app", "Pebble Native")])).as_ptr()), pos, w, h)?;
-        let mut c = Calm { win, site, target, t0: Instant::now(), scale, theme, reduced, mouse: (-1.0, -1.0), buttons: [(0.0, 0.0, 0.0, 0.0); 2] };
+        let mut c = Calm { win, site, target, t0: Instant::now(), scale, theme, reduced, pearl, mouse: (-1.0, -1.0), buttons: [(0.0, 0.0, 0.0, 0.0); 2] };
         c.frame(gfx);
         unsafe {
             let _ = SetForegroundWindow(c.win.hwnd); // for Esc
@@ -92,7 +94,8 @@ impl Calm {
             }
             let s = t % 3.4;
             let open = if s < 0.14 { (1.0 - 2.0 * (s / 0.14)).abs() } else { 1.0 };
-            pip::draw(c, &PipLook { x: cx, y: cy + 4.0, size: 40.0, mood: Mood::Idle, color: text, body, visor, open, wink: false, look_x: 0.0, look_y: 0.0, t, squash: 0.0, outfit: None, custom: None })?;
+            pip::draw(c, &PipLook { x: cx, y: cy + 4.0, size: 40.0, mood: Mood::Idle, color: text, body, visor, open, wink: false, look_x: 0.0, look_y: 0.0, t, squash: 0.0, outfit: None, custom: None,
+                pearl: self.pearl.then(|| pebble_island::pearl::Pearl::of(pebble_island::pearl::resting_glow(accent), true, false)) })?;
             let title = c.gfx.text(&say("guard.title", &[]), &font(26.0).semibold(), w)?;
             c.text(&title, cx - title.width / 2.0, cy + 132.0, text.alpha(fade));
             let ht = c.gfx.text(&hint, &font(16.0), w)?;
@@ -145,7 +148,7 @@ impl App {
         let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
         let Some(site) = self.today_guard().decide(&g, &process, &title, true, pebble_core::time::now_ms()) else { return };
         let reduced = self.island.reduced();
-        match Calm::open(&self.gfx, site, fg, self.store.theme.clone(), reduced) {
+        match Calm::open(&self.gfx, site, fg, self.store.theme.clone(), reduced, self.store.settings.pip.style == "pearl") {
             Ok(c) => self.calm = Some(c),
             Err(e) => { pebble_core::warn!("guard", "no calm screen: {e}"); self.today_guard().go_back(); }
         }

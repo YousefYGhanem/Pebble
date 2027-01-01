@@ -195,6 +195,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
                 let label = match *id { "theme" => t("pipLook.theme"), "custom" => t("pipLook.custom"), x => t(&format!("icon.{x}")) };
                 look_cell(ui, Frame { x: f.x + n as f32 * 96.0, y: f.y, w: 88.0, h: 74.0 }, None, id, &label, p.look == *id, set("pip.look", json!(id)), v)?;
             }
+            ui.seg_row(&t("pipLook.style"), Some(&t("pipLook.styleHint")), pebble_core::settings::PIP_STYLES.iter().map(|id| choice(t(&format!("pipLook.{id}")), p.style == *id, set("pip.style", json!(id)))).collect())?;
             if p.look == "custom" {
                 for k in ["body", "visor"] {
                     let f = ui.row(&t(&format!("pipLook.{k}")), None, None, 40.0, 28.0)?;
@@ -539,12 +540,18 @@ fn look_cell(ui: &mut Ui, f: Frame, icon: Option<usize>, look: &str, label: &str
     let (body, visor) = pip::colors(look, &p.body, &p.visor, &v.theme.tokens);
     if let Some(n) = icon {
         if let Some(img) = icon_picture(n) { ui.c.image(&img, f.x + f.w / 2.0 - 22.0, f.y + 7.0, 44.0, 44.0, 0.0, 1.0)?; }
-    } else { pip::draw(ui.c, &PipLook { x: f.x + f.w / 2.0, y: f.y + 28.0, size: 26.0, mood: Mood::Idle, color: ui.pal.running, body, visor, ..Default::default() })?; }
+    } else { pip::draw(ui.c, &PipLook { x: f.x + f.w / 2.0, y: f.y + 28.0, size: 26.0, mood: Mood::Idle, color: ui.pal.running, body, visor, pearl: pearl_of(ui, p, false), ..Default::default() })?; }
     let t = ui.layout(label, &ui.pal.font(0.82), f.w - 6.0)?;
     ui.c.text(&t, f.x + (f.w - t.width) / 2.0, f.y + f.h - t.height - 6.0, if on { ui.pal.text } else { ui.pal.muted });
     ui.hit(f, On::Act(act), label, pebble_ui::a11y::Role::RadioButton)?;
     if let Some(h) = ui.hits.last_mut() { h.toggled = Some(on); }
     Ok(())
+}
+
+/// Pip at rest (or glad) as a pearl, if that is how he is drawn.
+pub(crate) fn pearl_of(ui: &Ui, p: &pebble_core::settings::Pip, glad: bool) -> Option<pebble_island::pearl::Pearl> {
+    use pebble_island::pearl::{Pearl, resting_glow};
+    (p.style == "pearl").then(|| Pearl::of(if glad { ui.pal.done } else { resting_glow(ui.pal.accent) }, !glad, pip::is_light(ui.pal.bg)))
 }
 
 /// The app icons (copper, black pearl, graphite), decoded once.

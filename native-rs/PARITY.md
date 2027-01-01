@@ -107,6 +107,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Feature | Milestone | Status | Notes |
 | --- | --- | --- | --- |
 | Pip is drawn with all 11 moods: idle, curious, focused, alert, happy, love, sleepy, dizzy, grumpy, dancing, sad | M0 | done | |
+| Pip as a glass pearl in a bump of the island; Settings → Pip → Shape brings the robot back | After 0.10 | done | `pearl.rs`, `shape::Bump`, `pip.style`; copper at rest; pictures and frames checked; tested live 1 Jan |
 | The 7 built-in outfits are drawn: glasses, cap, headphones, crown, witch hat, Santa hat, party hat | M0 | done | |
 | Pip blinks every 2–6 s, sometimes a wink (about 1 in 6) | M0 | done | not while tucked |
 | Pip's eyes take the colour of what the agent does (ready, working, done, stopped, needs you) | M1 | wip | idle uses the muted visor colour |
