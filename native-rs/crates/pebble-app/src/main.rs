@@ -571,6 +571,7 @@ fn shots(dir: &std::path::Path, language: &str) -> Result<()> {
     let gfx = Gfx::new()?;
     let mut settings = pebble_core::settings::Settings::default();
     settings.general.language = language.into();
+    settings.general.tips_seen = ["ask", "tuck", "drop"].map(String::from).into(); // no first-day tips over the pages
     let themes = pebble_core::theme::BUILT_IN.iter().filter(|(id, _)| language == "en" || *id == "default");
     settings.pip.outfit = "none".into(); // the same shots whatever the date (no seasonal hat on the website all year)
     let w = view::window_width(&settings);
