@@ -25,6 +25,10 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
         let h = ui.text(&tv("notSaved", &[("error", e)]), &ui.pal.font(0.93).wrapped(), ui.x + 12.0, ui.y + 8.0, ui.w - 24.0, ui.pal.error)?;
         ui.y += h + 22.0;
     }
+    if let Some(n) = &v.note {
+        let h = ui.text(n, &ui.pal.font(0.93).wrapped(), ui.x + 12.0, ui.y + 8.0, ui.w - 24.0, ui.pal.muted)?;
+        ui.y += h + 22.0;
+    }
     let b = |p: &str| get(&s, p).as_bool().unwrap_or(false);
     let toggle = |p: &str| set(p, json!(!get(&s, p).as_bool().unwrap_or(false)));
     match tab {
@@ -50,10 +54,10 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             // updates
             ui.h2(&t("update.title"), Some(&v.version))?;
             ui.card()?;
-            ui.switch_row(&t("update.auto"), Some(&t("update.autoHint")), v.settings.general.updates, toggle("general.updates"))?;
             let (state, version, percent, error) = &v.update;
+            if state != "store" { ui.switch_row(&t("update.auto"), Some(&t("update.autoHint")), v.settings.general.updates, toggle("general.updates"))?; }
             let line = tv(&format!("update.{state}"), &[("version", version), ("percent", &percent.to_string()), ("error", error)]);
-            let button = match state.as_str() { "ready" => Some((t("update.install"), Act::InstallUpdate, false)), "off" => None,
+            let button = match state.as_str() { "ready" => Some((t("update.install"), Act::InstallUpdate, false)), "off" | "store" => None,
                 busy => Some((t("update.check"), Act::CheckUpdate, busy == "checking" || busy == "downloading")) };
             let bw = match &button { Some((l, _, _)) => ui.button_size(l)?, None => 0.0 };
             let f = ui.row(&line, None, None, bw, 30.0)?;

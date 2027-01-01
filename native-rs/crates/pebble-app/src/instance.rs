@@ -10,8 +10,9 @@ pub const CLASS: PCWSTR = w!("PebbleNativeIsland");
 
 /// The data folder's hash: one per folder, the same for every normal start, apart for a copy run with another
 /// APPDATA (tests).
-fn folder() -> u64 {
-    let dir = pebble_core::store::data_dir().display().to_string().to_lowercase();
+fn folder() -> u64 { hash(&pebble_core::store::data_dir()) }
+fn hash(dir: &std::path::Path) -> u64 {
+    let dir = dir.display().to_string().to_lowercase();
     dir.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
 }
 const FOLDER_PROP: PCWSTR = w!("PebbleNative.Folder");
@@ -32,11 +33,21 @@ pub fn claim() -> Option<HANDLE> {
 pub fn mark(hwnd: HWND) { unsafe { let _ = SetPropW(hwnd, FOLDER_PROP, Some(HANDLE(folder() as usize as *mut _))); } }
 
 /// The running Pebble Native's island window, for this data folder.
-pub fn running() -> Option<HWND> {
+pub fn running() -> Option<HWND> { window_of(folder()) }
+
+/// The GitHub version runs while this is the Store's, or the other way round: two data folders, one port and one set of
+/// hooks. (A build from the source tree is for tests, and runs beside either.)
+pub fn other_version_runs() -> bool {
+    use pebble_core::store::{github_dir, is_store, store_dir};
+    let other = if is_store() { github_dir() } else if crate::installed() { store_dir() } else { return false };
+    window_of(hash(&other)).is_some()
+}
+
+fn window_of(folder: u64) -> Option<HWND> {
     let mut after = None;
     loop {
         let h = unsafe { FindWindowExW(None, after, CLASS, None) }.ok()?;
-        if unsafe { GetPropW(h, FOLDER_PROP) }.0 as usize == folder() as usize { return Some(h) }
+        if unsafe { GetPropW(h, FOLDER_PROP) }.0 as usize == folder as usize { return Some(h) }
         after = Some(h);
     }
 }

@@ -38,8 +38,26 @@ pub fn replace(tmp: &Path, file: &Path) -> std::io::Result<()> {
 }
 
 /// %APPDATA%\Pebble Native (Electron Pebble's is %APPDATA%\Pebble).
-pub fn data_dir() -> PathBuf {
+pub fn github_dir() -> PathBuf {
     std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("Pebble Native")
+}
+/// %USERPROFILE%\.pebble-native: the Microsoft Store version's. A package's %APPDATA% is private, so the hooks and
+/// scripts other programs run could not read it.
+pub fn store_dir() -> PathBuf {
+    std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join(".pebble-native")
+}
+pub fn data_dir() -> PathBuf { if is_store() { store_dir() } else { github_dir() } }
+
+/// This exe is the Microsoft Store version: in its package, or the copy of it that hooks run (`<data>\bin`).
+/// By place, not by package identity: a hook run by an agent that is itself a Store app has that app's identity.
+pub fn is_store() -> bool {
+    static STORE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::current_exe().is_ok_and(|exe| from_store(&exe, &store_dir())));
+    *STORE
+}
+fn from_store(exe: &Path, store: &Path) -> bool {
+    let Some(dir) = exe.parent() else { return false };
+    let plain = |p: &Path| p.to_string_lossy().replace('/', "\\").to_lowercase();
+    plain(dir) == plain(&store.join("bin")) || dir.join("AppxManifest.xml").is_file()
 }
 
 impl Store {
@@ -142,6 +160,19 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_the_store_version_by_its_place() {
+        let d = tempfile::tempdir().unwrap();
+        let store = d.path().join(".pebble-native");
+        assert!(from_store(&store.join("bin").join("PebbleNative.exe"), &store));
+        assert!(from_store(Path::new(&store.join("bin/PebbleNative.exe").to_string_lossy().to_uppercase().replace('\\', "/")), &store));
+        let app = d.path().join("app");
+        std::fs::create_dir(&app).unwrap();
+        assert!(!from_store(&app.join("PebbleNative.exe"), &store));
+        std::fs::write(app.join("AppxManifest.xml"), "").unwrap();
+        assert!(from_store(&app.join("PebbleNative.exe"), &store));
+    }
 
     #[test]
     fn a_file_held_for_a_moment_is_replaced_after_all() {

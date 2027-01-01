@@ -34,6 +34,7 @@ pub fn start(dir: &Path, desktop: &[String]) -> Bridge {
 
 /// The extension's folder: next to the installed exe, else the source tree's.
 pub fn extension_folder() -> PathBuf {
+    if pebble_core::store::is_store() { return crate::msstore::extension() }
     let exe = std::env::current_exe().unwrap_or_default();
     let installed = exe.parent().map(|d| d.join("extension")).filter(|d| d.is_dir());
     installed.unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/chat"))

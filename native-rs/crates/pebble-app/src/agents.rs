@@ -47,7 +47,11 @@ pub fn post(m: Msg) {
 
 /// The installed copy and a build from the source tree are two apps to Windows (their own Start-menu shortcut and
 /// toasts), so a dev build never repoints the real shortcut.
-pub fn app_id() -> &'static str { if crate::installed() { "dev.pebble.native" } else { "dev.pebble.native.dev" } }
+/// The Store version has its package's (Id in installer/AppxManifest.xml), and no shortcut of ours.
+pub fn app_id() -> &'static str {
+    static PACKAGED: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| pebble_core::store::is_store().then(pebble_win::package::family).flatten().map(|f| format!("{f}!PebbleNative")));
+    PACKAGED.as_deref().unwrap_or(if crate::installed() { "dev.pebble.native" } else { "dev.pebble.native.dev" })
+}
 
 enum Later { AskToast(String), DoneToasts, Background }
 
@@ -104,13 +108,12 @@ impl Agents {
         let days_file = dir.join("today.json");
         let days = std::fs::read_to_string(&days_file).ok().and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_else(|| { let now = pebble_core::time::now_ms(); Days::new(now, pebble_core::time::utc_offset_minutes(now)) });
-        let exe = std::env::current_exe().unwrap_or_default();
         let app_id = app_id();
         let name = if crate::installed() { "Pebble Native" } else { "Pebble Native (dev)" };
-        let link_exe = exe.clone();
-        let _ = std::thread::Builder::new().name("toasts".into()).spawn(move || {
+        let link_exe = std::env::current_exe().unwrap_or_default();
+        if !pebble_core::store::is_store() { let _ = std::thread::Builder::new().name("toasts".into()).spawn(move || {
             if let Err(e) = pebble_win::toast::register(app_id, name, &link_exe) { warn!("toasts", "no Start-menu shortcut: {e}"); }
-        });
+        }); }
         // plan usage: Codex's every 30 s, Claude's every 5 minutes (the first after 5 s)
         let _ = std::thread::Builder::new().name("usage".into()).spawn(|| {
             std::thread::sleep(Duration::from_secs(5));
@@ -123,7 +126,7 @@ impl Agents {
             }
         });
         let mut a = Agents {
-            hub, history, history_file, days, days_file, rx, install: pebble_agents::Install { port, token, exe }, dsh: None,
+            hub, history, history_file, days, days_file, rx, install: pebble_agents::Install { port, token, exe: crate::msstore::hook_exe() }, dsh: None,
             alerted: HashMap::new(), resets: vec![], working: false, awake: false, checked_bg: HashSet::new(), later: vec![], done_batch: vec![], codex_last: String::new(), counts: (0, 0), tip: crate::tray::tip(0, 0, false),
         };
         a.apply(settings);

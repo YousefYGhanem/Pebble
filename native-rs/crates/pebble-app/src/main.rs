@@ -23,6 +23,7 @@ mod guard;
 mod hotkeys;
 mod icon;
 mod instance;
+mod msstore;
 mod pc;
 mod pip;
 mod frames;
@@ -354,7 +355,8 @@ fn attach_console() {
 fn uninstall_hooks() {
     for e in pebble_agents::remove_all() { eprintln!("{e}"); }
     // and no Run value left pointing at an exe that is about to be deleted
-    if let Err(e) = pebble_win::startup::set(false) { eprintln!("start with Windows: {e}"); }
+    // (the Store version's startup task goes with its package)
+    if !store::is_store() && let Err(e) = pebble_win::startup::set(false) { eprintln!("start with Windows: {e}"); }
     let docs = settings::documents();
     for sh in pebble_agents::terminals::shells(&docs) {
         if let Err(e) = pebble_agents::terminals::remove(&pebble_agents::terminals::profile_file(sh, &docs)) { eprintln!("{sh:?}: {e}"); }
@@ -737,7 +739,10 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if matches!(args.first().map(String::as_str), Some("notify" | "ask" | "cli" | "--version")) { attach_console(); }
     // hooks, the CLI and the MCP server: the same exe, run by agents and scripts
-    if let Some(code) = pebble_hub::cli::run(&args) { std::process::exit(code) }
+    if let Some(code) = pebble_hub::cli::run(&args) {
+        msstore::clean_if_removed(uninstall_hooks);
+        std::process::exit(code)
+    }
     match args.first().map(String::as_str) {
         Some("--version") => { println!("{VERSION}"); return Ok(()) }
         Some("--shots") => return shots(std::path::Path::new(args.get(1).map_or("shots", String::as_str)), args.get(2).map_or("en", String::as_str)),
@@ -770,6 +775,11 @@ fn main() -> Result<()> {
         }
         return Ok(());
     };
+    if instance::other_version_runs() {
+        pebble_core::i18n::set_language(pebble_core::i18n::language_for(&pebble_core::i18n::windows_languages()));
+        unsafe { MessageBoxW(None, &windows::core::HSTRING::from(pebble_core::t("nat.otherRuns", &[])), w!("Pebble Native"), MB_OK | MB_ICONINFORMATION); }
+        return Ok(());
+    }
     let dir = store::data_dir();
     pebble_core::log::init(&dir.join("logs"));
     info!("app", "Pebble Native {VERSION} starting");
@@ -781,7 +791,9 @@ fn main() -> Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         // Windows groups the taskbar and toasts by this id; the Start-menu shortcut carries the same one (M1)
-        let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&windows::core::HSTRING::from(agents::app_id()));
+        // (the Store version has its package's id already)
+        if store::is_store() { pebble_win::package::come_back_after_update(); }
+        else { let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&windows::core::HSTRING::from(agents::app_id())); }
         let instance = GetModuleHandleW(None)?;
         RegisterClassW(&WNDCLASSW {
             lpfnWndProc: Some(wndproc), hInstance: instance.into(), lpszClassName: instance::CLASS,
@@ -807,11 +819,11 @@ fn main() -> Result<()> {
     });
     updates::start(hwnd, WM_UPDATE, installed(), store.settings.general.updates, VERSION);
     // only the installed copy: a build from the source tree would point your terminals at itself
-    if installed() {
+    if installed() || store::is_store() {
         let min = store.settings.terminals.min_seconds.clamp(1, 3600) as u32;
         let _ = std::thread::Builder::new().name("terminals".into()).spawn(move || {
             use pebble_agents::terminals as tm;
-            let (docs, exe) = (settings::documents(), std::env::current_exe().unwrap_or_default());
+            let (docs, exe) = (settings::documents(), msstore::hook_exe());
             for sh in tm::shells(&docs) {
                 match tm::refresh(sh, &exe, min, &tm::profile_file(sh, &docs)) {
                     Ok(true) => info!("terminals", "{sh:?}: written again for this copy"),
@@ -837,7 +849,11 @@ fn main() -> Result<()> {
         app.prefs.port = app.agents.install().port as i64;
         // Start with Windows follows what is saved (the installer or another copy may have changed the Run key)
         // (only when the value is this exe's or missing: a copy with another data folder never rewrites another's)
-        if pebble_win::startup::is_on() != app.store.settings.general.start_with_windows && pebble_win::startup::ours_or_none() && let Err(e) = pebble_win::startup::set(app.store.settings.general.start_with_windows) {
+        if store::is_store() {
+            // you may have switched it in Windows' own settings: that is what counts there
+            let on = pebble_win::startup::is_on();
+            if on != app.store.settings.general.start_with_windows && let Err(e) = app.store.update(&serde_json::json!({ "general": { "startWithWindows": on } })) { warn!("startup", "{e}"); }
+        } else if pebble_win::startup::is_on() != app.store.settings.general.start_with_windows && pebble_win::startup::ours_or_none() && let Err(e) = pebble_win::startup::set(app.store.settings.general.start_with_windows) {
             warn!("startup", "{e}");
         }
         app.connectors_context();

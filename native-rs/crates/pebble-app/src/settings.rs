@@ -12,6 +12,8 @@ use std::path::PathBuf;
 pub struct Prefs {
     pub win: Option<Window>,
     pub error: Option<String>,
+    /// what the import left alone
+    pub note: Option<String>,
     pub models: Option<Models>,
     pub pick: Option<Pick>,
     /// shortcut setting names another app holds
@@ -74,6 +76,7 @@ impl App {
             themes: self.store.themes().into_iter().map(|(id, t)| (id, t.name)).collect(),
             version: format!("{} (beta)", crate::VERSION),
             error: self.prefs.error.clone(),
+            note: self.prefs.note.clone(),
             agents,
             terminals,
             connectors: self.connectors.views(),
@@ -135,12 +138,18 @@ impl App {
         match self.store.update(patch) {
             Ok(()) => {
                 self.prefs.error = None;
+                self.prefs.note = None;
                 let s = &self.store.settings;
-                if s.general.start_with_windows != before.general.start_with_windows && let Err(e) = pebble_win::startup::set(s.general.start_with_windows) {
-                    self.prefs.error = Some(e);
-                }
+                let mut startup = Ok(());
+                if s.general.start_with_windows != before.general.start_with_windows { startup = pebble_win::startup::set(s.general.start_with_windows); }
                 if s.general.icon != before.general.icon { crate::tray::set_icon(self.win.hwnd, &s.general.icon); }
                 if s.chat.provider != before.chat.provider { self.prefs.models = None; }
+                if let Err(e) = startup {
+                    // the switch shows what Windows does; where you switched it off in Windows, its page opens
+                    let _ = self.store.update(&json!({ "general": { "startWithWindows": before.general.start_with_windows } }));
+                    if pebble_win::startup::blocked() { open_url("ms-settings:startupapps"); }
+                    self.prefs.error = Some(e);
+                }
                 self.reload();
             }
             Err(e) => self.prefs.error = Some(e),
@@ -196,7 +205,7 @@ impl App {
                 let docs = documents();
                 if let Some(sh) = pebble_agents::terminals::shells(&docs).into_iter().find(|s| shell_id(*s) == id) {
                     let file = pebble_agents::terminals::profile_file(sh, &docs);
-                    let exe = std::env::current_exe().unwrap_or_default();
+                    let exe = crate::msstore::hook_exe();
                     let min = self.store.settings.terminals.min_seconds.clamp(1, 3600) as u32;
                     let r = if pebble_agents::terminals::installed(&file) { pebble_agents::terminals::remove(&file) } else { pebble_agents::terminals::install(sh, &exe, min, &file) };
                     self.prefs.error = r.err();
@@ -279,7 +288,8 @@ impl App {
             Act::Import => match pebble_core::import::import(&pebble_core::import::pebble_dir(), &dir) {
                 Ok(r) => {
                     pebble_core::info!("import", "from Pebble: {r:?}");
-                    self.prefs.error = (!r.skipped.is_empty()).then(|| pebble_core::t("nat.importKept", &[("list", &r.skipped.join(", "))]));
+                    self.prefs.error = None;
+                    self.prefs.note = (!r.skipped.is_empty()).then(|| pebble_core::t("nat.importKept", &[("list", &r.skipped.join(", "))]));
                     self.reload();
                 }
                 Err(e) => self.prefs.error = Some(e),

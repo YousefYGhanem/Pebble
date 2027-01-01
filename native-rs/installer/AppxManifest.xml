@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pebble Native's Microsoft Store package. build-msix.ps1 fills in {...}. The name and publisher must be the ones in
+     Partner Center (Product identity). This file's presence next to the exe is also how the app knows it is the Store
+     version (pebble-core/src/store.rs). -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop2="http://schemas.microsoft.com/appx/manifest/desktop/windows10/2"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 desktop desktop2 rescap">
+  <Identity Name="{name}" Publisher="{publisher}" Version="{version}.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Pebble Native</DisplayName>
+    <PublisherDisplayName>Yousef Ghanem</PublisherDisplayName>
+    <Description>A living island at the top of your screen: music, notes, weather and your AI agents</Description>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-US" />
+    <Resource Language="ar" />
+    <Resource Language="es" />
+    <Resource Language="fr" />
+    <Resource Language="de" />
+    <Resource Language="pt-BR" />
+    <Resource Language="tr" />
+    <Resource Language="ru" />
+    <Resource Language="zh-CN" />
+  </Resources>
+  <Applications>
+    <Application Id="PebbleNative" Executable="PebbleNative.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Pebble Native" Description="Pebble Native" BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- Settings, Start with Windows (pebble-win/src/startup.rs) -->
+        <desktop:Extension Category="windows.startupTask" Executable="PebbleNative.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="PebbleNative" Enabled="false" DisplayName="Pebble Native" />
+        </desktop:Extension>
+        <!-- `pebble notify` and `pebble ask` -->
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="pebble.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="pebble.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Extensions>
+    <!-- the phone drop, on private networks only (the exe's path changes with every version, so no rule by path) -->
+    <desktop2:Extension Category="windows.firewallRules">
+      <desktop2:FirewallRules Executable="PebbleNative.exe">
+        <desktop2:Rule Direction="in" IPProtocol="TCP" Profile="private" />
+      </desktop2:FirewallRules>
+    </desktop2:Extension>
+  </Extensions>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

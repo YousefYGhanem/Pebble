@@ -25,7 +25,8 @@ pub fn shells(documents: &Path) -> Vec<Shell> {
     let mut list = vec![Shell::Powershell];
     if on_path("pwsh") || documents.join("PowerShell").exists() { list.push(Shell::Pwsh); }
     let git = std::env::var_os("ProgramFiles").map_or(PathBuf::from(r"C:\Program Files"), PathBuf::from).join(r"Git\bin\bash.exe");
-    if on_path("bash") || git.exists() { list.push(Shell::Bash); }
+    // (Git may be on another drive: lines already added there still get updated and removed)
+    if on_path("bash") || git.exists() || installed(&profile_file(Shell::Bash, documents)) { list.push(Shell::Bash); }
     list
 }
 

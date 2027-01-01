@@ -8,6 +8,7 @@ pub mod audio;
 pub mod idle;
 pub mod media;
 pub mod mixer;
+pub mod package;
 pub mod power;
 pub mod radios;
 pub mod sound;
