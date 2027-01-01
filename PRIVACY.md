@@ -1,6 +1,7 @@
 # Pebble privacy policy
 
-*Last updated: 20 November 2026. Applies to Pebble (also listed as "Pebble Pet") from GitHub and the Microsoft Store.*
+*Last updated: 1 January 2027. Applies to Pebble (also listed as "Pebble Pet") and Pebble Native, from GitHub and the
+Microsoft Store.*
 
 **In short:** Pebble has no server and no account. It collects nothing about you for itself: no analytics, no
 tracking, no ads. What it keeps stays on your PC. It goes online only for features you use, and then only to that
@@ -8,8 +9,14 @@ feature's own service.
 
 ## What stays on your PC
 
-Pebble keeps its data in `%APPDATA%\Pebble` on your computer (`%USERPROFILE%\.pebble` for the Microsoft Store
-version), and nowhere else:
+Pebble keeps its data in one folder on your computer, and nowhere else:
+
+| | From GitHub | From the Microsoft Store |
+| --- | --- | --- |
+| Pebble (Pebble Pet) | `%APPDATA%\Pebble` | `%USERPROFILE%\.pebble` |
+| Pebble Native | `%APPDATA%\Pebble Native` | `%USERPROFILE%\.pebble-native` |
+
+In it:
 
 - your settings, themes and Pip's outfits
 - notes, to-dos, the file shelf list, today's agent summary and today's screen time
@@ -27,7 +34,7 @@ Pebble's developer never receives any of this. Uninstalling removes Pebble; dele
 | Feature | Service | What is sent |
 | --- | --- | --- |
 | Pip's chat | the AI provider you choose. Out of the box: **Pollinations** (pollinations.ai), a free AI service that needs no account; or Anthropic, OpenAI, Google, DeepSeek, or your Claude Code / Codex sign-in | your messages, and a window's text when you show him one (its picture too, for providers that can see images) |
-| Claude plan usage | Anthropic | the Claude sign-in Claude Code keeps on your PC, to read your plan's limits (and to renew it when it expires) |
+| Claude plan usage | Anthropic | the Claude sign-in Claude Code keeps on your PC, to read your plan's limits (Pebble also renews it when it expires; Pebble Native never does) |
 | Pip's page: currencies | Frankfurter (the European Central Bank's daily rates) | nothing about you: a request for the day's rates, when you type a currency conversion |
 | Pip's page: translate, explain, summarize | the AI provider you chose for Pip's chat | the text you ask to translate; for explain and summarize, what you copied (only when you press Enter, and they can be switched off) |
 | Lyrics | LRCLIB (lrclib.net) | the playing song's title, artist, album and length |
