@@ -4,7 +4,6 @@
   import { buddy } from '../lib/buddy.svelte'
   import IslandDemo, { type IslandState } from './IslandDemo.svelte'
   import DownloadButton from './DownloadButton.svelte'
-  import StoreButton from './StoreButton.svelte'
   import NativeButton from './NativeButton.svelte'
   import PipCanvas from './PipCanvas.svelte'
   import Icon from './Icon.svelte'
@@ -89,7 +88,6 @@
     </p>
     <div class="ctas intro" style="--i: 3">
       <DownloadButton />
-      <StoreButton />
       <NativeButton />
     </div>
     <p class="small intro" style="--i: 4">{h.small}</p>
@@ -216,7 +214,7 @@
   }
   @keyframes word-in { from { opacity: 0; translate: 0 0.45em; filter: blur(6px); } }
   @media (prefers-reduced-motion: reduce) { .w { animation: none; } }
-  .ctas { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: center; align-items: center; }
+  .ctas { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: center; align-items: stretch; }
   .small { margin: 1.25rem 0 0; color: var(--faint); font-size: 0.82rem; letter-spacing: 0.01em; }
 
   .stage {

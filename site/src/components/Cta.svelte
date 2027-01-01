@@ -2,7 +2,6 @@
   import { site } from '../lib/i18n.svelte'
   import { reveal, glow } from '../lib/motion'
   import DownloadButton from './DownloadButton.svelte'
-  import StoreButton from './StoreButton.svelte'
   import NativeButton from './NativeButton.svelte'
   import PipCanvas from './PipCanvas.svelte'
 
@@ -22,7 +21,6 @@
         <p class="lead">{cta.lead}</p>
         <div class="ctas">
           <DownloadButton />
-          <StoreButton />
           <NativeButton />
         </div>
         <p class="small">{site.c.hero.small}</p>
@@ -48,6 +46,6 @@
   .pip { inline-size: 9rem; block-size: 7rem; margin: 0 auto 0.75rem; }
   h2 { margin: 0; }
   .lead { margin: 1rem auto 2.25rem; }
-  .ctas { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.75rem; }
+  .ctas { display: flex; flex-wrap: wrap; justify-content: center; align-items: stretch; gap: 0.75rem; }
   .small { color: var(--faint); font-size: 0.82rem; margin: 1.25rem 0 0; }
 </style>

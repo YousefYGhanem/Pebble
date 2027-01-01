@@ -64,10 +64,10 @@ export interface Content {
     rotate: { before: string; words: string[]; after: string }
     download: string
     downloadSub: string
-    /** the Store badge's text for screen readers (the badge's own words) */
+    /** the Store row inside the download button */
     store: string
     /** the button next to the downloads that goes to the Pebble Native section */
-    native: { label: string; tag: string; sub: string }
+    native: { label: string; tag: string; sub: string; store: string; soon: string }
     small: string
     worksWith: string
     agents: string[]

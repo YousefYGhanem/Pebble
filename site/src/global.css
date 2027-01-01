@@ -164,6 +164,16 @@ h2 { font-size: clamp(2rem, 4.6vw, 3.25rem); line-height: 1.06; letter-spacing: 
 @keyframes sb-shimmer { to { rotate: 360deg; } }
 @keyframes sb-breathe { from, to { scale: 1; } 50% { scale: 1.2; } }
 
+/* a download with its Store row: one shell, the main button on top, the row under it (StoreRow.svelte) */
+.duo {
+  display: flex; flex-direction: column; padding: 0.3rem; border-radius: 1.95rem;
+  border: 1px solid rgb(124 92 255 / 0.28); background: rgb(124 92 255 / 0.07); box-shadow: var(--highlight);
+  transition: translate 0.3s var(--spring), border-color 0.2s;
+}
+.duo.cyan { border-color: rgb(83 228 255 / 0.2); background: rgb(83 228 255 / 0.04); }
+.duo:hover { translate: 0 -2px; border-color: rgb(124 92 255 / 0.5); }
+.duo.cyan:hover { border-color: rgb(83 228 255 / 0.4); }
+
 /* the quiet one beside it */
 .btn.quiet {
   background: linear-gradient(180deg, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.02));
