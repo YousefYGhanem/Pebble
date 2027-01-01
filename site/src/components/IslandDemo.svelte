@@ -6,6 +6,7 @@
   import { site } from '../lib/i18n.svelte'
   import type { PipMood } from '../../content/types'
   import PipCanvas from './PipCanvas.svelte'
+  import Swell from './Swell.svelte'
 
   // A live HTML/CSS recreation of the island: one shell that springs between sizes, one layer per state.
   let { state, interactive = false, hello = false, loved = false, onanswer }: {
@@ -25,6 +26,8 @@
 
 <div class="island" data-state={state} role="group" aria-label={d.label}>
   <div class="shell">
+    <Swell scale={0.72} lap={state === 'working'} />
+    <div class="clip">
     <div class="layer resting" inert={state !== 'resting'}>
       <span class="time">{d.time}</span>
     </div>
@@ -55,16 +58,16 @@
       <span class="glyph stopped" aria-hidden="true">!</span>
       <span class="text"><b>{d.project}</b> · {d.denied}</span>
     </div>
-    <span class="pip"><PipCanvas {mood} {hello} scale={0.6} /></span>
+    </div>
+    <span class="pip"><PipCanvas {mood} {hello} scale={0.72} seat /></span>
   </div>
   {#if interactive}<span class="sr" aria-live="polite">{state === 'ask' ? `${d.asks}: ${d.question}` : state === 'done' ? d.done : state === 'stopped' ? d.denied : ''}</span>{/if}
 </div>
 
 <style>
-  /* registered, so the light's colour fades and the lap can turn (names are global in CSS: Acts.svelte has --lap too) */
+  /* registered, so the light's colour fades */
   @property --glow { syntax: '<color>'; inherits: true; initial-value: #7c5cff; }
   @property --lit { syntax: '<number>'; inherits: true; initial-value: 0.42; }
-  @property --lap { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 
   .island {
     --w: 12em; --h: 2.75em; --r: 1.375em;
@@ -85,15 +88,12 @@
     block-size: var(--h);
     border-radius: var(--r);
     /* lit from inside, from Pip's place: the colour is the state */
-    background:
+    --fill:
       radial-gradient(14em 7em at calc(100% - 1.8em) 40%, rgb(from var(--glow) r g b / var(--lit)), transparent 75%),
       radial-gradient(60% 2.4em at 70% 100%, rgb(from var(--glow) r g b / calc(var(--lit) * 0.8)), transparent),
       linear-gradient(180deg, #1b1a24, #0c0b11 60%);
     box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.09),
-      inset 0 0 0 1px rgb(255 255 255 / 0.06),
       0 18px 50px -12px rgb(0 0 0 / 0.8),
-      0 0 0 1px rgb(0 0 0 / 0.6),
       0 0 60px -10px rgb(from var(--glow) r g b / 0.4);
     transition:
       inline-size 0.6s var(--spring),
@@ -101,9 +101,8 @@
       border-radius 0.6s var(--spring),
       --glow 0.6s ease,
       --lit 0.6s ease;
-    overflow: hidden;
     pointer-events: auto;
-    contain: layout paint;
+    contain: layout;
     color: #f3f3f6;
   }
   .island[data-state='resting'] .shell { --glow: #7c5cff; --lit: 0.16; }
@@ -113,16 +112,7 @@
   .island[data-state='done'] .shell { --glow: #22c55e; }
   .island[data-state='stopped'] .shell { --glow: #ef4444; }
 
-  /* someone works: a light runs round the edge (a thin ring cut out of a turning gradient) */
-  .shell::after {
-    content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
-    background: conic-gradient(from var(--lap), transparent 62%, #3b82f6 88%, #a5c8ff 99%, transparent);
-    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-    opacity: 0; transition: opacity 0.4s;
-  }
-  .island[data-state='working'] .shell::after { opacity: 1; animation: lap 2.6s linear infinite; }
-  @keyframes lap { to { --lap: 360deg; } }
-  @media (prefers-reduced-motion: reduce) { .island[data-state='working'] .shell::after { animation: none; } }
+  .clip { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
 
   .layer {
     position: absolute;

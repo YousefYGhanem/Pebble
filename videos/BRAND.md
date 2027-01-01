@@ -30,7 +30,7 @@ there first.
 | Text | `#f4f4f6`, muted `#9b99ab`, accent words `#b9a8ff` | site tokens |
 | Type | Segoe UI Variable Display (captions, 72 px bold, −1.2 tracking), Segoe UI for Arabic | `site/src/global.css` |
 | Motion | The island's springs: growing 0.42 s / 0.86, shrinking 0.34 s / 1. Content fades in 0.08 s after the shape moves, blurring from 6 px | `app/renderer/island/spring.ts`, `App.svelte` |
-| Pip | `drawPip` from the app, body `#ece9f6`, visor `#15151c`, eyes in the colour of what goes on | `app/renderer/island/pip.ts`, `PipCanvas.svelte` |
+| Pip | `drawPip` from the app: a glass pearl that glows in the colour of what goes on, pale violet when nothing does | `app/renderer/island/pearl.ts`, `PipCanvas.svelte` |
 
 ## Components
 

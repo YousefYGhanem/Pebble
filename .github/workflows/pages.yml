@@ -5,6 +5,8 @@ on:
     paths:
       - 'site/**'
       - 'app/renderer/island/pip.ts'
+      - 'app/renderer/island/pearl.ts'
+      - 'app/renderer/island/draw.ts'
       - 'app/shared/pip.ts'
       - 'docs/screens/**'
   workflow_dispatch:

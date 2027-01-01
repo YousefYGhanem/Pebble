@@ -24,8 +24,8 @@
 
 <style>
   .moods { display: grid; gap: 1.25rem; }
-  .stage { position: relative; display: grid; place-items: center; block-size: clamp(200px, 26vw, 280px); border-radius: 1.25rem; background: radial-gradient(55% 60% at 50% 55%, rgb(83 228 255 / 0.12), transparent 70%); transition: background 0.8s; }
-  .stage.sleepy { background: radial-gradient(55% 60% at 50% 55%, rgb(124 92 255 / 0.16), transparent 70%); }
+  .stage { position: relative; display: grid; place-items: center; block-size: clamp(200px, 26vw, 280px); border-radius: 1.25rem; background: radial-gradient(55% 60% at 50% 55%, rgb(124 92 255 / 0.2), transparent 70%); transition: background 0.8s; }
+  .stage.sleepy { background: radial-gradient(55% 60% at 50% 55%, rgb(124 92 255 / 0.1), transparent 70%); }
   .pip { inline-size: min(100%, 360px); block-size: 100%; }
   .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
   button {

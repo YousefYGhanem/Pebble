@@ -19,11 +19,11 @@ export type ClipSpec = {
   end: { line: string; accent: string }
 }
 
-// where the island's Allow button lands on screen (footage px 606,191 at scale ISLAND_SCALE, measured on frame 200)
+// where the island's Allow button lands on screen (footage px 770,232 at scale ISLAND_SCALE, measured on frame 240)
 export const ISLAND_SCALE = 0.75
 export const ISLAND_TOP = 18
-const allowX = (1920 - 1648 * ISLAND_SCALE) / 2 + 606 * ISLAND_SCALE
-const allowY = ISLAND_TOP + 191 * ISLAND_SCALE
+const allowX = (1920 - 1648 * ISLAND_SCALE) / 2 + 770 * ISLAND_SCALE
+const allowY = ISLAND_TOP + 232 * ISLAND_SCALE
 const islandX = 960, islandY = ISLAND_TOP + 60
 
 // zoom on the small pill: it sits mid-frame, about twice its size
@@ -53,8 +53,8 @@ const agentClip = (id: string, footage: string, agent: string): ClipSpec => ({
   camera: [
     { t: 0, zoom: 1, x: 960, y: 540 },
     { t: 5.2, zoom: 1, x: 960, y: 540 },
-    { t: 6.2, zoom: 1.45, x: islandX, y: 300 },
-    { t: 9.2, zoom: 1.45, x: islandX, y: 300 },
+    { t: 6.2, zoom: 1.45, x: islandX, y: 330 },
+    { t: 9.2, zoom: 1.45, x: islandX, y: 330 },
     { t: 10.2, zoom: 1, x: 960, y: 540 }
   ],
   cursor: [

@@ -91,7 +91,7 @@ that is not valid JSON is never written.
 
 ![Pip in every mood and outfit](docs/screens/pip-gallery.png)
 
-Pip lives in the island. His eyes take the colour of what your agent does, and he reacts:
+Pip lives in the island. He glows in the colour of what your agent does, and he reacts:
 
 | Mood | When |
 | --- | --- |
@@ -108,8 +108,8 @@ He blinks and winks now and then, and chirps (no words; off with `features.sound
 (glasses 10, cap 25, headphones 50, crown 100) and achievements; seasonal hats come by themselves (`pip.outfit: "auto"`).
 Settings → **Pip** picks an outfit. **Your own outfits**: drop an SVG into `%APPDATA%\Pebble\outfits` (it sits on his
 head) and pick it in the same menu. **Pip's look** (same page) sets his colours: the theme's (`pipBody`, `pipVisor`),
-lavender, cream or graphite like the app icons, or your own body and visor colours. His shape is
-[pip.ts](app/renderer/island/pip.ts). While `npm run dev` runs, http://localhost:5173/pip-gallery/index.html shows every
+lavender, cream or graphite like the app icons, or your own body and visor colours. He is a glass pearl ([pearl.ts](app/renderer/island/pearl.ts)); **Shape** brings back
+the robot he was until 0.8 ([pip.ts](app/renderer/island/pip.ts)). While `npm run dev` runs, http://localhost:5173/pip-gallery/index.html shows every
 mood live as you edit. Settings → Advanced → Test mode → **Pip: …** plays each mood in the island.
 
 **Chat with Pip** (the Pip page): out of the box he answers with a **free AI** (Pollinations, an open model, no account or key; your messages go to pollinations.ai). Settings → **Pip's chat** picks someone else: Claude Code or Codex (your own plan, run

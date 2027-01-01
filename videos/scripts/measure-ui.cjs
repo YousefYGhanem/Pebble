@@ -11,11 +11,14 @@ app.whenReady().then(() => {
   for (const name of SCENES) {
     const img = nativeImage.createFromPath(path.join(dir, `${name}.png`))
     const { width, height } = img.getSize(), px = img.toBitmap() // BGRA
-    let x0 = width, y0 = height, x1 = -1, y1 = -1
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      if (px[(y * width + x) * 4 + 3] < 200) continue // the soft shadow is not the island
-      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y
-    }
+    const solid = (x, y) => px[(y * width + x) * 4 + 3] >= 200 // the soft shadow is not the island
+    // width from the top edge, height from most columns: Pip's seat, which swells past the plain box, does not count
+    let x0 = 0, x1 = width - 1
+    while (x0 < x1 && !solid(x0, 0)) x0++
+    while (x1 > x0 && !solid(x1, 0)) x1--
+    const seen = new Map()
+    for (let x = x0; x <= x1; x++) { let y = height - 1; while (y > 0 && !solid(x, y)) y--; seen.set(y, (seen.get(y) ?? 0) + 1) }
+    const y0 = 0, y1 = [...seen].sort((p, q) => q[1] - p[1])[0][0]
     out[name] = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, image: { w: width, h: height } }
   }
   fs.mkdirSync(path.join(__dirname, '..', 'src', 'pebble'), { recursive: true })

@@ -2,7 +2,7 @@
   import { site } from '../lib/i18n.svelte'
 
   const f = $derived(site.c.footer)
-  const logo = `${import.meta.env.BASE_URL}favicon.svg`
+  const logo = `${import.meta.env.BASE_URL}favicon.png`
 </script>
 
 <footer class="footer">

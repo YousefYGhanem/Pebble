@@ -119,7 +119,7 @@ const EndCard: React.FC<{ clip: ClipSpec; t: number }> = ({ clip, t }) => {
   return (
     <AbsoluteFill style={{ opacity: p, alignItems: 'center', justifyContent: 'center', gap: 34 }}>
       <Wallpaper />
-      <Img src={staticFile('logo.svg')} style={{ width: 150, opacity: p, scale: String(0.85 + 0.15 * ramp(t, 0.05, 0.8)) }} />
+      <Img src={staticFile('logo.png')} style={{ width: 150, opacity: p, scale: String(0.85 + 0.15 * ramp(t, 0.05, 0.8)) }} />
       <div style={{ position: 'relative', fontFamily: DISPLAY, fontWeight: 650, fontSize: 92, letterSpacing: '-0.04em', color: C.text, opacity: ramp(t, 0.15, 0.6) }}>Pebble</div>
       <Words text={clip.end.line} accent={clip.end.accent} p={ramp(t, 0.35, 0.7)} size={52} />
       <div style={{ position: 'relative', fontFamily: DISPLAY, fontSize: 30, color: C.muted, opacity: ramp(t, 0.7, 0.6) }}>

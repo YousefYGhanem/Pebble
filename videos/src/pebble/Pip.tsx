@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef } from 'react'
 import { drawPip } from '../../../app/renderer/island/pip'
+import { EYES } from '../../../app/renderer/island/pearl'
 import type { Mood } from '../../../app/shared/pip'
 import { clamp01 } from '../kit/time'
 import { step } from '../kit/spring'
-import { EYES, T } from './tokens'
+import { T, tintOf } from './tokens'
 
-// The real Pip (app/renderer/island/pip.ts: drawPip is a pure painter), driven by t only: his mood and eye colour at
-// that moment, eyes opening (he wakes), blinks, a look, and a small jelly hop after each event. Painted at 2x.
+// The real Pip (app/renderer/island/pip.ts: drawPip is a pure painter), driven by t only: his mood and colour at
+// that moment (flowing in from the mood before), eyes opening (he wakes), blinks, a look, and a small jelly hop after each event. Painted at 2x.
 
 export type PipScript = {
   moods: readonly (readonly [number, Mood])[]
@@ -44,6 +45,9 @@ function openAt(t: number, s: PipScript) {
 export function Pip({ t, script, size, x, y, canvas = 420 }: { t: number; script: PipScript; size: number; x: number; y: number; canvas?: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const mood = moodAt(t, script.moods)
+  const i = script.moods.filter(([at]) => t >= at).length - 1, since = t - (script.moods[i]?.[0] ?? 0), before = script.moods[i - 1]?.[1]
+  const flow = before ? 1 - Math.exp(-since * 16) : 1
+  const eye = EYES[mood].map((v, k) => (before ? EYES[before][k]! : v) * (1 - flow) + v * flow)
   useLayoutEffect(() => {
     const c = ref.current
     if (!c) return
@@ -52,9 +56,10 @@ export function Pip({ t, script, size, x, y, canvas = 420 }: { t: number; script
     ctx.clearRect(0, 0, canvas, canvas)
     const look = script.look?.(t) ?? { x: 0, y: 0 }
     drawPip(ctx, {
-      x: canvas / 2, y: canvas / 2, size, mood, color: EYES[mood], body: T.pipBody, visor: T.pipVisor,
+      x: canvas / 2, y: canvas / 2, size, mood, color: tintOf(mood).color, body: T.pipBody, visor: T.pipVisor,
       open: openAt(t, script), lookX: look.x, lookY: look.y, t, squash: jellyAt(t, script.jelly ?? []),
       wink: script.wink !== undefined && t > script.wink && t < script.wink + 0.45, outfit: null,
+      pearl: { tint: tintOf(mood), was: before && tintOf(before), fade: clamp01(since / 0.45), eye },
     })
   }, [t, mood, size, canvas, script])
   return <canvas ref={ref} width={canvas * 2} height={canvas * 2} style={{ position: 'absolute', left: x - canvas / 2, top: y - canvas / 2, width: canvas, height: canvas }} />

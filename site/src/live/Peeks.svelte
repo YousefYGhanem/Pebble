@@ -2,6 +2,7 @@
   import type { Feature } from '../../content/types'
   import Icon from '../components/Icon.svelte'
   import PipCanvas from '../components/PipCanvas.svelte'
+  import Swell from '../components/Swell.svelte'
   import { ticker } from './ticker.svelte'
 
   // Live-Activity style: the island peeks out with a notice, settles, and peeks out with the next one.
@@ -17,6 +18,7 @@
 
 <div class="peeks" use:tick.watch>
   <div class="island" class:open style:--c={chip ? COLOR[chip.id] ?? '#b9a8ff' : '#b9a8ff'}>
+    <Swell scale={0.76} />
     {#if chip}
       {#key chip.id}
         <span class="content">
@@ -25,7 +27,7 @@
         </span>
       {/key}
     {/if}
-    <span class="pip"><PipCanvas mood={open ? 'curious' : 'idle'} scale={0.62} /></span>
+    <span class="pip"><PipCanvas mood={open ? 'curious' : 'idle'} scale={0.76} seat /></span>
   </div>
   <ul class="list">
     {#each chips as c (c.id)}
@@ -38,13 +40,12 @@
   .peeks { display: grid; justify-items: center; gap: 2rem; padding-block: 1rem; }
   .island {
     position: relative; inline-size: 11rem; block-size: 2.6rem; border-radius: 1.3rem;
-    background: linear-gradient(180deg, #1b1a24, #0c0b11); color: #f3f3f6;
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 18px 40px -12px rgb(0 0 0 / 0.8), 0 0 50px -12px var(--c);
+    --fill: linear-gradient(180deg, #1b1a24, #0c0b11); color: #f3f3f6;
+    box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.8), 0 0 50px -12px var(--c);
     transition: inline-size 0.6s var(--spring), block-size 0.6s var(--spring), border-radius 0.6s var(--spring), box-shadow 0.6s;
-    overflow: hidden;
   }
   .island.open { inline-size: min(20rem, 100%); block-size: 3.8rem; border-radius: 1.9rem; }
-  .content { position: absolute; inset: 0 3.2rem 0 0; display: flex; align-items: center; gap: 0.75rem; padding-inline-start: 1rem; opacity: 0; transition: opacity 0.25s; white-space: nowrap; }
+  .content { position: absolute; inset: 0 3.2rem 0 0; display: flex; align-items: center; gap: 0.75rem; padding-inline-start: 1rem; opacity: 0; transition: opacity 0.25s; white-space: nowrap; overflow: hidden; }
   .open .content { opacity: 1; transition-delay: 0.18s; }
   .ic { display: grid; place-items: center; inline-size: 2.2rem; block-size: 2.2rem; border-radius: 50%; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); flex: none; }
   .words { display: grid; line-height: 1.25; overflow: hidden; }

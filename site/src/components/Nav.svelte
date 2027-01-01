@@ -7,7 +7,7 @@
   // A floating glass pill (after 21st.dev's floating glassmorphic navbar): a soft pill slides under the link you
   // point at, and the bar firms up once the page scrolls.
   const n = $derived(site.c.nav)
-  const logo = `${import.meta.env.BASE_URL}favicon.svg`
+  const logo = `${import.meta.env.BASE_URL}favicon.png`
   let scrolled = $state(false)
   let pill = $state<{ x: number; w: number } | null>(null)
 

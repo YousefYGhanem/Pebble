@@ -1,5 +1,5 @@
 // `npm run store-shots`: the Microsoft Store's screenshots (1920×1080) from docs/screens (npm run capture first): the
-// island at the top of a calm desktop, as it sits on a real screen, with one line about it. Writes docs/store/*.png.
+// island at the top of a calm desktop, as it sits on a real screen, with one line about it. Writes docs/store/*.png and site/public/og.png.
 const { app, BrowserWindow } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -42,7 +42,10 @@ app.whenReady().then(async () => {
     await new Promise(r => setTimeout(r, 500))
     const page = await win.webContents.capturePage()
     win.destroy()
-    fs.writeFileSync(path.join(out, `${name}.png`), page.crop({ x: 0, y: 0, width: W, height: H }).toPNG())
+    const shot = page.crop({ x: 0, y: 0, width: W, height: H })
+    fs.writeFileSync(path.join(out, `${name}.png`), shot.toPNG())
+    // the first one is also the picture a link to the site shows (1200x630)
+    if (name === '1-agents') fs.writeFileSync(path.join(root, 'site', 'public', 'og.png'), shot.resize({ width: 1200, quality: 'best' }).crop({ x: 0, y: 0, width: 1200, height: 630 }).toPNG())
   }
   app.quit()
 })

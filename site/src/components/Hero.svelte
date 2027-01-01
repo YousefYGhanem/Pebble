@@ -81,7 +81,7 @@
     <p class="eyebrow intro" style="--i: 0"><span class="live-dot"></span>{h.eyebrow}</p>
     <h1 id="hero-title" class="sr-only">{h.title}</h1>
     <div class="pip intro" style="--i: 1" aria-hidden="true" onpointerenter={() => (petted = true)} onpointerleave={() => (petted = false)}>
-      <PipCanvas mood={pipMood} scale={0.82} hello={!reducedMotion()} />
+      <PipCanvas mood={pipMood} scale={0.64} hello={!reducedMotion()} />
     </div>
     <p class="lead intro" style="--i: 2">
       <span class="sr-only">{h.lead}</span>

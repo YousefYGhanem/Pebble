@@ -16,7 +16,6 @@ export const T = {
   running: '#3b82f6',
   done: '#22c55e',
   question: '#f59e0b',
-  love: '#ff5c8a',
   pipBody: '#ece9f6', // app/shared/pip.ts pipColors default
   pipVisor: '#15151c',
 } as const
@@ -30,8 +29,6 @@ export const FONT = "'Segoe UI Variable Display', 'Segoe UI Variable', 'Segoe UI
 export const FONT_TEXT = "'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', sans-serif"
 export const FONT_AR = "'Segoe UI', Tahoma, sans-serif"
 
-/** Pip's eyes take the colour of what goes on (site/src/components/PipCanvas.svelte) */
-export const EYES = {
-  idle: T.cyan, curious: T.cyan, sleepy: T.cyan, dizzy: T.cyan, focused: T.running, alert: T.question,
-  grumpy: T.question, happy: T.done, love: T.love, dancing: T.lavender, sad: '#ef4444',
-} as const
+/** Pip glows in the colour of what goes on, pale violet when nothing does (site/src/components/PipCanvas.svelte) */
+const GLOW: Record<string, string> = { focused: T.running, alert: T.question, happy: T.done, sad: '#ef4444' }
+export const tintOf = (mood: string) => ({ color: GLOW[mood] ?? '#7556fa', calm: !GLOW[mood], dim: mood === 'sleepy' })

@@ -18,6 +18,12 @@ const W = 1080
 /** Film px per app px, by state: small states read big, full pages fit the frame (captures are 3x: crisp up to 3). */
 const ZOOM: Record<string, number> = { resting: 2.6, working: 2.6, done: 2.6, music: 2.6, question: 2.2, peek: 2.4, 'page-music': 1.52, 'page-home': 1.52, 'page-pip': 1.52 }
 
+/** The battery chips on the Home capture (measured, app px): [x, y, width]. */
+const BATTERIES: Record<Lang, readonly (readonly [number, number, number])[]> = {
+  en: [[361.5, 230.5, 217.5], [90, 264.5, 216.5], [313, 264.5, 172]],
+  ar: [[277, 230.5, 217.5], [517.5, 264.5, 216.5], [339, 264.5, 172]],
+}
+
 export type LaunchProps = { lang: Lang; fps: number; debug?: boolean }
 
 const SCRIPT: PipScript = {
@@ -40,7 +46,7 @@ export function Launch({ lang }: LaunchProps) {
   const toEnd = step(t - END.pip, GROW)
 
   // Pip: between the island and the caption, then the centre of the end card, bigger
-  const pipY = (island.h + 990) / 2 * (1 - toEnd) + 470 * toEnd
+  const pipY = (island.h + 990) / 2 * (1 - toEnd) + 440 * toEnd
   const pipSize = 176 + (214 - 176) * toEnd
   // he breathes: a slow bob over each bar (calm while asleep)
   const bob = Math.sin((t / 2) * Math.PI * 2) * (t < 0.75 ? 2 : 6)
@@ -67,21 +73,21 @@ export function Launch({ lang }: LaunchProps) {
         top={leave * 260}
         custom={{ peek: { ...PEEK_BOX, render: z => <Peek title={PEEK[lang].title} sub={PEEK[lang].sub} level={90} rtl={rtl} scale={z / 2} /> } }}
         overlay={{
-          // "Stripe", pressed: the island's likely button (accent) as you click it (measured: 198, 72.5, 101 x 29.5)
+          // "Stripe", pressed: the island's likely button (accent) as you click it (measured: 298.5, 88, 74.5 x 33.5)
           question: z => (
             <div style={{
-              position: 'absolute', left: 198 * z, top: 72.5 * z, width: 101 * z, height: 29.5 * z, borderRadius: 999,
+              position: 'absolute', left: 298.5 * z, top: 88 * z, width: 74.5 * z, height: 33.5 * z, borderRadius: 999,
               background: T.accent, opacity: pressed, scale: `${1 - press * 0.05}`,
               display: 'grid', placeItems: 'center', color: '#fff', fontFamily: FONT_TEXT, fontSize: 13 * z, fontWeight: 600,
             }}>Stripe</div>
           ),
-          // Home: the batteries row lights up (measured: 90, 261, 644 x 30.5)
-          'page-home': z => (
-            <div style={{
-              position: 'absolute', left: 90 * z, top: 261 * z, width: 644 * z, height: 30.5 * z, borderRadius: 15 * z,
+          // Home: the battery chips light up
+          'page-home': z => BATTERIES[lang].map(([x, y, w]) => (
+            <div key={x} style={{
+              position: 'absolute', left: x * z, top: y * z, width: w * z, height: 27.5 * z, borderRadius: 14 * z,
               boxShadow: `0 0 0 ${2 * rowGlow}px ${T.lavender}, 0 0 ${28 * rowGlow}px rgba(185, 168, 255, ${0.45 * rowGlow})`,
             }} />
-          ),
+          )),
         }}
       />
 
@@ -93,7 +99,7 @@ export function Launch({ lang }: LaunchProps) {
       <Pip t={t} script={SCRIPT} size={pipSize} x={W / 2} y={pipY + bob} />
 
       <Cursor t={t} from={CURSOR_IN} to={b(4, 3)} arrive={CLICK - 0.02} click={CLICK} leave={CURSOR_OUT}
-        start={{ x: 760, y: 900 }} end={{ x: 540 + (248.5 - 412) * ZOOM.question - 4, y: 87 * ZOOM.question - 4 }} />
+        start={{ x: 760, y: 900 }} end={{ x: 540 + (336 - 412) * ZOOM.question - 4, y: 105 * ZOOM.question - 4 }} />
 
       {CAPTIONS.map(([from, to, key]) => (
         <Caption key={key} t={t} from={from} to={to} text={words[key]} rtl={rtl} y={1010} size={72} />

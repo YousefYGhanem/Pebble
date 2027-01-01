@@ -91,7 +91,7 @@ export function paintPearl(n: number, color: RGB, body: RGB, o: { calm: boolean;
 
 const painted = new Map<string, HTMLCanvasElement>()
 function ball(px: number, tint: Tint, color: RGB, body: RGB, onLight: boolean): HTMLCanvasElement {
-  const n = px <= 64 ? 64 : px <= 128 ? 128 : 256, key = [n, color, body, tint.calm, tint.dim, onLight].join()
+  const n = px <= 64 ? 64 : px <= 128 ? 128 : px <= 256 ? 256 : 512, key = [n, color, body, tint.calm, tint.dim, onLight].join()
   const known = painted.get(key)
   if (known) return known
   const c = document.createElement('canvas')

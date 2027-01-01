@@ -14,6 +14,8 @@ import boxes from './ui-boxes.json'
 export const CAP = 3
 /** The notch's "ears" where it meets the top of the screen, in app px (measured: 8). */
 const EAR = 8
+/** How far Pip's seat reaches past the body, in app px. */
+const SEAT = 6
 /** The capture's width and centre, in app px. */
 const CAPTURE = { w: 824, center: 412 }
 type Box = { w: number; h: number }
@@ -75,11 +77,13 @@ export function Island({ t, keys, zoom, folder = 'ui', top = 0, custom = {}, ove
         </svg>
       ))}
       <div style={{
-        position: 'absolute', inset: 0, overflow: 'hidden',
+        position: 'absolute', inset: 0,
         borderRadius: `0 0 ${r}px ${r}px`,
         background: `linear-gradient(${T.islandTop}, ${T.island} ${17 * z}px)`,
         boxShadow: `0 ${16 * z}px ${44 * z}px rgba(0, 0, 0, 0.55), inset 0 0 0 1px ${T.rim}`,
-      }}>
+      }} />
+      {/* the captures; a little room round the body, for the seat that swells round Pip */}
+      <div style={{ position: 'absolute', inset: 0, clipPath: `inset(0 ${-SEAT * z}px ${-SEAT * z}px round 0 0 ${r + SEAT * z}px ${r + SEAT * z}px)` }}>
         {keys.map(([at, state], i) => {
           const next = keys[i + 1]?.[0] ?? Infinity
           // in after the shape has started moving; out quickly when the next state begins
