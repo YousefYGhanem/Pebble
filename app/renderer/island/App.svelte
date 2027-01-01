@@ -27,7 +27,7 @@
   import { playNoise } from './noise'
   import { RectSpring, Spring, contentOpacity, jelly, type Rect } from './spring'
   import { modeFor, rank, sizeFor, type Mode } from './layout'
-  import { drawIsland, drawSplitPill, islandLength, islandPath } from './draw'
+  import { BUMP_ROOM, drawIsland, drawSplitPill, islandLength, islandPath, type Box } from './draw'
   import { dayStart, drawSkin, skinFor } from './skins'
   import { Light, drawLap, drawLight, lapWait, rgbOf } from './light'
   import Words from './Words.svelte'
@@ -35,9 +35,10 @@
   import StatusMark from './StatusMark.svelte'
   import { undo } from './undo.svelte'
   import { drawPip, HATS } from './pip'
-  import { pipColors, restingEyes } from '../../shared/pip'
+  import { EYES, PEARL_RADIUS, drawSeat, seatGap, type Tint } from './pearl'
+  import { isLight, pipColors, restingEyes } from '../../shared/pip'
   import { confetti, hearts, particlesAlive, stepParticles } from './particles'
-  import { moodFor, outfitFor, type Mood } from '../../shared/pip'
+  import { MOODS, moodFor, outfitFor, type Mood } from '../../shared/pip'
   import { sceneSetup, type SceneSetup } from './scenes'
 
   // ---------- state (Svelte) ----------
@@ -138,6 +139,9 @@
   const chatBusy = $derived(mode === 'open' && page === 'chat' && !!(sceneChat ?? view?.chat)?.busy)
   const rtl = $derived(WORDS[locale()]?.['language.dir'] === 'rtl')
 
+  /** Pip is the glass pearl, who sits in a seat of the island (else the robot) */
+  const pearl = $derived(view?.settings.pip.style === 'pearl')
+
   /** Pip's light: its colour, how strong (0–100), and where it comes from when that is not Pip (from the centre) */
   const lit = $derived.by((): { color: string; power: number; x?: number } => {
     if (!view) return { color: '#fff', power: 0 }
@@ -158,6 +162,7 @@
       if (medium === 'agent' && status !== 'ready') return { color: tok[status], power: status === 'running' ? 55 : 75 }
       return { color: tok.accent, power: 35 }
     }
+    if (pearl) return { color: tok.accent, power: mode === 'tucked' ? 0 : peeking ? 24 : 16 }
     return { color: tok.text, power: mode === 'tucked' ? 0 : peeking ? 18 : 10 }
   })
   /** someone works on what you see: a light runs round the edge */
@@ -188,6 +193,9 @@
   const eyeY = new Spring(16)
   const pipS = new Spring(20) // Pip's size
   const light = new Light()
+  // the pearl: his colour flows into the next one in step with the light, his eyes into the next mood's (x100)
+  const fade = new Spring(100), eye = EYES.idle.map(v => new Spring(v * 100))
+  let tint: Tint = { color: '#7556fa', calm: true }, was: Tint | undefined
   let kickAt = -1, running = false, last = 0, byeThen: (() => void) | null = null
 
   // ---------- Pip ----------
@@ -196,7 +204,7 @@
   let pipAt = { x: 0, y: 0, r: 0 } // where Pip is drawn now (for poking)
   const images = new Map<string, HTMLImageElement>() // your own outfits
   /** test mode can show any mood */
-  const forced = $derived<Mood | null>(scene?.startsWith('pip-') ? (scene.slice(4) as Mood) : null)
+  const forced = $derived<Mood | null>(MOODS.find(m => scene === `pip-${m}`) ?? null)
   const outfit = $derived(view ? outfitFor(view.settings.pip.outfit, view.pip.done, new Date(now), view.pip.custom.map(c => c.id)) : null)
   const say = (c: Chirp) => { if (view?.settings.features.sound) chirp(c) }
   /** a short mood ends by itself: draw once more when it does */
@@ -232,13 +240,14 @@
     splitW.target = (split || (medium === 'music' && !!busy)) && phase === 'normal' && (mode === 'medium' || mode === 'resting') ? 36 : 0
     // open: in the top right corner (every page header keeps that room free: .pip-room)
     // an agent's line and question: in front, on the left; thinking: in the middle of his page
-    eyeDx.target = agentLine ? -(target.w / 2 - 28) : mode === 'medium' ? target.w / 2 - 26 : bigAsk ? -(target.w / 2 - 62) : mode === 'ask' ? target.w / 2 - 30
-      : mode === 'open' ? (stage ? stage.x : target.w / 2 - 44) : 0
+    // the pearl sits nearer the island's edge, which swells round him
+    eyeDx.target = agentLine ? -(target.w / 2 - 28) : mode === 'medium' ? target.w / 2 - 26 : bigAsk ? -(target.w / 2 - (pearl ? 46 : 62)) : mode === 'ask' ? target.w / 2 - 30
+      : mode === 'open' ? (stage ? stage.x : target.w / 2 - (pearl ? 32 : 44)) : 0
     eyeY.target = mode === 'open' ? (stage ? stage.y : 28) : mode === 'ask' && !bigAsk ? 20 : target.h / 2
     pipS.target = bigAsk ? 54 : mode === 'open' ? (stage ? 40 : 28) : bigDone ? 32 : Math.min(26, Math.max(10, target.h * 0.62))
     if (reduced) for (const sp of [top0, splitW, eyeDx, eyeY, pipS]) { sp.value = sp.target; sp.velocity = 0 }
     if (reduced && phase === 'normal') rect.snap(target)
-    void lit, lapping, view.theme // a colour change needs a frame too
+    void lit, lapping, view.theme, view.settings.pip, album // a colour change needs a frame too
     wake()
   })
 
@@ -450,13 +459,15 @@
     rect.step(dt, speed)
     for (const [sp, response] of [[top0, 0.38], [splitW, 0.38], [eyes, 0.2], [eyeDx, 0.38], [eyeY, 0.38], [pipS, 0.4], [lookX, 0.25], [lookY, 0.25]] as const) sp.step(dt, response / speed, 1)
     light.step(dt, speed)
+    fade.step(dt, 0.5 / speed, 1)
+    for (const sp of eye) sp.step(dt, 0.3 / speed, 0.7)
     if (kickAt >= 0 && t - kickAt > 1200) kickAt = -1
 
     let mood: Mood = 'idle'
     try { mood = draw(t, dt) } catch (err) { console.error('island frame:', err) } // one bad frame must never stop the island
     if (level !== null) { emitPeak(level); level = null }
 
-    const moving = !rect.settled || !light.settled || [top0, splitW, eyes, eyeDx, eyeY, pipS, lookX, lookY].some(sp => !sp.settled)
+    const moving = !rect.settled || !light.settled || !fade.settled || !eye.every(sp => sp.settled) || [top0, splitW, eyes, eyeDx, eyeY, pipS, lookX, lookY].some(sp => !sp.settled)
     const blinking = t - blinkAt < 160
     // what moves by itself: some moods and the split pill's running line (held still with reduced motion), particles
     const lively = !reduced && (mood === 'dizzy' || mood === 'dancing' || (splitW.value > 0.5 && top?.status !== 'done'))
@@ -468,7 +479,7 @@
 
   // the light that runs round the edge while someone works: smooth, on a canvas of its own as big as the island, so the
   // rest of the island is not drawn again for it
-  let lapBox: { x: number; y: number; w: number; h: number; r: number } | null = null
+  let lapBox: Box | null = null
   $effect(() => {
     const c = lapCanvas
     if (!c) return
@@ -479,18 +490,46 @@
       timer = setTimeout(() => (id = requestAnimationFrame(step)), lapBox ? lapWait(islandLength(lapBox, notch), period) : 22)
       if (!lapBox || !view) return
       from ||= t
-      const b = lapBox, dpr = devicePixelRatio, W = Math.ceil((b.w + 2 * EAR) * dpr), H = Math.ceil(b.h * dpr)
+      const b = lapBox, dpr = devicePixelRatio, W = Math.ceil((b.w + 2 * EAR) * dpr), room = b.bump ? BUMP_ROOM : 0, H = Math.ceil((b.h + 2 * room) * dpr)
       if (c.width !== W || c.height !== H) { c.width = W; c.height = H; c.style.width = `${W / dpr}px`; c.style.height = `${H / dpr}px` }
-      c.style.transform = `translate(${b.x - EAR}px, ${b.y}px)`
+      c.style.transform = `translate(${b.x - EAR}px, ${b.y - room}px)`
       const ctx = c.getContext('2d')!
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, W, H)
       const fade = Math.min(1, (t - from) / 400)
-      drawLap(ctx, { ...b, x: EAR, y: 0 }, light, notch, (t / period) % 1, fade * (view.theme.tokens.light ?? 1))
+      drawLap(ctx, { ...b, x: EAR, y: room, bump: b.bump && { ...b.bump, x: b.bump.x - b.x + EAR, y: b.bump.y - b.y + room } }, light, notch, (t / period) % 1, fade * (view.theme.tokens.light ?? 1))
     }
     id = requestAnimationFrame(step)
     return () => { clearTimeout(timer); cancelAnimationFrame(id) }
   })
+
+  /** Where Pip is and how big: size as pip.ts means it, r his own radius, seat how far the island swells round him. */
+  function pipPlace(b: Box, k: number) {
+    const hat = !!outfit && (HATS.has(outfit) || images.has(outfit)), hung = view!.settings.island.style === 'notch'
+    /** with the island's squash, and always inside it, also while it still shrinks or grows */
+    const xFor = (r: number) => { const far = Math.max(0, b.w / 2 - r - 3); return innerWidth / 2 + Math.max(-far, Math.min(far, eyeDx.value * (b.w / Math.max(1, rect.value.w)))) }
+    if (!pearl) {
+      // a hat needs room in the small island: Pip gets a little smaller and sits a little lower
+      const size = Math.min(pipS.value, b.h * 0.8) * (hat && b.h < 60 ? 0.8 : 1)
+      const mid = Math.min(eyeY.value, Math.max(b.h / 2, b.h - size * 0.8))
+      return { x: xFor(size * 0.65), y: b.y + (!hat ? mid : b.h < 60 ? mid + size * 0.22 : Math.max(mid, size * 1.22)), size, r: size * 0.65, seat: size * 0.75 }
+    }
+    const size = Math.min(pipS.value, b.h * 0.8) * (hat && b.h < 60 ? 0.9 : 1) * (0.35 + 0.65 * eyes.value / 100), r = size * PEARL_RADIUS
+    const mid = Math.min(eyeY.value, Math.max(b.h / 2, b.h - size * 0.8))
+    // a hat may stick out above a floating island, never above the screen: there he sits lower, and his seat with him
+    const y = b.y + (hat ? Math.max(mid, r * 1.62 - Math.min(b.y, 7)) : mid)
+    // on the move the seat sinks back in, and it swells again where he stops
+    const sunk = Math.min(5, Math.abs(eyeDx.velocity) * 0.008)
+    return { x: xFor(r), y, size, r, seat: Math.max(1, (r + seatGap(r) - sunk) * (1 + k)) }
+  }
+
+  function recolor(to: Tint) {
+    if (to.color === tint.color && !!to.calm === !!tint.calm && !!to.dim === !!tint.dim) return
+    was = tint
+    tint = to
+    fade.value = 0; fade.velocity = 0
+    fade.target = 100
+  }
 
   function draw(t: number, dt: number): Mood {
     const ctx = canvas!.getContext('2d')!
@@ -510,11 +549,15 @@
     const v = rect.value
     const k = kickAt >= 0 ? jelly((t - kickAt) / 1000) : 0 // squash and stretch
     const w = v.w * (1 + k), h = Math.max(0, v.h * (1 - k * 0.6))
-    const box = { x: W / 2 - w / 2, y: top0.value, w, h, r: v.r }
+    const box: Box = { x: W / 2 - w / 2, y: top0.value, w, h, r: v.r }
     const status: Status = top?.status ?? 'ready'
     const colorOf = (st: Status) => ({ ready: tok.ready, running: tok.running, done: tok.done, error: tok.error, question: tok.question })[st]
     const line = status === 'ready' ? tok.muted : colorOf(status)
     const thin = h < 8 && mode === 'tucked'
+    const mood = forced ?? moodFor({ status, now: Date.now(), pokes, lovedAt, happyAt, worriedAt, sleepy: view!.pip.sleepy, playing: view!.pip.playing, hovering })
+    const openness = eyes.value / 100, pipShows = openness > 0.02 && h > 14 && mode !== 'tucked'
+    const at0 = pipShows ? pipPlace(box, k) : null
+    if (at0 && pearl) box.bump = { x: at0.x, y: at0.y, r: at0.seat, k: at0.r * (at0.r < 22 ? 0.95 : 0.5) }
 
     drawIsland(ctx, box, {
       notch: s.island.style === 'notch',
@@ -551,7 +594,7 @@
       g.addColorStop(0, 'rgba(255, 209, 102, 0.55)')
       g.addColorStop(1, 'rgba(255, 209, 102, 0)')
       ctx.fillStyle = g
-      ctx.fillRect(box.x, box.y, w, h)
+      ctx.fillRect(box.x - BUMP_ROOM, box.y - BUMP_ROOM, w + 2 * BUMP_ROOM, h + 2 * BUMP_ROOM)
       ctx.restore()
     }
 
@@ -561,26 +604,30 @@
         { fill: tok.background, alpha: 1 - s.island.seeThrough / 100, color: status === 'done' ? tok.done : tok.running, t: at / 1600, done: status === 'done' })
     }
 
-    const mood = forced ?? moodFor({ status, now: Date.now(), pokes, lovedAt, happyAt, worriedAt, sleepy: view!.pip.sleepy, playing: view!.pip.playing, hovering })
-    const openness = eyes.value / 100
-    if (openness > 0.02 && h > 14 && mode !== 'tucked') {
-      const hat = !!outfit && (HATS.has(outfit) || images.has(outfit))
-      // a hat needs room in the small island: Pip gets a little smaller and sits a little lower
-      const size = Math.min(pipS.value, h * 0.8) * (hat && h < 60 ? 0.8 : 1)
-      const x = W / 2 + eyeDx.value * (w / Math.max(1, rect.target.w))
-      const mid = Math.min(eyeY.value, Math.max(h / 2, h - size * 0.8))
-      const y = box.y + (!hat ? mid : h < 60 ? mid + size * 0.22 : Math.max(mid, size * 1.22))
+    if (at0) {
+      const { x, y, size } = at0
       const bt = (t - blinkAt) / 140
       const blink = bt >= 0 && bt < 1 && (mood === 'idle' || mood === 'curious' || mood === 'focused')
-      const look = pipColors(s.pip, tok)
+      const look = pipColors(s.pip, tok), onLight = isLight(tok.background)
+      if (pearl) {
+        // his colour: what the agent does, else the song's or the theme's, paler
+        const song = medium === 'music' && album ? `rgb(${album})` : tok.accent
+        recolor(status === 'ready' ? { color: song, calm: true, dim: mood === 'sleepy' } : { color: colorOf(status) })
+        EYES[mood].forEach((v, i) => (eye[i]!.target = v * 100))
+        if (reduced) for (const sp of [fade, ...eye]) { sp.value = sp.target; sp.velocity = 0 }
+        drawSeat(ctx, x, y, at0.r, onLight)
+      }
+      // he stretches a little the way he goes
+      const rush = pearl ? Math.min(0.1, Math.abs(eyeDx.velocity) * 1.2e-4) : 0
       drawPip(ctx, {
-        x, y, size, mood, t: at / 1000, squash: k * 1.6,
+        x, y, size, mood, t: at / 1000, squash: k * 1.6 + rush,
+        pearl: pearl ? { tint, was, fade: Math.max(0, Math.min(1, fade.value / 100)), eye: eye.map(sp => sp.value / 100), onLight } : undefined,
         color: status === 'ready' ? restingEyes(tok.text, look.visor) : colorOf(status), ...look,
         open: openness * (blink && !wink ? Math.abs(1 - 2 * bt) : 1), wink: blink && wink,
         lookX: lookX.value / 100, lookY: lookY.value / 100,
         outfit, outfitImage: outfit ? images.get(outfit) : undefined
       })
-      pipAt = { x, y, r: size * 0.75 }
+      pipAt = { x, y, r: at0.seat }
       // a focus timer runs: a ring round Pip that empties as the time passes (animation #18)
       const f = extras?.focus
       if (f && mode !== 'open') {
@@ -590,10 +637,12 @@
         ctx.lineCap = 'round'
         ctx.strokeStyle = tok.text
         ctx.globalAlpha = 0.18
-        ctx.beginPath(); ctx.arc(x, y, size * 0.86, 0, Math.PI * 2); ctx.stroke()
+        // the pearl's ring is the rim of his seat
+        const ring = pearl ? at0.r + 3 : size * 0.86
+        ctx.beginPath(); ctx.arc(x, y, ring, 0, Math.PI * 2); ctx.stroke()
         ctx.globalAlpha = 1
         ctx.strokeStyle = tok.accent
-        ctx.beginPath(); ctx.arc(x, y, size * 0.86, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left); ctx.stroke()
+        ctx.beginPath(); ctx.arc(x, y, ring, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left); ctx.stroke()
         ctx.restore()
       }
     }

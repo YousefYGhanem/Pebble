@@ -54,7 +54,8 @@
       const blink = (s % 3.6) < 0.14 ? Math.abs(1 - 2 * ((s % 3.6) / 0.14)) : 1
       ctx.setTransform(2, 0, 0, 2, 0, 0)
       ctx.clearRect(0, 0, 120, 100)
-      drawPip(ctx, { x: 60, y: 54 + (reduced ? 0 : Math.sin(s * 2) * 2), size: 52, mood, color: restingEyes(tok.text, look.visor), ...look, open: blink, t: s })
+      drawPip(ctx, { x: 60, y: 54 + (reduced ? 0 : Math.sin(s * 2) * 2), size: 52, mood, color: restingEyes(tok.text, look.visor), ...look, open: blink, t: s,
+        pearl: v!.settings.pip.style === 'pearl' ? { tint: { color: mood === 'happy' ? tok.done : tok.accent, calm: mood !== 'happy' } } : undefined })
       if (!reduced) frame = requestAnimationFrame(draw)
     }
     frame = requestAnimationFrame(draw)

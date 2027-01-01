@@ -2,6 +2,8 @@ import type { Status } from './state'
 
 // Pip's rules, shared by the main process (stats, unlocks) and the island (drawing). Pure, so they are testable.
 
+/** how he is drawn: the glass pearl, or the robot he was until 0.8 (settings: pip.style) */
+export const PIP_STYLES = ['pearl', 'robot'] as const
 /** Pip's colours: the theme's, one of the app icons' (build/icons), or your own (settings: pip.look) */
 export const PIP_LOOKS = ['theme', 'lavender', 'cream', 'graphite', 'custom'] as const
 export type PipLookId = (typeof PIP_LOOKS)[number]
@@ -126,6 +128,9 @@ const luminance = (hex: string) => {
   const ch = (h: string) => { const c = parseInt(h, 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
   return 0.2126 * ch(m[1]!) + 0.7152 * ch(m[2]!) + 0.0722 * ch(m[3]!)
 }
+
+/** Is this #rrggbb a light background (the Mist theme)? */
+export const isLight = (hex: string) => luminance(hex) > 0.4
 
 /** Pip's eyes when nothing goes on: the theme's text colour, unless it would vanish on his visor (then light or dark). */
 export function restingEyes(text: string, visor: string): string {

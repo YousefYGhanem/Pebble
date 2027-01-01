@@ -7,7 +7,7 @@
   import { CHIPS, DEFAULTS, PRAYER_METHODS, STRIP_ITEMS } from '../../shared/settings'
   import { WORDS } from '../../shared/i18n'
   import { SCENES, type Scene } from '../../shared/island'
-  import { OUTFITS, PIP_LOOKS, pipColors, type PipLookId } from '../../shared/pip'
+  import { OUTFITS, PIP_LOOKS, PIP_STYLES, pipColors, type PipLookId } from '../../shared/pip'
   import { drawPip } from '../island/pip'
   import { PROVIDERS } from '../../shared/chat'
   import { LANG_NAMES } from '../../shared/quick'
@@ -59,16 +59,17 @@
   const shown = $derived(releases.find(r => r.version === release) ?? releases[0])
 
   // the icons you can choose, shown as they look (build/icons)
-  const ICONS = Object.fromEntries(Object.entries(import.meta.glob<string>('../../../build/icons/*.svg', { query: '?url', import: 'default', eager: true }))
-    .flatMap(([p, url]) => { const m = /\/(\w+)\.svg$/.exec(p); return m ? [[m[1]!, url]] : [] }))
+  const ICONS = Object.fromEntries(Object.entries(import.meta.glob<string>('../../../build/icons/*.png', { query: '?url', import: 'default', eager: true }))
+    .flatMap(([p, url]) => { const m = /\/(\w+)\.png$/.exec(p); return m ? [[m[1]!, url]] : [] }))
   /** a still Pip in the given colours (canvas at 2x) */
-  type PipPaint = { look: PipLookId; body: string; visor: string; tok: { running?: string; pipBody?: string; pipVisor?: string } }
+  type PipPaint = { style: 'pearl' | 'robot'; look: PipLookId; body: string; visor: string; tok: { accent?: string;  running?: string; pipBody?: string; pipVisor?: string } }
   function paintPip(canvas: HTMLCanvasElement, o: PipPaint) {
     const paint = (o: PipPaint) => {
       const ctx = canvas.getContext('2d')!
       ctx.setTransform(2, 0, 0, 2, 0, 0)
       ctx.clearRect(0, 0, 56, 48)
-      drawPip(ctx, { x: 28, y: 26, size: 26, mood: 'idle', color: o.tok.running ?? '#53e4ff', ...pipColors(o, o.tok), open: 1, t: 0 })
+      drawPip(ctx, { x: 28, y: 26, size: 26, mood: 'idle', color: o.tok.running ?? '#53e4ff', ...pipColors(o, o.tok), open: 1, t: 0,
+        pearl: o.style === 'pearl' ? { tint: { color: o.tok.accent ?? '#7556fa', calm: true } } : undefined })
     }
     paint(o)
     return { update: paint }
@@ -359,6 +360,12 @@
                 <span>{id === 'theme' ? t('pipLook.theme') : id === 'custom' ? t('pipLook.custom') : t(`icon.${id}`)}</span></button>
             {/each}
           </div>
+          <div class="row"><span>{t('pipLook.style')}<small>{t('pipLook.styleHint')}</small></span>
+            <div class="seg" use:pill>
+              {#each PIP_STYLES as id}
+                <button class:on={s.pip.style === id} aria-pressed={s.pip.style === id} onclick={() => set('pip.style', id)}>{t(`pipLook.${id}`)}</button>
+              {/each}
+            </div></div>
           {#if s.pip.look === 'custom'}
             <label class="row"><span>{t('pipLook.body')}</span>
               <input type="color" value={s.pip.body} onchange={e => set('pip.body', text(e))} /></label>

@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- The app icons: Pip as a pearl in a setting, drawn with WebGL. scripts/make-icon.cjs calls icon(name, size) for every
+     size it needs; opened in a browser, this page shows them all. -->
+<meta charset="utf-8"><title>Pebble's icons</title><style>body{margin:20px;background:#20222a}canvas{margin:6px;vertical-align:middle}</style>
+<script>
+const GLSL=`precision highp float;uniform vec2 res;uniform float dark,metal,small;uniform vec3 D,M,B,A,body,R0,R1,R2;
+float hash(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float noise(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float fbm(vec3 p){return noise(p)*.55+noise(p*2.03+7.1)*.3+noise(p*4.1+3.3)*.15;}
+vec3 pal(float x){x=fract(x)*3.;vec3 a=x<1.?M:x<2.?A:B,b=x<1.?A:x<2.?B:M;return mix(a,b,smoothstep(0.,1.,fract(x)));}
+void main(){vec2 p=gl_FragCoord.xy/res*2.-1.;float px=2./res.x,a=atan(p.y,p.x),pr=mix(.765,.83,small);
+ float d=length(p)-.965*(1.+.014*cos(a*2.)-.012*sin(a*3.+.6));
+ vec2 q=p/pr;float r=length(q);
+ // the setting
+ vec3 col=mix(R1,R0,smoothstep(-.9,.9,p.y));
+ if(metal>.5){float s=.5+.5*sin(a*2.-1.9),s2=pow(.5+.5*sin(a*2.-1.9),5.);col=mix(R0,R1,s);col=mix(col,R2,s2*.9);col*=.86+.14*sin(a*3.+1.);
+  float bevel=smoothstep(-.1,-.0,d);col=mix(col,mix(R0*.75,R2,smoothstep(-.5,.8,p.y-p.x*.5)),bevel*.55);}
+ else{float line=smoothstep(.035,.0,abs(d+.018));col+=(R2-col)*line*.85;col+=R2*.18*smoothstep(-.2,-1.,p.y);}
+ col*=1.-.7*exp(-max(0.,r-1.)*22.);
+ // the pearl
+ vec3 n=vec3(q,sqrt(max(0.,1.-r*r))),L=normalize(vec3(-.3,.85,.55));float dif=max(0.,dot(n,L)),low=max(0.,dot(n,normalize(vec3(.15,-.95,.2)))),fr=pow(1.-n.z,3.);
+ float f=fbm(vec3(q*1.1,n.z+.72)),band=sin((q.y*1.6+q.x*.7)*2.6+f*5.5+2.25);vec3 s;
+ float up=smoothstep(.55,-.95,q.y+f*.35-.15);vec3 glow=mix(M,A,smoothstep(-.6,.7,q.x+f*.5-.2));
+ if(dark<.5){s=mix(body,B*(.3+.7*body),.3)*(.7+.34*dif);s=mix(s,mix(pal(f*1.5+band*.16+.62),vec3(1),.38)*(.3+.7*body)*(.78+.26*dif),.3+.2*band);s=mix(s,glow,up*.8);s*=1.-.26*fr;s+=B*.3*pow(low,5.);}
+ else{s=body*(.55+.75*dif);s+=pal(f*1.6+band*.2+.35)*(.2+.13*band)*(.5+.6*fr);s=mix(s,glow,up*.62);s+=glow*fr*.75+B*.4*pow(low,5.);}
+ vec2 h=(reflect(vec3(0,0,-1),n).xy-vec2(-.42,.74))*mat2(.92,-.39,.39,.92);s+=vec3(1)*mix(.36,.42,dark)*(1.-smoothstep(.05,.36,abs(h.x)))*(1.-smoothstep(0.,.26,abs(h.y)));
+ col=mix(col,s,1.-smoothstep(1.-px/pr*1.5,1.+px/pr*.3,r));float in_=1.-smoothstep(-px*1.5,0.,d);gl_FragColor=vec4(clamp(col,0.,1.)*in_,in_);}`
+const V=1024,src=document.createElement('canvas');src.width=src.height=V;const gl=src.getContext('webgl',{preserveDrawingBuffer:true}),pr=gl.createProgram();for(const [k,s] of [[gl.VERTEX_SHADER,'attribute vec2 v;void main(){gl_Position=vec4(v,0,1);}'],[gl.FRAGMENT_SHADER,GLSL]]){const h=gl.createShader(k);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(pr,h)}
+gl.linkProgram(pr);gl.useProgram(pr);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(gl.getAttribLocation(pr,'v'),2,gl.FLOAT,false,0,0)
+const U=n=>gl.getUniformLocation(pr,n),hex=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255)
+const VIOLET=['#1d0e57','#7d52ff','#d6c6ff','#ff74c6'],EMBER=['#4a1606','#ff6a2b','#ffd9a8','#ffb03a'],NIGHT=['#180c33','#ff7436','#ffd7a6','#19c9b8']
+const COPPER=['#7a3414','#d9793c','#ffdcae'],GLASS=['#4a3f86','#2a2057','#a58cff'],INK=['#3a2b2a','#1b1416','#ff9a5c'],STEEL=['#4b4961','#26253a','#d0c8ff']
+// p: deep, main, bright and accent light; ring: the setting's low, mid and bright tone; eyes: [colour, glow]
+const ICONS={
+  lavender:{p:VIOLET,body:'#f5f3fa',ring:GLASS,eyes:['#160b3f']},
+  cream:{p:['#4a2412','#f59a6a','#ffe6c2','#ffc46b'],body:'#fff0d8',ring:['#6b5138','#3d2c1e','#ffe0b0'],eyes:['#2b1409']},
+  graphite:{p:VIOLET,body:'#3a3848',ring:STEEL,dark:1,eyes:['#f1ebff','rgba(165,140,255,.9)']},
+  // Pebble Native's own
+  copper:{p:EMBER,body:'#fff3e6',ring:COPPER,metal:1,eyes:['#331006']},
+  blackpearl:{p:NIGHT,body:'#2b2836',ring:INK,dark:1,eyes:['#fff1df','rgba(255,150,80,.9)']}}
+/** One icon at exactly size x size pixels: a canvas. */
+function icon(name,size){const o=ICONS[name],small=size<40,c=document.createElement('canvas');c.width=c.height=size
+ gl.viewport(0,0,V,V);gl.clear(gl.COLOR_BUFFER_BIT);gl.uniform2f(U('res'),V,V);for(const k of ['dark','metal'])gl.uniform1f(U(k),o[k]??0);gl.uniform1f(U('small'),+small);['D','M','B','A'].forEach((n,i)=>gl.uniform3f(U(n),...hex(o.p[i])));gl.uniform3f(U('body'),...hex(o.body));o.ring.forEach((h,i)=>gl.uniform3f(U('R'+i),...hex(h)));gl.drawArrays(gl.TRIANGLES,0,3)
+ // eyes at full size, then one smooth reduction to the real size
+ const t=document.createElement('canvas');t.width=t.height=V;const e=t.getContext('2d');e.drawImage(src,0,0);e.translate(V/2,V/2);const k=V/2*.79;e.scale(k,k);e.lineCap='round';const [ink,halo]=o.eyes
+ for(const d of [-1,1]){const g=small?.36:.33,h=small?.15:.11,w=small?.28:.235;if(o.dark){e.shadowColor=halo;e.shadowBlur=small?20:72}e.strokeStyle=ink;e.lineWidth=w;e.beginPath();e.moveTo(d*g,-.04-h);e.lineTo(d*g,-.04+h);e.stroke();e.shadowBlur=0;if(!o.dark&&!small){e.fillStyle='rgba(255,255,255,.92)';e.beginPath();e.arc(d*g-.035,-.17,.045,0,7);e.fill()}}
+ let from=t,w=V;while(w/2>c.width){w=Math.round(w/2);const n=document.createElement('canvas');n.width=n.height=w;const x=n.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(from,0,0,w,w);from=n}
+ const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(from,0,0,c.width,c.height);return c}
+if(!location.hash)addEventListener('DOMContentLoaded',()=>{for(const n in ICONS){const d=document.createElement('div');for(const z of [256,128,64,48,32,24,20,16])d.append(icon(n,z));document.body.append(d)}})
+</script>

@@ -1,7 +1,7 @@
 // Living skins: the island's surface follows your day. A warm glow (with embers) while the processor works hard, frost
 // when the PC idles, a spider web in a corner at night, and vines that grow along the bottom after a long day.
 // Drawn inside the island's outline, after its fill; at rest the island draws no frames, so a skin holds still then.
-import { islandPath, type Box } from './draw'
+import { BUMP_ROOM, islandPath, type Box } from './draw'
 
 export interface Skin { fire: number; frost: number; web: boolean; vines: number }
 
@@ -44,7 +44,7 @@ export function drawSkin(ctx: CanvasRenderingContext2D, b: Box, notch: boolean, 
     g.addColorStop(0.5, `rgba(255, 170, 40, ${0.22 * k.fire * flicker})`)
     g.addColorStop(1, 'rgba(255, 200, 80, 0)')
     ctx.fillStyle = g
-    ctx.fillRect(b.x, b.y, b.w, b.h)
+    ctx.fillRect(b.x, b.y, b.w, b.h + BUMP_ROOM)
     for (let i = 0; i < Math.round(10 * k.fire); i++) { // embers rising and fading
       const life = (s * (0.4 + rnd(i) * 0.4) + rnd(i + 50)) % 1
       ctx.fillStyle = `rgba(255, ${150 + rnd(i + 9) * 80}, 60, ${(1 - life) * 0.9})`

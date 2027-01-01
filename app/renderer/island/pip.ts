@@ -1,4 +1,5 @@
 import type { Mood } from '../../shared/pip'
+import { drawPearl, type Tint } from './pearl'
 
 // Pip, drawn in code: a soft pebble with a dark visor, two eyes that show the agent's colour, and a small gem on top.
 // Every colour comes from the theme (pipBody, pipVisor, and the status colours), so a theme restyles him completely.
@@ -27,11 +28,17 @@ export interface PipLook {
   outfit?: string | null
   /** your own outfit (an SVG from the outfits folder) */
   outfitImage?: HTMLImageElement
+  /**
+   * draw him as a pearl (pearl.ts) instead of the robot. was, fade: the colour he comes from and how far along he is
+   * (0-1); eye: the eyes' shape on its way from one mood to the next; onLight: he sits on a light background
+   */
+  pearl?: { tint: Tint; was?: Tint; fade?: number; eye?: number[]; onLight?: boolean }
 }
 
 const HEART = '#ff5c8a'
 
 export function drawPip(ctx: CanvasRenderingContext2D, p: PipLook) {
+  if (p.pearl) return drawPearl(ctx, p)
   const s = p.size, w = s * 1.3, h = s
   ctx.save()
   ctx.translate(p.x, p.y)
@@ -201,7 +208,7 @@ const OUTFIT_DRAW: Record<string, (ctx: CanvasRenderingContext2D, s: number, w: 
   }
 }
 
-function drawImageOutfit(ctx: CanvasRenderingContext2D, img: HTMLImageElement, w: number, h: number) {
+export function drawImageOutfit(ctx: CanvasRenderingContext2D, img: HTMLImageElement, w: number, h: number) {
   if (!img.complete || !img.naturalWidth) return
   const ow = w * 1.05, oh = ow * (img.naturalHeight / img.naturalWidth)
   ctx.drawImage(img, -ow / 2, -h / 2 - oh * 0.75, ow, oh) // sits on the head, a little over the top

@@ -19,7 +19,7 @@ npm install
 npm run build:native   # native/publish (and native/out) pebble-native.exe: needs the .NET 10 SDK + Visual Studio C++ tools
 npm run dev        # Electron + Vite with hot reload (main-process changes restart the app)
 npm run app        # builds and starts the real Pebble.exe (dist/win-unpacked), as installed copies run
-npm run icon       # redraws the icons from build/icons/*.svg (.ico files for the exe, tray and windows)
+npm run icon       # redraws the icons from scripts/pearl-icon.html (.ico files for the exe, tray and windows)
 npm test           # vitest (on Windows also runs the real PowerShell hooks and the CLI)
 npm run typecheck  # svelte-check over all TypeScript and Svelte
 npm run capture    # renders every test scene off-screen into docs/screens

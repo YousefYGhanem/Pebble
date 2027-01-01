@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { PROVIDER_IDS } from './chat'
-import { PIP_LOOKS } from './pip'
+import { PIP_LOOKS, PIP_STYLES } from './pip'
 
 // Everything the user can change. settings.json in userData holds only what differs from DEFAULTS;
 // it is merged over DEFAULTS and then checked against this schema.
@@ -118,6 +118,8 @@ const settingsSchema = z.object({
     outfit: z.string(),
     /** Pip's eyes follow your mouse near the island */
     followMouse: z.boolean(),
+    /** the glass pearl, or the robot he was before */
+    style: z.enum(PIP_STYLES),
     /** his colours: the theme's, an app icon's, or 'custom' (body, visor) */
     look: z.enum(PIP_LOOKS),
     body: z.string().regex(/^#[0-9a-f]{6}$/i),
@@ -193,7 +195,7 @@ export const DEFAULTS: Settings = {
   wellness: { water: false, waterMinutes: 60, stand: false, standMinutes: 45, from: 9, to: 21 },
   prayer: { enabled: false, city: '', lat: null, lng: null, method: 'MuslimWorldLeague', madhab: 'shafi', notify: true, pauseMusic: true },
   focusGuard: { enabled: false, sites: ['youtube', 'tiktok', 'instagram', 'reddit', 'netflix', 'twitch', 'facebook'], snoozeMinutes: 5 },
-  pip: { name: 'Pip', outfit: 'auto', followMouse: true, look: 'theme', body: '#ece9f6', visor: '#15151c', sleepAfterMinutes: 10 },
+  pip: { name: 'Pip', outfit: 'auto', followMouse: true, style: 'pearl', look: 'theme', body: '#ece9f6', visor: '#15151c', sleepAfterMinutes: 10 },
   motion: { mode: 'system', speed: 1 },
   agents: {
     claude: { enabled: true, answerPermissions: true, planUsage: false }, codex: { enabled: true }, gemini: { enabled: true },

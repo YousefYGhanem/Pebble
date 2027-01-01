@@ -6,7 +6,7 @@ import { translate, WORDS } from '../../shared/i18n'
 
 declare global { interface Window { guard: { choose(c: 'back' | 'anyway'): void } } }
 
-const [rawSite = '', lang = 'en'] = location.hash.slice(1).split('&')
+const [rawSite = '', lang = 'en', style = 'pearl'] = location.hash.slice(1).split('&')
 const site = decodeURIComponent(rawSite) || 'this'
 const tr = (key: string, vars?: Record<string, string>) => translate(lang, key, vars)
 document.documentElement.lang = lang
@@ -67,7 +67,7 @@ function frame(t: number) {
   const blink = (s % 3.4) < 0.14 ? Math.abs(1 - 2 * ((s % 3.4) / 0.14)) : 1
   ctx.setTransform(2, 0, 0, 2, 0, 0)
   ctx.clearRect(0, 0, 80, 80)
-  drawPip(ctx, { x: 40, y: 44, size: 40, mood: 'idle', color: tok.text!, body: tok.pipBody ?? '#ece9f6', visor: tok.pipVisor ?? '#15151c', open: blink, t: s })
+  drawPip(ctx, { x: 40, y: 44, size: 40, mood: 'idle', color: tok.text!, body: tok.pipBody ?? '#ece9f6', visor: tok.pipVisor ?? '#15151c', open: blink, t: s, pearl: style === 'pearl' ? { tint: { color: tok.accent!, calm: true } } : undefined })
   if (!reduced) requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

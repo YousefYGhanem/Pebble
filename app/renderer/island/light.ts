@@ -1,6 +1,6 @@
 // Pip's light: the island is lit from inside. The colour says what goes on (the agent's state, the album, the accent),
 // the place is Pip's (a song's light comes from its cover). Drawn on the island's canvas, so it costs nothing at rest.
-import { islandLength, islandPath, type Box } from './draw'
+import { BUMP_ROOM, islandLength, islandPath, type Box } from './draw'
 import { Spring } from './spring'
 
 export type RGB = [number, number, number]
@@ -55,7 +55,7 @@ export function drawLight(ctx: CanvasRenderingContext2D, b: Box, light: Light, o
   pool.addColorStop(0.45, `rgba(${c}, ${0.13 * power})`)
   pool.addColorStop(1, `rgba(${c}, 0)`)
   ctx.fillStyle = pool
-  ctx.fillRect(b.x, b.y, b.w, b.h)
+  ctx.fillRect(b.x - BUMP_ROOM, b.y - BUMP_ROOM, b.w + 2 * BUMP_ROOM, b.h + 2 * BUMP_ROOM)
   // what of it reaches the floor: a wide, low ellipse
   const reach = Math.min(70, b.h)
   ctx.save()
@@ -65,7 +65,7 @@ export function drawLight(ctx: CanvasRenderingContext2D, b: Box, light: Light, o
   floor.addColorStop(0, `rgba(${c}, ${0.42 * power})`)
   floor.addColorStop(1, `rgba(${c}, 0)`)
   ctx.fillStyle = floor
-  ctx.fillRect(-reach, -reach, reach * 2, reach)
+  ctx.fillRect(-reach, -reach, reach * 2, reach + BUMP_ROOM)
   ctx.restore()
   // the edge catches it, brightest near Pip (twice as wide, clipped to the inside)
   const edge = ctx.createRadialGradient(x, y, 0, x, y, 280)
@@ -91,7 +91,7 @@ export const lapWait = (length: number, period: number) => Math.min(22, Math.max
  */
 export function drawLap(ctx: CanvasRenderingContext2D, box: Box, light: Light, notch: boolean, lap: number, strength: number) {
   // just inside the outline: clipping every stroke to it instead costs several times as much
-  const b = { x: box.x + 1, y: box.y + 1, w: box.w - 2, h: box.h - 2, r: Math.max(0, box.r - 1) }
+  const b = { x: box.x + 1, y: box.y + 1, w: box.w - 2, h: box.h - 2, r: Math.max(0, box.r - 1), bump: box.bump && { ...box.bump, r: box.bump.r - 1 } }
   const length = islandLength(b, notch), head = lap * length, tail = Math.min(length * 0.34, 420), n = 12
   ctx.save()
   ctx.lineWidth = 2
