@@ -266,6 +266,7 @@ impl App {
         let now = (self.store.settings.clone(), self.store.theme.clone());
         if now == self.applied { return self.settings_push() }
         let shortcuts = now.0.general != self.applied.0.general;
+        let chat = now.0.chat != self.applied.0.chat;
         let lyrics = |s: &pebble_core::settings::Settings| s.music.enabled && s.music.lyrics;
         let lyrics = lyrics(&now.0) && !lyrics(&self.applied.0);
         self.applied = now;
@@ -274,7 +275,8 @@ impl App {
         updates::set_on(self.store.settings.general.updates);
         self.agents.apply(&self.store.settings);
         self.chat.follow_desktop(&self.store.settings.chat_apps.desktop);
-        if shortcuts { self.bind_shortcuts(); self.push_chat(); } // (the language is here too)
+        if shortcuts { self.bind_shortcuts(); }
+        if shortcuts || chat { self.push_chat(); } // (the language is in general too)
         if lyrics { self.lyrics_now(); }
         self.connectors_context();
         self.push_day();
@@ -735,8 +737,13 @@ fn wait_for(pid: u32) {
     }
 }
 
+/// An unpaired quote mark in PATH (some installers leave one) hides every folder after it from cmd, and so `claude`.
+fn mended_path(p: &str) -> Option<String> { (p.matches('"').count() % 2 == 1).then(|| p.replace('"', "")) }
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // our own copy only: what Pebble starts inherits it. SAFETY: no other thread runs yet
+    if let Some(p) = std::env::var("PATH").ok().and_then(|p| mended_path(&p)) { unsafe { std::env::set_var("PATH", p); } }
     if matches!(args.first().map(String::as_str), Some("notify" | "ask" | "cli" | "--version")) { attach_console(); }
     // hooks, the CLI and the MCP server: the same exe, run by agents and scripts
     if let Some(code) = pebble_hub::cli::run(&args) {
@@ -890,4 +897,14 @@ fn main() -> Result<()> {
     // static can hang under the loader lock (seen live: one thread left, the process never ended), so end it here.
     unsafe { let _ = windows::Win32::System::Threading::TerminateProcess(windows::Win32::System::Threading::GetCurrentProcess(), 0); }
     Ok(())
+}
+
+#[cfg(test)]
+mod path_tests {
+    #[test]
+    fn only_an_unpaired_quote_is_taken_out() {
+        assert_eq!(super::mended_path(r#"C:\a;C:\b";C:\c"#).as_deref(), Some(r"C:\a;C:\b;C:\c"));
+        assert_eq!(super::mended_path(r#"C:\a;"C:\b;x";C:\c"#), None);
+        assert_eq!(super::mended_path(r"C:\a"), None);
+    }
 }
