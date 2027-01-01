@@ -22,7 +22,7 @@ const en: Content = {
     small: 'Free · Open source (MIT) · Windows 10 and 11',
     worksWith: 'Follows',
     agents: ['Claude Code', 'Codex', 'Gemini CLI', 'Cursor', 'OpenCode', 'Aider', 'DeepSeek Harness', 'Any MCP agent'],
-    news: { badge: 'New in 0.8', text: 'Nine languages and a new look', to: 'languages' }
+    news: { badge: 'New in 0.9', text: 'Pip is a glass pearl now', to: 'pip' }
   },
   demo: {
     label: 'A live demo of the Pebble island playing music and following an agent',
@@ -55,7 +55,7 @@ const en: Content = {
       { state: 'resting', title: 'Resting', text: 'A small pill with Pip in it. At rest it draws no frames at all, so it costs your PC next to nothing.' },
       { state: 'working', title: 'Working', text: 'An agent starts: Pip lights the island blue and a light runs round its edge, with the project and the step it is on.' },
       { state: 'ask', title: 'Needs you', text: 'It wants permission, asks a question or has a plan: the island turns amber and grows into a card. Answer with one click, even when it was tucked away.' },
-      { state: 'done', title: 'Done', text: 'The task is finished and the island turns green. Pip is happy, the result waits until you have looked at it, then the island settles again.' }
+      { state: 'done', title: 'Done', text: 'The task is finished and the island turns green. Pip is happy for a few seconds, then the island settles by itself. Open it, and the result is still there.' }
     ]
   },
   box: {
@@ -157,7 +157,7 @@ const en: Content = {
     {
       id: 'languages',
       icon: 'globe',
-      kicker: 'New in 0.8 · Nine languages',
+      kicker: 'Nine languages',
       title: 'Speaks your language',
       text: 'The island, Settings, the welcome tour, the tray and notifications, in nine languages. Pip\'s box understands sums, timers and times in each of them, and writes numbers and dates its way.',
       points: ['A new install starts in Windows\' own language', 'Arabic runs right to left, code and the player do not', 'Adding a language is one file and one line of code'],
@@ -167,10 +167,10 @@ const en: Content = {
     {
       id: 'pip',
       icon: 'pip',
-      kicker: 'Meet Pip',
+      kicker: 'New in 0.9 · Meet Pip',
       title: 'A tiny companion with a big heart',
-      text: 'Pip lives in the island. He glows in the colour of what your agent does, and he feels it: focused while it works, happy when it is done, curious when you point at him. He dances to your music and falls asleep when you are away.',
-      points: ['Moods for every moment, plus a blink and a wink', 'Outfits earned by finished tasks: glasses, cap, headphones, crown', 'Seasonal hats by themselves, or your own SVG outfit', 'Poke him a few times. He has opinions.'],
+      text: 'Pip is a glass pearl, and the island\'s edge swells round him to make his seat. He glows in the colour of what your agent does, and he feels it: focused while it works, happy when it is done, curious when you point at him. He dances to your music and falls asleep when you are away.',
+      points: ['Moods for every moment, plus a blink and a wink', 'Outfits earned by finished tasks: glasses, cap, headphones, crown', 'Seasonal hats by themselves, or your own SVG outfit', 'Poke him a few times. He has opinions.', 'Miss the robot he was? One switch brings him back'],
       shots: [{ src: 'pip-gallery', alt: 'Pip in every mood and outfit', size: [720, 360] }],
       live: 'pip',
       chips: [

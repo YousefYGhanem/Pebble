@@ -10,13 +10,17 @@ import { FONT, FONT_AR, FONT_TEXT, GROW, T } from '../pebble/tokens'
 import { BATTERIES_GLOW, BLINKS, CAPTIONS, CLICK, CURSOR_IN, CURSOR_OUT, END, ISLAND, ISLAND_LEAVES, JELLY, MOODS, WAKE, b } from './cues'
 import { PEEK, WORDS, type Lang } from './words'
 
-// Pebble's launch film (4:5, 1080 x 1350): the island at the top of the screen changes shape through what Pebble does,
+// Pebble's launch film (4:5, 1080 x 1350; wide: 1920 x 1080, the Microsoft Store's trailer, without the Store badge): the island at the top of the screen changes shape through what Pebble does,
 // Pip watches from below and reacts, a caption says it in one line, and the end card names it. See videos/BRAND.md.
 
 const ease = (x: number) => 1 - Math.pow(1 - clamp01(x), 3)
+/** Where things sit, tall and wide. The film is drawn round x = 540; wide, that column moves to the middle. */
+const TALL = { shift: 0, caption: 1010, floor: 990, pip: 176, endPip: 440, name: 610, line: 830 }
+const WIDE = { shift: 420, caption: 926, floor: 912, pip: 138, endPip: 390, name: 555, line: 775 }
 const W = 1080
 /** Film px per app px, by state: small states read big, full pages fit the frame (captures are 3x: crisp up to 3). */
 const ZOOM: Record<string, number> = { resting: 2.6, working: 2.6, done: 2.6, music: 2.6, question: 2.2, peek: 2.4, 'page-music': 1.52, 'page-home': 1.52, 'page-pip': 1.52 }
+const ZOOM_WIDE: Record<string, number> = { resting: 3, working: 3, done: 3, music: 3, question: 2.7, peek: 2.8, 'page-music': 2, 'page-home': 1.75, 'page-pip': 1.8 }
 
 /** The battery chips on the Home capture (measured, app px): [x, y, width]. */
 const BATTERIES: Record<Lang, readonly (readonly [number, number, number])[]> = {
@@ -24,7 +28,7 @@ const BATTERIES: Record<Lang, readonly (readonly [number, number, number])[]> = 
   ar: [[277, 230.5, 217.5], [517.5, 264.5, 216.5], [339, 264.5, 172]],
 }
 
-export type LaunchProps = { lang: Lang; fps: number; debug?: boolean }
+export type LaunchProps = { lang: Lang; fps: number; wide?: boolean; debug?: boolean }
 
 const SCRIPT: PipScript = {
   moods: MOODS,
@@ -35,19 +39,20 @@ const SCRIPT: PipScript = {
   look: t => (t < END.pip ? { x: 0, y: -0.8 } : { x: 0, y: 0 }), // up at the island, then at you
 }
 
-export function Launch({ lang }: LaunchProps) {
+export function Launch({ lang, wide = false }: LaunchProps) {
+  const L = wide ? WIDE : TALL, zoom = wide ? ZOOM_WIDE : ZOOM
   const t = useTime()
   const rtl = lang === 'ar'
   const words = WORDS[lang]
 
   // the island now (its size springs with its zoom), so Pip can float under it
-  const island = islandAt(t, ISLAND, ZOOM, { peek: PEEK_BOX })
+  const island = islandAt(t, ISLAND, zoom, { peek: PEEK_BOX })
   const leave = ease(progress(t, ISLAND_LEAVES, 0.7))
   const toEnd = step(t - END.pip, GROW)
 
   // Pip: between the island and the caption, then the centre of the end card, bigger
-  const pipY = (island.h + 990) / 2 * (1 - toEnd) + 440 * toEnd
-  const pipSize = 176 + (214 - 176) * toEnd
+  const pipY = (island.h + L.floor) / 2 * (1 - toEnd) + L.endPip * toEnd
+  const pipSize = L.pip + (214 - L.pip) * toEnd
   // he breathes: a slow bob over each bar (calm while asleep)
   const bob = Math.sin((t / 2) * Math.PI * 2) * (t < 0.75 ? 2 : 6)
 
@@ -65,10 +70,11 @@ export function Launch({ lang }: LaunchProps) {
       <AbsoluteFill style={{ background: `radial-gradient(70% 42% at 50% 0%, rgba(124, 92, 255, ${glow}), transparent 70%)` }} />
       <AbsoluteFill style={{ background: 'radial-gradient(60% 30% at 50% 100%, rgba(83, 228, 255, 0.07), transparent 70%)' }} />
 
+      <div style={{ position: 'absolute', left: L.shift, top: 0, width: W, height: '100%' }}>
       <Island
         t={t}
         keys={ISLAND}
-        zoom={ZOOM}
+        zoom={zoom}
         folder={rtl ? 'ui-ar' : 'ui'}
         top={leave * 260}
         custom={{ peek: { ...PEEK_BOX, render: z => <Peek title={PEEK[lang].title} sub={PEEK[lang].sub} level={90} rtl={rtl} scale={z / 2} /> } }}
@@ -99,31 +105,34 @@ export function Launch({ lang }: LaunchProps) {
       <Pip t={t} script={SCRIPT} size={pipSize} x={W / 2} y={pipY + bob} />
 
       <Cursor t={t} from={CURSOR_IN} to={b(4, 3)} arrive={CLICK - 0.02} click={CLICK} leave={CURSOR_OUT}
-        start={{ x: 760, y: 900 }} end={{ x: 540 + (336 - 412) * ZOOM.question - 4, y: 105 * ZOOM.question - 4 }} />
+        start={{ x: 760, y: wide ? 760 : 900 }} end={{ x: 540 + (336 - 412) * zoom.question - 4, y: 105 * zoom.question - 4 }} />
+      </div>
 
       {CAPTIONS.map(([from, to, key]) => (
-        <Caption key={key} t={t} from={from} to={to} text={words[key]} rtl={rtl} y={1010} size={72} />
+        <Caption key={key} t={t} from={from} to={to} text={words[key]} rtl={rtl} y={L.caption} size={72} />
       ))}
 
-      <EndCard t={t} lang={lang} />
+      <EndCard t={t} lang={lang} wide={wide} />
       {/* the music, composed for this grid (scripts/compose.py) */}
       <Audio src={staticFile('audio/launch.wav')} />
     </AbsoluteFill>
   )
 }
 
-function EndCard({ t, lang }: { t: number; lang: Lang }) {
+function EndCard({ t, lang, wide }: { t: number; lang: Lang; wide: boolean }) {
   if (t < END.name - 0.1) return null
-  const rtl = lang === 'ar'
+  const rtl = lang === 'ar', L = wide ? WIDE : TALL
   const rise = (at: number) => { const k = ease(progress(t, at, 0.55)); return { opacity: k, translate: `0 ${(1 - k) * 30}px`, filter: k < 1 ? `blur(${(1 - k) * 10}px)` : undefined } }
   return (
     <AbsoluteFill dir={rtl ? 'rtl' : 'ltr'} style={{ alignItems: 'center' }}>
-      <div style={{ position: 'absolute', top: 610, fontFamily: FONT, fontWeight: 700, fontSize: 168, letterSpacing: -5, color: T.text, ...rise(END.name) }}>Pebble</div>
-      <div style={{ position: 'absolute', top: 830, fontFamily: rtl ? FONT_AR : FONT_TEXT, fontSize: 38, color: T.muted, ...rise(END.line) }}>{WORDS[lang].line}</div>
+      <div style={{ position: 'absolute', top: L.name, fontFamily: FONT, fontWeight: 700, fontSize: 168, letterSpacing: -5, color: T.text, ...rise(END.name) }}>Pebble</div>
+      <div style={{ position: 'absolute', top: L.line, fontFamily: rtl ? FONT_AR : FONT_TEXT, fontSize: 38, color: T.muted, ...rise(END.line) }}>{WORDS[lang].line}</div>
+      {!wide && <>
       <div style={{ position: 'absolute', top: 925, ...rise(END.badge) }}>
         <Img src={staticFile(`brand/ms-store-${rtl ? 'ar' : 'en'}.svg`)} style={{ display: 'block', height: 112 }} />
       </div>
       <div style={{ position: 'absolute', top: 1070, fontFamily: rtl ? FONT_AR : FONT_TEXT, fontSize: 32, color: T.muted, ...rise(END.badge + 0.15) }}>{WORDS[lang].search}</div>
+      </>}
     </AbsoluteFill>
   )
 }

@@ -1,6 +1,6 @@
 # The Store listing (Pebble Pet) from docs/store/listing.json and docs/store/*.png, through the Microsoft Store
-# submission API: copies the live submission, replaces each English and Arabic listing's text and screenshots (and, for
-# a release, the package), uploads them and submits it all for certification. Run by the "Store listing" workflow, with the PARTNER_CENTER_* secrets.
+# submission API: copies the live submission, replaces each English and Arabic listing's text, screenshots, hero art and trailer (and,
+# for a release, the package), uploads them and submits it all for certification. Run by the "Store listing" workflow, with the PARTNER_CENTER_* secrets.
 $ErrorActionPreference = 'Stop'
 $app = '9PJNR7CT4ZN7'
 $api = "https://manage.devcenter.microsoft.com/v1.0/my/applications/$app"
@@ -35,6 +35,7 @@ if (-not ($sub.listings.PSObject.Properties.Name -like 'ar*')) {
   $ar.baseListing.images = @() # its screenshots are added below; English's pictures belong to English
   $sub.listings | Add-Member -NotePropertyName 'ar' -NotePropertyValue $ar
 }
+$trailers = @() # one video per language, in place of the ones already there
 foreach ($lang in $sub.listings.PSObject.Properties.Name) {
   $words = if ($lang -like 'ar*') { $data.ar } elseif ($lang -like 'en*') { $data.en } else { $null }
   if (-not $words) { Write-Host "Listing $lang left as it is"; continue }
@@ -48,12 +49,18 @@ foreach ($lang in $sub.listings.PSObject.Properties.Name) {
   for ($n = 0; $n -lt $data.screenshots.Count; $n++) {
     $images += [pscustomobject]@{ fileName = $data.screenshots[$n]; fileStatus = 'PendingUpload'; imageType = 'Screenshot'; description = $words.screenshots[$n] }
   }
+  # the hero art: the Store shows a trailer at the top of the page only with one
+  foreach ($i in $images) { if ($i.imageType -eq 'PromotionalArt16x9') { $i.fileStatus = 'PendingDelete' } }
+  $images += [pscustomobject]@{ fileName = $data.hero; fileStatus = 'PendingUpload'; imageType = 'PromotionalArt16x9'; description = '' }
   $base.images = $images
+  $trailers += [pscustomobject]@{ videoFileName = $words.trailer.video; trailerAssets = @{ $lang = @{ title = $words.trailer.title; imageList = @(@{ fileName = $words.trailer.image; description = $words.trailer.title }) } } }
   Write-Host "Listing $lang updated"
 }
 
+$sub | Add-Member -Force -NotePropertyName trailers -NotePropertyValue $trailers
+
 # a release's package too (STORE_PACKAGE: the .msix the release built): it replaces the one in the Store
-$files = @($data.screenshots | ForEach-Object { "docs/store/$_" })
+$files = @(@($data.screenshots) + $data.hero + $data.en.trailer.video + $data.en.trailer.image + $data.ar.trailer.video + $data.ar.trailer.image | ForEach-Object { "docs/store/$_" })
 if ($env:STORE_PACKAGE) {
   foreach ($p in @($sub.applicationPackages | Where-Object { $_ })) { $p.fileStatus = 'PendingDelete' }
   $sub.applicationPackages = @(@($sub.applicationPackages | Where-Object { $_ }) + [pscustomobject]@{ fileName = (Split-Path $env:STORE_PACKAGE -Leaf); fileStatus = 'PendingUpload'; minimumDirectXVersion = 'None'; minimumSystemRam = 'None' })
