@@ -35,7 +35,7 @@ export interface Session {
   detail: string
   prompt?: string
   at: number
-  /** when it stopped (error, usage limit): set by the island, which lets a stop go quiet after a while */
+  /** when it finished or stopped (error, usage limit): set by the island, which lets that go quiet after a while */
   stoppedAt?: number
   /** when the current turn started (the live timer) */
   startedAt?: number
@@ -67,7 +67,7 @@ export interface Session {
   pidChain?: number[]
   /** the model runs somewhere else than the agent's own company (Claude Code or OpenCode on DeepSeek) */
   provider?: string
-  /** when you looked at it (done stays until seen, then fades) */
+  /** when you looked at it (the open island keeps done until seen) */
   seenAt?: number
 }
 

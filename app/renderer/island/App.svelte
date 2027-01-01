@@ -71,18 +71,19 @@
   let sceneTab = $state<SceneSetup['tab']>()
 
   const sessions = $derived(scene ? sceneSessions : (view?.sessions ?? []))
-  // when each session stopped (an error, a usage limit), as the island first saw it: a stop goes quiet after a while
-  // even if nobody opens it (its "last activity" time moves with every hook event, so it cannot tell)
-  const stoppedSince = new Map<string, number>()
+  // when each session finished or stopped (an error, a usage limit), as the island first saw it: it goes quiet after a
+  // while even if nobody opens it (its "last activity" time moves with every hook event, so it cannot tell)
+  const stoppedSince = new Map<string, { turn: string; at: number }>()
   const withStops = $derived.by(() => {
     for (const id of stoppedSince.keys()) if (!sessions.some(s => s.id === id)) stoppedSince.delete(id) // ended sessions
     return sessions.map(s => {
-      if (s.status !== 'error') { stoppedSince.delete(s.id); return s }
-      if (!stoppedSince.has(s.id)) stoppedSince.set(s.id, Date.now())
-      return { ...s, stoppedAt: stoppedSince.get(s.id) }
+      if (s.status !== 'error' && s.status !== 'done') { stoppedSince.delete(s.id); return s }
+      const turn = `${s.status} ${s.agent === 'cli' ? s.at : s.startedAt}` // each `pebble notify` is one of its own
+      if (stoppedSince.get(s.id)?.turn !== turn) stoppedSince.set(s.id, { turn, at: Date.now() })
+      return { ...s, stoppedAt: stoppedSince.get(s.id)!.at }
     })
   })
-  const shown = $derived(view ? rank(withStops, view.settings.features.doneSeconds, now) : [])
+  const shown = $derived(view ? rank(withStops, view.settings.features.doneSeconds, now, open) : [])
   const top = $derived<Session | undefined>(shown[0])
   const extras = $derived<ExtrasState | undefined>(view ? { ...view.extras, ...(scene ? sceneExtras : {}) } : undefined)
   const music = $derived(!!view?.settings.music.enabled && !!extras?.media?.playing)
@@ -409,7 +410,7 @@
   window.pebble.ready()
   matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', e => (systemReduced = e.matches))
   addEventListener('resize', wake) // another screen or scale
-  setInterval(() => { if (mode === 'tucked' && !shown.some(x => x.status === 'error')) return; now = Date.now(); if (extras?.focus?.endsAt) wake() }, 1000) // the focus ring moves on each second
+  setInterval(() => { if (mode === 'tucked' && !shown.some(x => x.status === 'error' || x.status === 'done')) return; now = Date.now(); if (extras?.focus?.endsAt) wake() }, 1000) // the focus ring moves on each second
 
   // ---------- hello, goodbye, jelly ----------
   // Hello: a dot comes out of the top edge, springs open into the resting pill, the eyes grow from a line, a wobble.

@@ -86,10 +86,13 @@ test('mode: a question beats tucked; open beats ask; busy â†’ medium; nothing â†
   expect(modeFor({ tucked: false, open: false, sessions: [S('a', 'ready')] })).toBe('resting')
 })
 
-test('rank: busiest first; done stays until seen, then fades to ready', () => {
+test('rank: busiest first; done goes quiet by itself, and the open island keeps it until seen', () => {
   const now = 100_000
-  const r = rank([S('d', 'done', { at: now - 20_000, seenAt: now - 10_000 }), S('q', 'question'), S('r', 'running'), S('u', 'done', { at: now - 60_000 })], 8, now)
-  expect(r.map(s => s.id + ':' + s.status)).toEqual(['q:question', 'r:running', 'u:done', 'd:ready'])
+  const list = [S('seen', 'done', { at: now, stoppedAt: now - 20_000, seenAt: now - 10_000 }), S('q', 'question'), S('r', 'running'),
+    S('old', 'done', { at: now, stoppedAt: now - 9_000 }), S('new', 'done', { at: now, stoppedAt: now - 7_000 })] // still getting events: stoppedAt counts, not at
+  const of = (open: boolean) => rank(list, 8, now, open).map(s => s.id + ':' + s.status)
+  expect(of(false)).toEqual(['q:question', 'r:running', 'new:done', 'seen:ready', 'old:ready'])
+  expect(of(true)).toEqual(['q:question', 'r:running', 'old:done', 'new:done', 'seen:ready'])
 })
 
 test('rank: a stop (a usage limit) goes quiet by itself after a while, or once seen; its activity does not keep it red', () => {
