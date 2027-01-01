@@ -98,7 +98,8 @@ pub struct Island {
     pressed_at: Option<(f32, pebble_ui::layout::Frame)>,
     /// the note editor changed at (island seconds), not yet saved
     note_dirty: Option<f32>,
-    stopped_since: HashMap<String, i64>,
+    /// when each session finished or stopped, as the island first saw it (and which turn: its status and start)
+    stopped_since: HashMap<String, ((Status, Option<i64>), i64)>,
     last_status: HashMap<String, Status>,
     // motion
     rect: RectSpring,
@@ -128,6 +129,8 @@ pub struct Island {
     stage: Option<f32>,
     /// the finished task's bigger line shows
     was_big: bool,
+    /// what the busiest session did at the last step: when it goes quiet by itself the island goes with it
+    was_top: Status,
     kick_at: Option<f32>,
     kicked_hello: bool,
     /// when the hello started (island seconds): at start, or again from a test scene
@@ -203,7 +206,7 @@ impl Island {
             settings, theme, pal, sessions: vec![], usage: vec![], history: vec![], open: false, tucked: false, phase: Phase::Hello,
             page: Page::default(), page_id: PageId::Home, day: Day::default(), chat: Default::default(), views: Views::default(), glide: Default::default(), press: None, pressed_at: None, note_dirty: None, stopped_since: HashMap::new(), last_status: HashMap::new(),
             rect: RectSpring::new(DOT), top: Spring::new(0.0), eyes: Spring::new(0.0), eye_dx: Spring::new(0.0), eye_y: Spring::new(16.0),
-            look_x: Spring::new(0.0), look_y: Spring::new(0.0), split: Spring::new(0.0), pip_s: Spring::new(20.0), light: Default::default(), tint: Tint { color: Color::rgb(0xd9, 0x79, 0x3c), calm: true, dim: false }, was: None, fade: Spring::new(100.0), eye: pearl::eyes(Mood::Idle).map(|v| Spring::new(v * 100.0)), lap_at: None, track: None, ring: None, poses: Default::default(), stage: None, was_big: false, kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, game: false, game_tuck: false, blink_at: -10.0, wink: false,
+            look_x: Spring::new(0.0), look_y: Spring::new(0.0), split: Spring::new(0.0), pip_s: Spring::new(20.0), light: Default::default(), tint: Tint { color: Color::rgb(0xd9, 0x79, 0x3c), calm: true, dim: false }, was: None, fade: Spring::new(100.0), eye: pearl::eyes(Mood::Idle).map(|v| Spring::new(v * 100.0)), lap_at: None, track: None, ring: None, poses: Default::default(), stage: None, was_big: false, was_top: Status::Ready, kick_at: None, kicked_hello: false, hello_at: 0.0, mood_override: None, in_scene: false, game: false, game_tuck: false, blink_at: -10.0, wink: false,
             pokes: vec![], loved_at: -99.0, happy_at: -99.0, worried_at: -99.0, poked_at: -99.0,
             pip_done: 0, custom_outfits: vec![], day_start_ms: pebble_core::time::now_ms(),
             mouse: None, hover_since: None, left_at: None, focus: None, fields: HashMap::new(), picked: BTreeMap::new(), ask_shown: None, peek: None, dropping: false,
@@ -259,10 +262,10 @@ impl Island {
     /// The sessions as the island shows them: stops get their time, then busiest first.
     pub fn shown(&self) -> Vec<Session> {
         let list: Vec<Session> = self.sessions.iter().map(|s| {
-            if s.status != Status::Error { return s.clone() }
-            Session { stopped_at: self.stopped_since.get(&s.id).copied(), ..s.clone() }
+            if !matches!(s.status, Status::Done | Status::Error) { return s.clone() }
+            Session { stopped_at: self.stopped_since.get(&s.id).map(|x| x.1), ..s.clone() }
         }).collect();
-        modes::rank(&list, self.settings.features.done_seconds, self.now_ms)
+        modes::rank(&list, self.settings.features.done_seconds, self.now_ms, self.open)
     }
 
     /// A game runs full screen on the island's screen (or stopped).
@@ -486,7 +489,9 @@ impl Island {
         self.now_ms = now_ms;
         self.stopped_since.retain(|id, _| sessions.iter().any(|s| &s.id == id));
         for s in &sessions {
-            if s.status == Status::Error { self.stopped_since.entry(s.id.clone()).or_insert(now_ms); } else { self.stopped_since.remove(&s.id); }
+            let turn = (s.status, if s.agent == Agent::Cli { Some(s.at) } else { s.started_at }); // each `pebble notify` is one of its own
+            if !matches!(s.status, Status::Done | Status::Error) { self.stopped_since.remove(&s.id); }
+            else if self.stopped_since.get(&s.id).is_none_or(|x| x.0 != turn) { self.stopped_since.insert(s.id.clone(), (turn, now_ms)); }
             let before = self.last_status.get(&s.id).copied();
             if s.status == Status::Done && before.is_some_and(|b| b != Status::Done) {
                 self.cheer("done");
@@ -508,7 +513,6 @@ impl Island {
 
     /// The day's pages changed (media, shelf, notes…).
     pub fn set_day(&mut self, day: Day) {
-        let was = self.mode();
         if self.day.cover != day.cover {
             self.album = day.cover.as_ref().and_then(feel::album_colour);
             self.wash = day.cover.as_ref().map(feel::wash);
@@ -516,7 +520,7 @@ impl Island {
         if !self.reduced() { self.views.left.changed(&self.day.widgets, &day.widgets); }
         self.day = day;
         self.game_line();
-        if self.mode() != was { self.retarget(); }
+        self.retarget(); // always: one line can give way to another of its own size (a reminder to the music)
     }
 
     /// The Music page is on screen (the app reads the sound's level 30 times a second only then).
@@ -659,8 +663,8 @@ impl Island {
         if self.kick_at.is_some_and(|k| t - k > 1.2) { self.kick_at = None; }
         self.particles.step(dt);
         self.tick(t);
-        let big = self.big_done(&self.shown());
-        if big != self.was_big { self.was_big = big; self.retarget(); }
+        let (big, top) = (self.big_done(&self.shown()), self.top_status());
+        if (big, top) != (self.was_big, self.was_top) { (self.was_big, self.was_top) = (big, top); self.retarget(); }
         self.shine();
         self.light.step(dt, speed);
         self.fade.step(dt, 0.5 / speed, 1.0);
@@ -738,6 +742,8 @@ impl Island {
     pub fn ticking(&self) -> bool {
         let mode = self.mode();
         self.note_dirty.is_some() || self.was_big
+            // a finished or stopped agent goes quiet by itself
+            || self.shown().iter().any(|s| matches!(s.status, Status::Done | Status::Error))
             || (matches!(mode, Mode::Open | Mode::Medium) && (self.sessions.iter().any(|s| s.status == Status::Running) || self.day.focus.is_some() || !self.day.timers.is_empty()))
             || (mode == Mode::Open && matches!(self.page_id, PageId::Home | PageId::Music | PageId::Clipboard))
     }
@@ -1847,6 +1853,33 @@ mod look_tests {
         assert!(!i.lapping() && i.target().h == 56.0);
         i.step(0.016, 9.0, 8_100);
         assert!(i.target().h < 56.0 && i.rect.target().h < 56.0);
+        // nobody looks: the seconds keep coming until it is quiet, then they stop
+        assert!(i.mode() == Mode::Medium && i.ticking());
+        i.step(0.016, 11.5, 10_600);
+        assert!(i.mode() == Mode::Resting && !i.ticking() && i.rect.target() == i.target());
+        // later events don't bring it back, a new `pebble notify` under the same title does
+        i.set_state(vec![s(Status::Done, 11_000)], vec![], vec![], 11_000);
+        assert!(i.mode() == Mode::Resting);
+        let cli = |at| Session { agent: Agent::Cli, ..s(Status::Done, at) };
+        i.set_state(vec![cli(20_000)], vec![], vec![], 20_000);
+        i.set_state(vec![cli(20_000)], vec![], vec![], 30_000);
+        assert!(i.mode() == Mode::Resting);
+        i.set_state(vec![cli(30_000)], vec![], vec![], 30_000);
+        assert!(i.mode() == Mode::Medium);
+    }
+
+    #[test]
+    fn an_answered_reminder_gives_its_width_back_to_the_line_under_it() {
+        use crate::day::{Day, Media, Reminder};
+        let mut i = Island::new(Default::default(), pebble_core::theme::built_in("default").unwrap(), 600.0);
+        i.phase = Phase::Normal;
+        let day = Day { music_on: true, media: Some(Media { title: "Blue in Green".into(), playing: true, ..Default::default() }), ..Default::default() };
+        i.set_day(day.clone());
+        let (w, eye) = (i.rect.target().w, i.eye_dx.target);
+        i.set_day(Day { reminder: Some(Reminder { icon: "water", title: "Drink water".into(), sub: String::new(), yes: "Drank".into(), no: "Later".into() }), ..day.clone() });
+        assert!(i.rect.target().w > w);
+        i.set_day(day);
+        assert!(i.rect.target().w == w && i.eye_dx.target == eye && i.mode() == Mode::Medium);
     }
 
     #[test]
