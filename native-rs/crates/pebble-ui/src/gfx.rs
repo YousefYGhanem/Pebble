@@ -654,11 +654,11 @@ pub struct Image { pub width: u32, pub height: u32, pub bgra: std::sync::Arc<Vec
 
 impl Image {
     /// Decodes PNG, JPEG, BMP or GIF bytes with Windows' codecs (WIC), scaled down to fit max×max (0: as is).
-    /// Needs COM on this thread.
     pub fn decode(bytes: &[u8], max: u32) -> Result<Image> {
         use windows::Win32::Graphics::Imaging::*;
-        use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+        use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
         unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); // already started on this thread: nothing changes
             let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
             let stream = wic.CreateStream()?;
             stream.InitializeFromMemory(bytes)?;
@@ -716,7 +716,6 @@ mod image_tests {
 
     #[test]
     fn decodes_and_scales_a_png() {
-        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
         let mut png_bytes = vec![];
         {
             let mut e = png::Encoder::new(&mut png_bytes, 40, 20);

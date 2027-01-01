@@ -136,7 +136,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Tasks counter "N tasks done together" | M5 | wip | counted in pip.json (Electron's shape) for agent tasks with a prompt; shown by Settings (`pip::progress`) |
 | Achievements: First task, 10, 25, 50, 100 tasks, Night owl, Quick one, Marathon | M5 | wip | with confetti and hearts; built; not checked live yet |
 | Pip gallery window shows every mood and outfit large | M5 | done | replaces the localhost dev page; shots checked; live check pending |
-| Pip's pet-style app icons: lavender, cream, graphite | M5 | done | pebble-app/src/icon.rs, app.rc 111-113; `general.icon` changes the tray and windows; shots checked; live check pending |
+| Pip's pet-style app icons (Native's own: copper, black pearl, graphite; Electron: lavender, cream, graphite) | M5 | done | pebble-app/src/icon.rs, app.rc 111-113; `general.icon` changes the tray and windows; shots checked; live check pending |
 
 ---
 
@@ -568,7 +568,7 @@ Defaults and numbers below are Pebble 0.5.3's (`app/shared/settings.ts`). "Same 
 | Appearance: "You are using your own colours (Custom)" and "Back to the default theme" | M5 | done | shots checked; live check pending |
 | Appearance: Open themes folder | M5 | done | shots checked; live check pending |
 | Appearance: Motion Follow Windows, Full, Reduced | M5 | done | shots checked; live check pending |
-| Appearance: app icon lavender, cream, graphite | M5 | done | icon.rs + `tray::set_icon`; shots checked; live check pending |
+| Appearance: app icon (Native's own: copper, black pearl, graphite) | M5 | done | icon.rs + `tray::set_icon`; shots checked; live check pending |
 | Pip: look (theme, lavender, cream, graphite, your own body and visor) with a live sample | M5 | done | shots checked; live check pending |
 | Pip: name, outfit menu, add your own outfit (SVG), tasks done count | M5 | done | shots checked; live check pending |
 | Pip: eyes follow my mouse; falls asleep after N minutes | M5 | done | shots checked; live check pending |

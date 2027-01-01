@@ -152,10 +152,10 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             // motion.speed: settings.json only in Electron
             let f = ui.row(&t("nat.speed"), Some(&format!("{}×", num(v.settings.motion.speed))), None, 200.0, 24.0)?;
             ui.slider(f, "speed", &t("nat.speed"), v.settings.motion.speed as f32, 0.5, 2.0, 0.1, |x| set("motion.speed", json!((x * 10.0).round() / 10.0)))?;
-            let f = ui.col(&t("look.icon"), Some(&t("look.iconHint")), 74.0)?;
-            for (n, id) in ["lavender", "cream", "graphite"].into_iter().enumerate() {
+            let f = ui.col(&t("look.icon"), Some(&t("nat.iconHint")), 74.0)?;
+            for (n, (id, art)) in [("lavender", "copper"), ("cream", "blackpearl"), ("graphite", "graphite")].into_iter().enumerate() {
                 let cell = Frame { x: f.x + n as f32 * 96.0, y: f.y, w: 88.0, h: 74.0 };
-                look_cell(ui, cell, id, &t(&format!("icon.{id}")), v.settings.general.icon == id, set("general.icon", json!(id)), v)?;
+                look_cell(ui, cell, Some(n), id, &t(&format!("icon.{art}")), v.settings.general.icon == id, set("general.icon", json!(id)), v)?;
             }
             ui.end()?;
             ui.link(&t("look.themesFolder"), On::Act(Act::Open("themes")))?;
@@ -193,7 +193,7 @@ pub fn draw(ui: &mut Ui, v: &View, tab: Tab) -> Result<()> {
             let f = ui.col("", None, 74.0)?;
             for (n, id) in pip::LOOKS.iter().enumerate() {
                 let label = match *id { "theme" => t("pipLook.theme"), "custom" => t("pipLook.custom"), x => t(&format!("icon.{x}")) };
-                look_cell(ui, Frame { x: f.x + n as f32 * 96.0, y: f.y, w: 88.0, h: 74.0 }, id, &label, p.look == *id, set("pip.look", json!(id)), v)?;
+                look_cell(ui, Frame { x: f.x + n as f32 * 96.0, y: f.y, w: 88.0, h: 74.0 }, None, id, &label, p.look == *id, set("pip.look", json!(id)), v)?;
             }
             if p.look == "custom" {
                 for k in ["body", "visor"] {
@@ -529,19 +529,29 @@ fn fold(ui: &mut Ui, id: &str, label: &str) -> Result<bool> {
 }
 
 /// A look to choose (Pip's look, the app icon): Pip in those colours with its name under him.
-fn look_cell(ui: &mut Ui, f: Frame, look: &str, label: &str, on: bool, act: Act, v: &View) -> Result<()> {
+/// icon: which app icon to show instead of Pip in that look
+fn look_cell(ui: &mut Ui, f: Frame, icon: Option<usize>, look: &str, label: &str, on: bool, act: Act, v: &View) -> Result<()> {
     let hover = ui.hovered(f);
     ui.rect(f.x, f.y, f.w, f.h, 12.0, if on { ui.pal.accent.alpha(0.14) } else if hover { ui.pal.s3 } else { ui.pal.s2 })?;
     if !on { ui.pal.edge(ui.c, f, 12.0)?; }
     if on { let p = ui.c.gfx.rrect(f.x, f.y, f.w, f.h, 12.0, 12.0)?; ui.c.stroke(&p, ui.pal.accent, 2.0); }
     let p = &v.settings.pip;
     let (body, visor) = pip::colors(look, &p.body, &p.visor, &v.theme.tokens);
-    pip::draw(ui.c, &PipLook { x: f.x + f.w / 2.0, y: f.y + 28.0, size: 26.0, mood: Mood::Idle, color: ui.pal.running, body, visor, ..Default::default() })?;
+    if let Some(n) = icon {
+        if let Some(img) = icon_picture(n) { ui.c.image(&img, f.x + f.w / 2.0 - 22.0, f.y + 7.0, 44.0, 44.0, 0.0, 1.0)?; }
+    } else { pip::draw(ui.c, &PipLook { x: f.x + f.w / 2.0, y: f.y + 28.0, size: 26.0, mood: Mood::Idle, color: ui.pal.running, body, visor, ..Default::default() })?; }
     let t = ui.layout(label, &ui.pal.font(0.82), f.w - 6.0)?;
     ui.c.text(&t, f.x + (f.w - t.width) / 2.0, f.y + f.h - t.height - 6.0, if on { ui.pal.text } else { ui.pal.muted });
     ui.hit(f, On::Act(act), label, pebble_ui::a11y::Role::RadioButton)?;
     if let Some(h) = ui.hits.last_mut() { h.toggled = Some(on); }
     Ok(())
+}
+
+/// The app icons (copper, black pearl, graphite), decoded once.
+fn icon_picture(n: usize) -> Option<pebble_ui::gfx::Image> {
+    const ART: [&[u8]; 3] = [include_bytes!("../../pebble-app/res/copper.png"), include_bytes!("../../pebble-app/res/blackpearl.png"), include_bytes!("../../pebble-app/res/graphite.png")];
+    thread_local!(static DONE: [std::cell::OnceCell<Option<pebble_ui::gfx::Image>>; 3] = const { [const { std::cell::OnceCell::new() }; 3] });
+    DONE.with(|d| d[n].get_or_init(|| pebble_ui::gfx::Image::decode(ART[n], 88).ok()).clone())
 }
 
 /// A secret: never shown; what you paste is saved (encrypted by the app) and the field empties.

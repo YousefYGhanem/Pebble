@@ -24,8 +24,8 @@ SetCompressor /SOLID lzma
 !define APP_EXE "PebbleNative.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PebbleNative"
 
-!define MUI_ICON "..\..\build\icons\lavender.ico"
-!define MUI_UNICON "..\..\build\icons\lavender.ico"
+!define MUI_ICON "..\crates\pebble-app\res\copper.ico"
+!define MUI_UNICON "..\crates\pebble-app\res\copper.ico"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -49,7 +49,7 @@ Section "Pebble Native"
   !insertmacro QuitRunning
   SetOutPath "$INSTDIR"
   File "..\target\release\${APP_EXE}"
-  File "/oname=icon.ico" "..\..\build\icons\lavender.ico"
+  File "/oname=icon.ico" "..\crates\pebble-app\res\copper.ico"
   ; the chat apps' browser extension, loaded unpacked from here (Settings -> Pip's chat -> Open folder)
   SetOutPath "$INSTDIR\extension"
   File "..\..\extensions\chat\*.*"
