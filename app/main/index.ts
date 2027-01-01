@@ -51,6 +51,7 @@ import { ChatApps, loadExtensionKey } from './chatapps'
 import { PROVIDERS, type ProviderId } from '../shared/chat'
 
 app.setName('Pebble')
+process.env.PATH = terminals.mendPath(process.env.PATH ?? '')
 app.setAppUserModelId('dev.pebble.app') // Windows shows "Pebble" on its notifications
 // The Store version keeps its data in %USERPROFILE%\.pebble: a packaged app's writes to AppData are virtualized, and
 // the coding tools that read its hook token and scripts run outside the package

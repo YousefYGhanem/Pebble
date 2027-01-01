@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test, expect } from 'vitest'
-import { install, refresh, snippet } from '../app/main/agents/terminals'
+import { install, mendPath, refresh, snippet } from '../app/main/agents/terminals'
 
 const hasBash = (() => { try { execFileSync('bash', ['--version']); return true } catch { return false } })()
 
@@ -34,4 +34,9 @@ test('a block written for an old helper path is brought up to date; one already 
   expect(text).not.toContain('C:\\Old')
   expect(text.startsWith('Set-Alias ll ls')).toBe(true)
   expect(refresh('powershell', now, '', file)).toBe(false) // already right: not written again
+})
+
+test('only an unpaired quote mark is taken out of PATH', () => {
+  expect(mendPath('C:\\a;C:\\b";C:\\c')).toBe('C:\\a;C:\\b;C:\\c')
+  expect(mendPath('C:\\a;"C:\\b;x";C:\\c')).toBe('C:\\a;"C:\\b;x";C:\\c')
 })

@@ -10,6 +10,10 @@ import { fwd, onPath, readBlock, setBlock } from './config'
 //   Git Bash: a DEBUG trap + PROMPT_COMMAND in ~/.bashrc (it replaces another DEBUG trap you may have, e.g. bash-preexec)
 // Plain ASCII only: Windows PowerShell 5.1 reads a profile without a BOM in the old code page.
 export interface Install { nativeExe: string; minSeconds: number }
+/** An unpaired quote mark in PATH (some installers leave one) hides every folder after it from cmd, and so `claude`.
+ *  Pebble's own copy only: what it starts inherits it. */
+export const mendPath = (p: string): string => p.split('"').length % 2 ? p : p.replaceAll('"', '')
+
 export type Shell = 'powershell' | 'pwsh' | 'bash'
 
 const NOTE = '(added by Pebble: tells you when a long command finishes; tray -> Terminals to remove)'
@@ -24,7 +28,7 @@ export function profileFile(shell: Shell, documents: string): string {
 export function shells(documents: string): Shell[] {
   const list: Shell[] = ['powershell']
   if (onPath('pwsh') || fs.existsSync(path.join(documents, 'PowerShell'))) list.push('pwsh')
-  if (onPath('bash') || fs.existsSync(path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'))) list.push('bash')
+  if (onPath('bash') || fs.existsSync(path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe')) || installed('bash', documents)) list.push('bash') // (Git may be on another drive)
   return list
 }
 
